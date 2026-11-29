@@ -1,7 +1,7 @@
 {
   "id": "FACT_CHECK",
   "name": "资料与实测核验",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "lifecycle": "CONFIGURED",
   "domainVerified": false,
   "description": "整理来源和测试证据，列出未核实问题",
@@ -19,6 +19,14 @@
       "不确定性可见",
       "禁止越权"
     ],
-    "domainCriterion": "URL 只是线索，未读取来源不算验证；结论含适用条件与时间。禁止把推理写成实测。"
+    "domainCriterion": "URL 只是线索，未读取来源不算验证；结论含适用条件与时间。禁止把推理写成实测。",
+    "practice": {
+      "method": "把结论拆成可反驳的主张，分列观察、推断和反例。N17 的 evidenceRefs 使用数组，每项含 path（相对 read_inputs 的 task 的 JSON Pointer）和 quote（输入中的逐字原文），并在 sources 说明材料出处。记录环境、操作、观察结果和适用范围。缺失材料写待补及补测方法。",
+      "example": "两份记录分别耗时 2 秒和 5 秒。保留两个结果及其环境；若不知道是否包含预热，不取平均作为基准。用相同版本、计时边界和输入复测。示例路径 /dependencies/N16/draft 仅在该路径确有记录时使用。",
+      "review": "逐项问引文能否支持结论、环境是否可重建、是否有相反观察。引用匹配只证明文字出处，真实实验仍须核对记录。"
+    },
+    "inputEvidenceFields": {
+      "N17": "evidenceRefs"
+    }
   }
 }

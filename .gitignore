@@ -1,4 +1,4 @@
-﻿agent-runtime/.venv/
+agent-runtime/.venv/
 agent-runtime/data/
 **/__pycache__/
 **/.pytest_cache/
@@ -13,6 +13,7 @@ frontend/*.tsbuildinfo
 backend/target/
 backend/data/
 .run/
+.runtime-check/
 .tools/
 .cache/
 /.voice-data/

@@ -21,6 +21,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from .models import build_model
 from .expert_tools import tools_for_role
 from .profiles import skill_path
+from .candidate_checks import evidence_issue, missing_value
 from .consultation import validate_comparison
 
 # 独立专家没有通用递归助手、系统 Shell 或主机文件系统。
@@ -193,6 +194,10 @@ class Execution:
         # 旧运行未保存会诊模型快照时，继续使用旧版的主责 worker 模型。
         snapshot = model_snapshot_for_role(self.payload, role)
         model = build_model(snapshot, role, self.payload, attempt)
+        practice = profile.get("evaluation", {}).get("practice")
+        if practice:
+            prompt_suffix += "\n岗位判断方法\n" + practice["method"] + "\n假设案例，仅用于说明方法\n" + practice["example"]
+            prompt_suffix += "\n交付前复核\n" + practice["review"]
         return create_deep_agent(model=model, tools=tools, name=role, subagents=subagents,
             system_prompt=profile["prompt"] + prompt_suffix, skills=["/skills/"], backend=StateBackend(),
             middleware=[FilesystemMiddleware(backend=StateBackend(), tools=["read_file"]), Guard(self, role)])
@@ -229,8 +234,9 @@ class Execution:
             if result:
                 raise ExecutionPolicyError("本次委派只允许一个候选")
             required = node["output"]["requiredFields"]
-            missing = [k for k in required if k not in fields or not fields[k]
-                       or (isinstance(fields[k], str) and not fields[k].strip())]
+            evaluation = self.payload["profiles"][role].get("evaluation", {})
+            ref_field = evaluation.get("inputEvidenceFields", {}).get(node["id"])
+            missing = [k for k in required if k not in fields or (k != ref_field and missing_value(fields[k]))]
             if missing or not body.strip():
                 # 这是模型可以修正的交付错误；不保存候选，也不终止整个已计费运行。
                 detail = "、".join(missing)
@@ -238,6 +244,10 @@ class Execution:
             candidate = {"fields": fields, "body": body, "sources": sources, "uncertainties": uncertainties,
                 "artifactType": node["output"]["artifactType"], "executionMode": self.payload["executionMode"],
                 "fixture": self.payload["mode"] == "FIXTURE", "version": attempt + 1}
+            if ref_field:
+                issue = evidence_issue(ref_field, fields, sources, self.payload["input"])
+                if issue:
+                    candidate["evidenceIssue"] = issue
             if opinions:
                 candidate["consultations"] = list(opinions)
             if self.payload.get("consultationComparison"):
@@ -365,6 +375,14 @@ class Execution:
                 raise ExecutionPolicyError("评审结构不合法")
             if result:
                 raise ExecutionPolicyError("不能重复提交评审")
+            evidence_gap = state["candidate"].get("evidenceIssue")
+            if evidence_gap:
+                result["modelVerdict"] = verdict
+                if verdict == "PASS":
+                    summary = "引文尚待补齐，需返工后复审。"
+                verdict = "REVISE"
+                if evidence_gap not in issues:
+                    issues = [*issues, evidence_gap]
             result.update(verdict=verdict, issues=issues, summary=summary, candidateHash=state["candidate"]["sha256"])
             return "评审已记录"
 
@@ -372,7 +390,13 @@ class Execution:
 
         role = "REVIEWER"
         self.emit("AGENT_STARTED", role, parent="LANGGRAPH_REVIEW", profileHash=self.payload["profiles"][role]["sha256"])
-        agent = self.agent(role, [submit_review], state["attempt"])
+        worker_role = self.payload["node"]["agentRole"]
+        practice = self.payload["profiles"][worker_role].get("evaluation", {}).get("practice")
+        instructions = ""
+        if practice:
+            instructions = "\n主责岗位的复核问题\n" + practice["review"]
+            instructions += "\n在 summary 或 issues 中指出候选的具体段落、数值或时间位置，以及判断依据。"
+        agent = self.agent(role, [submit_review], state["attempt"], prompt_suffix=instructions)
         agent.invoke({"messages": [{"role": "user", "content": json.dumps({"node": self.payload["node"],
             "candidate": state["candidate"], "input": self.payload["input"]}, ensure_ascii=False)}], "files": self.files(role)}, {"recursion_limit": 24})
         if not result:

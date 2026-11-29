@@ -388,8 +388,13 @@ def test_all_node_contracts_and_independent_role_packages(tmp_path, node):
     body["node"], body["fixtureRework"] = node, False
     with TestClient(create_app(tmp_path, TOKEN), headers={"X-Creator-Token": TOKEN}) as c:
         assert c.post("/runs", json=body).status_code == 202
-        run = wait(c, body["id"], {"WAITING_ACCEPTANCE", "FAILED"})
-        assert run["status"] == "WAITING_ACCEPTANCE", run
+        # N17 的测试候选故意缺少可回查的原始记录，返工用尽后也不能进入采纳。
+        expected = "REWORK_EXHAUSTED" if node["id"] == "N17" else "WAITING_ACCEPTANCE"
+        run = wait(c, body["id"], {expected, "WAITING_ACCEPTANCE", "REWORK_EXHAUSTED", "FAILED"})
+        assert run["status"] == expected, run
+        if node["id"] == "N17":
+            review = [a["content"] for a in run["artifacts"] if a["kind"] == "REVIEW"][-1]
+            assert review["modelVerdict"] == "PASS" and review["verdict"] == "REVISE"
         candidate = next(a["content"] for a in run["artifacts"] if a["kind"] == "CANDIDATE")
         assert set(node["output"]["requiredFields"]) <= candidate["fields"].keys()
         assert candidate["fixture"] is True
