@@ -1,3 +1,20 @@
+CREATE TABLE IF NOT EXISTS creator_reference_run (
+  id VARCHAR(64) PRIMARY KEY,
+  project_id VARCHAR(90) NOT NULL,
+  created_at VARCHAR(40) NOT NULL,
+  state VARCHAR(16) NOT NULL,
+  metadata LONGTEXT NOT NULL,
+  evidence LONGTEXT
+);
+
+CREATE TABLE IF NOT EXISTS creator_reference_artifact (
+  run_id VARCHAR(64) NOT NULL,
+  artifact_path VARCHAR(512) NOT NULL,
+  content LONGBLOB NOT NULL,
+  PRIMARY KEY (run_id, artifact_path),
+  FOREIGN KEY (run_id) REFERENCES creator_reference_run(id)
+);
+
 CREATE TABLE IF NOT EXISTS workspace_document (
  id VARCHAR(64) NOT NULL PRIMARY KEY,
  payload LONGTEXT NOT NULL,

@@ -220,8 +220,13 @@ public class AgentRunService {
     private static JsonObject input(JsonObject state,JsonObject project,JsonObject node){
         var result=new JsonObject();for(String k:List.of("id","title","brief","template","platforms"))result.add(k,project.get(k));result.add("creatorProfile",state.get("profile"));
         var deps=new JsonObject();for(var d:node.getAsJsonArray("dependsOn"))deps.add(d.getAsString(),project.getAsJsonObject("nodes").get(d.getAsString()));result.add("dependencies",deps);
-        result.add("currentNode",project.getAsJsonObject("nodes").get(node.get("id").getAsString()));result.add("approvals",project.get("approvals"));
-        var visuals=VisualCandidateService.inputs(project,node.get("id").getAsString());if(visuals!=null)result.add("visualInputs",visuals);return result;
+        String nodeId = node.get("id").getAsString();
+        result.add("currentNode",project.getAsJsonObject("nodes").get(nodeId));result.add("approvals",project.get("approvals"));
+        var visuals=VisualCandidateService.inputs(project,nodeId);if(visuals!=null)result.add("visualInputs",visuals);
+        if (Set.of("N12", "N24").contains(nodeId) && project.has("referenceVideo")) {
+            result.add("referenceVideo", project.get("referenceVideo").deepCopy());
+        }
+        return result;
     }
     static JsonObject resolveModel(JsonObject state,JsonObject project,String role,String nodeId){
         var maps=new ArrayList<JsonObject>();if(nodeId!=null)maps.add(object(project.getAsJsonObject("nodeBindings"),nodeId));maps.add(project.getAsJsonObject("bindings"));maps.add(object(state.getAsJsonObject("agentBindings"),role));maps.add(state.getAsJsonObject("globalBindings"));

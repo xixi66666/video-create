@@ -74,6 +74,29 @@ public class WorkspaceService {
     public JsonObject catalog(){return catalog.deepCopy();}
     public void requireExecutable(JsonObject project,String nodeId){var reasons=blocking(project,definition(nodeId));if(!reasons.isEmpty())throw new BusinessException(409,reasons.getFirst());}
 
+    public void requireProject(String projectId) {
+        if (find(load().getAsJsonArray("projects"), projectId) == null) throw new BusinessException(404, "作品不存在");
+    }
+
+    @Transactional
+    public JsonObject selectReferenceVideo(String projectId, JsonObject evidence, long expectedVersion) {
+        return withWorkspaceLock(() -> {
+            var state = loadInternal();
+            long version = state.get("version").getAsLong();
+            if (version != expectedVersion) throw new BusinessException(409, "工作区已在其他窗口更新，请刷新后重试。");
+            var project = find(state.getAsJsonArray("projects"), projectId);
+            if (project == null) throw new BusinessException(404, "作品不存在");
+            if (Objects.equals(project.get("referenceVideo"), evidence)) return state;
+            if (evidence == null) project.remove("referenceVideo");
+            else project.add("referenceVideo", evidence.deepCopy());
+            state.addProperty("version", version + 1);
+            if (mapper.updateWorkspace("local", state.toString(), version) != 1) {
+                throw new BusinessException(409, "保存冲突，请刷新后重试。");
+            }
+            return state;
+        });
+    }
+
     /** 仅供服务内部采纳专家候选：草稿与来源在同一次版本检查和数据库更新中写入。 */
     @Transactional
     public JsonObject saveAgentDraft(String projectId,String nodeId,String text,JsonObject provenance,long expectedVersion){

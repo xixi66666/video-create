@@ -2,6 +2,8 @@
 
 已增加 LangGraph + Deep Agents 真实主管委派、19 个独立专家包、独立评审与返工、持久检查点、运行轨迹和人工采纳。文字 Agent 默认只开放明确标记的测试模型，不调用付费模型。N27 已增加独立的本机 ComfyUI 视频候选连接器，使用与限制见 [本机 ComfyUI 连接器](docs/22-comfyui-local-connector.md)；其他外部工具仍仅有接入文档。
 
+N12 支持 rea-video 本机参考视频分析，选定的拆解摘要可供 N12 和 N24 的 Agent 参考。详见 [参考视频分析](docs/31-reference-video.md)。
+
 首次运行请按 [0.2 安装与运行说明](docs/20-multi-agent-runtime.md) 安装 Python 运行服务，然后使用 `scripts/start-local.ps1`。入口：`http://127.0.0.1:5178/runs`。
 
 正式作品、素材和配音使用远端 MySQL 持久化；连接失败不会静默切回本地。配置、迁移与备份规则见 [作品存储规范](docs/30-workspace-storage.md)。旧本地数据保留，需对账后迁移。
