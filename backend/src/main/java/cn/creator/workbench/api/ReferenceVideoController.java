@@ -37,6 +37,14 @@ public class ReferenceVideoController {
         return ApiController.ok(service.create(projectId, video));
     }
 
+    @PostMapping(value = "/link", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public String createFromLink(@RequestBody LinkRequest request) throws IOException {
+        if (request.projectId() == null || request.projectId().isBlank() || request.projectId().length() > 90) {
+            throw new BusinessException(400, "请选择要分析参考视频的作品。");
+        }
+        return ApiController.ok(service.createFromLink(request.projectId(), request.url()));
+    }
+
     @PostMapping(value = "/selection", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public String select(@RequestBody Selection request) {
         if (request.projectId() == null || request.expectedVersion() == null) {
@@ -66,4 +74,6 @@ public class ReferenceVideoController {
     }
 
     public record Selection(String projectId, String runId, Long expectedVersion) {}
+
+    public record LinkRequest(String projectId, String url) {}
 }

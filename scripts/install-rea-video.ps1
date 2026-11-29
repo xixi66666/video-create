@@ -24,7 +24,7 @@ if (!(Test-Path -LiteralPath $python)) {
 $packages = @(
     ($source + '[ocr]'), 'numpy==2.5.5', 'opencv-python-headless==4.14.0.94',
     'Pillow==13.0.0', 'PyYAML==6.0.4', 'videomd==1.2.0', 'onnxruntime==1.32.0',
-    'rapidocr-onnxruntime==1.4.4'
+    'rapidocr-onnxruntime==1.4.4', 'yt-dlp==2026.11.23'
 )
 uv pip install --python $python @packages
 if ($LASTEXITCODE -ne 0) { throw 'Could not install rea-video and OCR.' }
@@ -33,6 +33,6 @@ uv pip uninstall --python $python opencv-python
 if ($LASTEXITCODE -ne 0) { throw 'Could not remove the conflicting OpenCV package.' }
 uv pip install --python $python --reinstall-package opencv-python-headless 'opencv-python-headless==4.14.0.94'
 if ($LASTEXITCODE -ne 0) { throw 'Could not restore headless OpenCV.' }
-& $python -c 'import cv2, onnxruntime, rapidocr_onnxruntime, rea_video, videomd'
+& $python -c 'import cv2, onnxruntime, rapidocr_onnxruntime, rea_video, videomd, yt_dlp'
 if ($LASTEXITCODE -ne 0) { throw 'rea-video dependency check failed.' }
 Write-Output 'rea-video is ready. Open N12 in the workbench.'

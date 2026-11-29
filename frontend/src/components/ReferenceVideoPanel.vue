@@ -8,6 +8,7 @@ interface ReferenceRun {
   id: string
   fileName: string
   state: 'RUNNING' | 'SUCCEEDED' | 'FAILED'
+  inputKind?: 'LINK'
   shotCount?: number
   durationSeconds?: number
   verdict?: string
@@ -17,13 +18,20 @@ interface ReferenceRun {
 const props = defineProps<{ projectId: string; selection?: { runId: string; fileName: string } }>()
 const store = useWorkbench()
 const base = '/api/v1/reference-videos'
-const readiness = ref<{ ready: boolean; message?: string }>()
+interface Readiness { ready: boolean; linkReady?: boolean; message?: string }
+const readiness = ref<Readiness>()
 const runs = ref<ReferenceRun[]>([])
 const file = ref<File>()
 const input = ref<HTMLInputElement>()
+const source = ref<'link' | 'file'>('link')
+const link = ref('')
 const error = ref('')
 const busy = ref(false)
 const running = computed(() => runs.value.some(run => run.state === 'RUNNING'))
+const locked = computed(() => busy.value || running.value || !readiness.value?.ready)
+const canStart = computed(() => !locked.value && (source.value === 'link'
+  ? readiness.value?.linkReady && link.value.trim()
+  : file.value))
 let timer: ReturnType<typeof setInterval> | undefined
 let refreshing = false
 
@@ -44,7 +52,7 @@ async function refresh(checkTool = false) {
   try {
     const [records, tool] = await Promise.all([
       request<ReferenceRun[]>('?projectId=' + encodeURIComponent(props.projectId)),
-      checkTool ? request<{ ready: boolean; message?: string }>('/readiness') : readiness.value,
+      checkTool ? request<Readiness>('/readiness') : readiness.value,
     ])
     runs.value = records
     readiness.value = tool
@@ -56,27 +64,42 @@ async function refresh(checkTool = false) {
 }
 
 async function start() {
-  if (!file.value || busy.value || !readiness.value?.ready || running.value) return
-  if (file.value.size > 50 * 1024 * 1024) {
+  if (!canStart.value) return
+  const fromLink = source.value === 'link'
+  if (!fromLink && file.value && file.value.size > 50 * 1024 * 1024) {
     error.value = '参考视频最大 50 MB。'
     return
   }
   busy.value = true
   error.value = ''
   try {
-    const body = new FormData()
-    body.set('projectId', props.projectId)
-    body.set('video', file.value)
-    const run = await request<ReferenceRun>('', { method: 'POST', body })
+    const run = fromLink
+      ? await request<ReferenceRun>('/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId: props.projectId, url: link.value.trim() }),
+      })
+      : await uploadFile()
     runs.value = [run, ...runs.value.filter(record => record.id !== run.id)].slice(0, 20)
-    file.value = undefined
-    if (input.value) input.value.value = ''
+    if (fromLink) link.value = ''
+    else {
+      file.value = undefined
+      if (input.value) input.value.value = ''
+    }
   } catch (cause) {
     showError(cause)
     await refresh()
   } finally {
     busy.value = false
   }
+}
+
+function uploadFile() {
+  if (!file.value) throw new Error('请选择一个参考视频。')
+  const body = new FormData()
+  body.set('projectId', props.projectId)
+  body.set('video', file.value)
+  return request<ReferenceRun>('', { method: 'POST', body })
 }
 
 async function select(runId: string | null) {
@@ -130,18 +153,32 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
     <template v-else>
       <p v-if="error" class="reference-error" role="alert">{{ error }}</p>
       <p v-if="readiness?.message">{{ readiness.message }}</p>
+      <div class="reference-source" role="group" aria-label="参考视频来源">
+        <button type="button" class="btn" :aria-pressed="source === 'link'" :disabled="busy"
+                @click="source = 'link'; file = undefined">粘贴链接</button>
+        <button type="button" class="btn" :aria-pressed="source === 'file'" :disabled="busy"
+                @click="source = 'file'">上传文件</button>
+      </div>
       <form class="reference-form" @submit.prevent="start">
-        <label>
+        <label v-if="source === 'link'">
+          <span>参考视频链接</span>
+          <input v-model="link" type="text" maxlength="4096" autocomplete="off" :disabled="locked || !readiness?.linkReady"
+                 placeholder="粘贴链接，或直接粘贴平台复制的分享文字">
+        </label>
+        <label v-else>
           <span>选择参考视频 <small>最大 50 MB</small></span>
           <input ref="input" type="file" accept=".mp4,.mov,.m4v,.mkv,.webm"
-                 :disabled="busy || running || !readiness?.ready"
+                 :disabled="locked"
                  @change="file = ($event.target as HTMLInputElement).files?.[0]">
         </label>
-        <button class="btn primary" type="submit" :disabled="!file || busy || running || !readiness?.ready">
+        <button class="btn primary" type="submit" :disabled="!canStart">
           <Icon name="Play" :size="14"/>开始分析
         </button>
         <button class="btn" type="button" @click="error = ''; refresh(true)">刷新</button>
       </form>
+      <p v-if="source === 'link' && readiness?.ready">
+        {{ readiness.linkReady ? '支持视频直链，也可尝试 B 站、抖音、TikTok、YouTube 的公开视频链接。' : '安装链接工具后即可分析，也可以上传视频文件。' }}
+      </p>
       <p v-if="selection" class="reference-selection">
         <span>Agent 当前参考 <strong>{{ selection.fileName }}</strong></span>
         <button class="text-link" type="button" :disabled="busy || store.saving" @click="select(null)">取消使用</button>
@@ -151,7 +188,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
           <div class="reference-heading">
             <strong>{{ run.fileName }}</strong>
             <span :class="['badge', run.state === 'SUCCEEDED' ? 'success' : 'neutral']">
-              {{ run.state === 'RUNNING' ? '正在分析' : run.state === 'SUCCEEDED' ? '分析完成' : '分析失败' }}
+              {{ run.state === 'RUNNING' ? (run.inputKind === 'LINK' ? '正在下载和分析' : '正在分析') : run.state === 'SUCCEEDED' ? '分析完成' : '分析失败' }}
             </span>
           </div>
           <p v-if="run.message">{{ run.message }}</p>
@@ -190,6 +227,8 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 .reference-heading h3 { margin: 0; font-size: 15px; }
 .reference-panel p, .reference-form label { margin: 6px 0; font-size: 12px; color: #566451; }
 .reference-form { align-items: end; margin-top: 12px; }
+.reference-source { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.reference-source button[aria-pressed='true'] { background: #e5eee0; border-color: #a9bca2; }
 .reference-form label { display: grid; gap: 6px; flex: 1 1 210px; min-width: 0; margin: 0; }
 .reference-form input {
   max-width: 100%;

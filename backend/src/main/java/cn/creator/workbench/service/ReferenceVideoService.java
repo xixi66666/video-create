@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.*;
 import java.time.Instant;
 import java.util.*;
@@ -34,16 +35,18 @@ public class ReferenceVideoService {
     private final ReferenceVideoStore store;
     private final Path executable;
     private final Path cache;
+    private final ReferenceVideoLink links;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private boolean busy;
 
     public ReferenceVideoService(WorkspaceService workspace, ReferenceVideoStore store,
             @Value("${workbench.reference-video.executable:../.tools/rea-video/Scripts/rea-video.exe}") String executable,
-            @Value("${workbench.reference-video.cache:../.tools/rea-video/cache}") String cache) {
+            @Value("${workbench.reference-video.cache:../.tools/rea-video/cache}") String cache, ReferenceVideoLink links) {
         this.workspace = workspace;
         this.store = store;
         this.executable = absolute(executable);
         this.cache = absolute(cache);
+        this.links = links;
     }
 
     @PreDestroy
@@ -55,6 +58,7 @@ public class ReferenceVideoService {
         JsonObject result = new JsonObject();
         String missing = missingDependency();
         result.addProperty("ready", missing == null);
+        result.addProperty("linkReady", missing == null && links.available(executable));
         if (missing != null) result.addProperty("message", missing);
         return result;
     }
@@ -65,7 +69,7 @@ public class ReferenceVideoService {
         for (JsonObject record : store.list(projectId)) {
             String state = record.get("state").getAsString();
             Instant started = Instant.parse(record.get("createdAt").getAsString());
-            if (state.equals("RUNNING") && started.plusSeconds(720).isBefore(Instant.now())) {
+            if (state.equals("RUNNING") && started.plusSeconds(840).isBefore(Instant.now())) {
                 record.addProperty("state", "FAILED");
                 record.addProperty("message", "分析未在规定时间内完成，或服务已中断，请重新选择视频。");
             }
@@ -84,28 +88,40 @@ public class ReferenceVideoService {
         if (!VIDEO_TYPES.contains(extension) || name.length() > 200) {
             throw new BusinessException(400, "请选择 MP4、MOV、M4V、MKV 或 WebM 视频。");
         }
+        return start(projectId, name, extension, video, null);
+    }
+
+    public synchronized JsonObject createFromLink(String projectId, String value) throws IOException {
+        workspace.requireProject(projectId);
+        URI link = links.parse(value);
+        if (!links.available(executable)) throw new BusinessException(503, "未找到链接工具，请运行 scripts/install-rea-video.ps1。");
+        return start(projectId, link.getHost() + " · 链接视频", null, null, link);
+    }
+
+    private JsonObject start(String projectId, String name, String extension, MultipartFile video, URI link) throws IOException {
         if (busy) throw new BusinessException(409, "本机已有参考视频正在分析，请稍后再试。");
         String missing = missingDependency();
         if (missing != null) throw new BusinessException(503, missing);
 
         String id = "ref_" + UUID.randomUUID();
         Path run = Files.createTempDirectory("creator-" + id + "-");
-        Path source = run.resolve("source." + extension);
+        Path source = video == null ? null : run.resolve("source." + extension);
         JsonObject metadata = new JsonObject();
         metadata.addProperty("id", id);
         metadata.addProperty("projectId", projectId);
         metadata.addProperty("fileName", name);
+        if (link != null) metadata.addProperty("inputKind", "LINK");
         metadata.addProperty("createdAt", Instant.now().toString());
         metadata.addProperty("state", "RUNNING");
         try {
-            video.transferTo(source);
+            if (video != null) video.transferTo(source);
             store.create(metadata);
         } catch (IOException | RuntimeException e) {
             cleanTemp(run);
             throw e;
         }
         busy = true;
-        worker.submit(() -> analyze(run, source, metadata.deepCopy()));
+        worker.submit(() -> analyze(run, source, link, metadata.deepCopy()));
         return metadata;
     }
 
@@ -127,9 +143,14 @@ public class ReferenceVideoService {
         return store.artifact(id, relativePath);
     }
 
-    private void analyze(Path run, Path source, JsonObject metadata) {
+    private void analyze(Path run, Path source, URI link, JsonObject metadata) {
         try {
             Files.createDirectories(cache.resolve("models"));
+            if (link != null) {
+                var result = links.download(run, link, executable, cache);
+                source = result.file();
+                if (result.title() != null) metadata.addProperty("fileName", result.title());
+            }
             Path probeLog = run.resolve("probe.json");
             int probe = runProcess(run, probeLog, 20, "ffprobe", "-v", "error",
                     "-format_whitelist", "mov,matroska,webm", "-protocol_whitelist", "file",
@@ -155,6 +176,8 @@ public class ReferenceVideoService {
         } catch (InterruptedException e) {
             fail(metadata, "分析随服务停止中断，请重新选择视频。");
             Thread.currentThread().interrupt();
+        } catch (BusinessException e) {
+            fail(metadata, e.getMessage());
         } catch (IOException | RuntimeException e) {
             LOG.warn("参考视频分析失败 {} ({})", metadata.get("id"), e.getClass().getSimpleName());
             fail(metadata, "无法读取或保存分析结果，请检查本机工具和工作区存储后重试。");
