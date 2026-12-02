@@ -18,7 +18,7 @@ def test_supervisor_and_reviewer_use_separate_versioned_packages():
 
 def test_every_skill_name_matches_valid_directory_and_old_snapshot_is_preserved():
     profiles = load_profiles()
-    assert len(profiles) == 21
+    assert len(profiles) == 24
     for role, profile in profiles.items():
         directory = role.lower().replace('_', '-') + '-skill'
         assert skill_path(profile) == f'/skills/{directory}/SKILL.md'

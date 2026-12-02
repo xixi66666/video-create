@@ -223,7 +223,7 @@ class Execution:
 
         @tool
         def submit_candidate(fields: dict, body: str, sources: list[str], uncertainties: list[str], consultation_comparison: dict | None = None) -> str:
-            """提交本节点候选；fields 必须包含节点 requiredFields。媒体节点只提交制作方案。
+            """提交本节点候选；fields 必须包含节点 requiredFields。媒体节点交付制作方案，或基于已提供原件证据的质检记录；人工签收由工作台保存。
 
             需要会诊对照时，consultation_comparison 包含 summary 字符串和 differences 数组；
             每个差异为 {"topic": "议题", "positions": [{"role": "角色 ID", "quote": "该专家意见的逐字引文"}]}。
@@ -286,11 +286,20 @@ class Execution:
             self.reads = {item for item in self.reads if item[0] != role}
             self.emit("AGENT_STARTED", role, parent="SUPERVISOR", attempt=attempt + 1,
                       profileHash=self.payload["profiles"][role]["sha256"])
-            response = worker.invoke({"messages": inputs["messages"], "files": self.files(role)}, config)
+            messages = list(inputs["messages"])
+            if role == "VISUAL_QA" and self.payload.get("reviewFrames"):
+                content = [{"type": "text", "text": "以下为用户选定的审查帧，依次为主画面及可选对照。引用素材和时间，仅对可见内容作判断。"}]
+                for frame in self.payload["reviewFrames"]:
+                    content.extend([{"type": "text", "text": f"{frame['assetId']} @ {frame['atMs']} ms"},
+                                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + frame["jpeg"]}}])
+                messages.append({"role": "user", "content": content})
+            response = worker.invoke({"messages": messages, "files": self.files(role)}, config)
             self.emit("AGENT_FINISHED", role, candidateSubmitted=bool(result))
             if not result:
                 return {"messages": [AIMessage(content="主责专家未调用 submit_candidate 提交有效候选；请重新委派同一专家完成交付，不得代写。") ]}
             self.completed_delegates.add(role)
+            if role == "VISUAL_QA" and self.payload.get("reviewFrames"):
+                return {"messages": [AIMessage(content="主责画面审查候选已保存。")]}
             return {"messages": response["messages"]}
 
         subagents = []
@@ -384,6 +393,11 @@ class Execution:
                 if evidence_gap not in issues:
                     issues = [*issues, evidence_gap]
             result.update(verdict=verdict, issues=issues, summary=summary, candidateHash=state["candidate"]["sha256"])
+            if self.payload["node"]["agentRole"] in {"TTS_QA", "VISUAL_QA", "VIDEO_QA"}:
+                result["reviewScope"] = "TEXT_CANDIDATE"
+                evidence = self.payload["input"].get("mediaEvidence")
+                result["mediaStatus"] = ("NO_ORIGINAL" if not evidence else
+                                         self.payload["input"].get("mediaReview", {}).get("status", "PENDING"))
             return "评审已记录"
 
         submit_review.handle_tool_error = lambda error: str(error)

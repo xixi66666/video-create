@@ -32,7 +32,7 @@ N01 已退役，N02—N50 保留编号；本版所有活动节点均使用现有
 | N25 准备拍摄环境 | 拍摄与录屏辅助 | PROJECT | N24 | PLAN_ONLY 制作/检查方案 | setupChecklist, testClipRefs, applicabilityReason | 布置机位、灯光、收音与道具 |
 | N26 准备演示环境 | 拍摄与录屏辅助 | PROJECT | N24 | PLAN_ONLY 制作/检查方案 | scenario, dataRefs, privacyCheck, readiness | 确认账号、数据与演示范围 |
 | N27 拍摄主体内容 | 拍摄与录屏辅助 | SHOT | N25, N26 | PLAN_ONLY 制作/检查方案 | shotId, candidates, method, captureNotes | 实拍由人执行；纯 AI 转 B 选择候选 |
-| N28 录制旁白 | 声音制作 | TRACK | N23, N24 | PLAN_ONLY 制作/检查方案 | trackId, audioRef, transcript, alignment | 真人录音或确认合成声音 |
+| N28 录制旁白 | TTS 审查 | TRACK | N23, N24 | PLAN_ONLY 制作/检查方案 | trackId, audioRef, transcript, alignment | 真人录音或确认合成声音 |
 | N29 补充辅助画面 | 视频素材制作 | SHOT | N24, N27 | PLAN_ONLY 制作/检查方案 | shotId, candidates, sourceRecords, continuityChecks | 补拍或选用候选 |
 | N30 整理与备份 | 资产管理 | PROJECT | N27, N28, N29 | PLAN_ONLY 制作/检查方案 | files, checksums, backupStatus, shotLinks | 仅异常处理；删除原件另行确认 |
 | N31 粗剪 | 剪辑与后期 | PROJECT | N30, N24 | PLAN_ONLY 制作/检查方案 | timelineRef, previewRef, missingAssets | 叙事重构或采访纪录转 B |
@@ -40,8 +40,8 @@ N01 已退役，N02—N50 保留编号；本版所有活动节点均使用现有
 | N33 制作字幕 | 剪辑与后期 | PROJECT | N32, N28 | PLAN_ONLY 制作/检查方案 | subtitleRef, transcript, audioRevision, checks | 核查专名、数字和歧义 |
 | N34 制作说明画面 | 图像制作 | SHOT | N32, N24 | PLAN_ONLY 制作/检查方案 | graphicsRefs, textSourceRefs, timing | 新设计或新解释内容转 B |
 | N35 处理声音 | 声音制作 | PROJECT | N32, N28 | PLAN_ONLY 制作/检查方案 | audioRef, mixSettings, measurements, rightsRefs | 复杂修复或音乐情绪选择转 B |
-| N36 调整画面 | 剪辑与后期 | PROJECT | N32 | PLAN_ONLY 制作/检查方案 | pictureRef, colorNotes, frameChecks | 确认视觉风格 |
-| N37 导出母版 | 剪辑与后期 | PROJECT | N33, N34, N35, N36 | PLAN_ONLY 制作/检查方案 | fileRef, checksum, exportPreset, technicalReport | 仅异常时处理 |
+| N36 调整画面 | 画面审查 | PROJECT | N32 | PLAN_ONLY 制作/检查方案 | pictureRef, colorNotes, frameChecks | 确认视觉风格 |
+| N37 导出母版 | 视频动态质检 | PROJECT | N33, N34, N35, N36 | PLAN_ONLY 制作/检查方案 | fileRef, checksum, exportPreset, technicalReport | 仅异常时处理 |
 | N38 写标题 | 平台包装 | PLATFORM | N37, N15 | GENERATE_TEXT 文字候选 | platform, candidates, selectedTitle, consistencyCheck | 选择对外标题 |
 | N39 做封面 | 平台包装 | PLATFORM | N37, N07 | GENERATE_TEXT 文字候选 | platform, imageRef, textLayout, cropChecks | 选择封面 |
 | N40 写配文 | 平台包装 | PLATFORM | N38, N39 | GENERATE_TEXT 文字候选 | platform, text, topics, sourceRefs, declarations | 确认对外表述 |

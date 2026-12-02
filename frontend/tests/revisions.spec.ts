@@ -33,5 +33,5 @@ test('删除任务可取消、可恢复，作品与节点仍保留；角色页�
  await page.getByRole('button',{name:'删除任务：制作计划检查'}).click();await page.getByRole('button',{name:'删除任务记录',exact:true}).click();await expect(page.locator('.task-list article')).toHaveCount(0)
  await page.getByRole('button',{name:'已删除',exact:true}).click();await expect(page.locator('.task-list article')).toHaveCount(1);await page.getByRole('button',{name:'恢复任务',exact:true}).click();await expect(page.locator('.task-list article')).toHaveCount(0)
  await page.getByRole('button',{name:'全部任务',exact:true}).click();await expect(page.locator('.task-list article')).toHaveCount(1)
- await page.getByRole('link',{name:'Agent 团队',exact:true}).click();await expect(page.locator('.info-strip')).toContainText('当前使用测试模型');await expect(page.locator('.agent-card')).toHaveCount(19);await expect(page.getByRole('link',{name:'阅读实际代码与完整协作设计'})).toHaveAttribute('href','/guides/agent-runtime.md')
+ await page.getByRole('link',{name:'Agent 团队',exact:true}).click();await expect(page.locator('.info-strip')).toContainText('当前使用测试模型');await expect(page.locator('.agent-card')).toHaveCount(22);await expect(page.getByRole('link',{name:'阅读实际代码与完整协作设计'})).toHaveAttribute('href','/guides/agent-runtime.md')
 })

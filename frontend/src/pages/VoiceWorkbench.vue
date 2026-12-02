@@ -38,6 +38,9 @@ const dubJob = ref<Job|null>(null)
 const dubRuns = ref<DubRun[]>([])
 const dubPlayer = ref('')
 const dubPlayerLabel = ref('')
+const dubSource = ref<{projectId:string;source:string;expectedScript:string;file:File}>()
+const savingDub = ref(false)
+const savedDub = computed(() => store.state.assets.find(asset => asset.projectId === dubSource.value?.projectId && asset.source === dubSource.value?.source))
 let timer: ReturnType<typeof setTimeout> | undefined
 let dubTimer: ReturnType<typeof setTimeout> | undefined
 let alive = true
@@ -175,15 +178,34 @@ async function startDub() {
   } catch (e) { error.value = e instanceof Error ? e.message : '配音任务启动失败' }
 }
 async function listenDub(run:DubRun, name:string, label:string) {
+  const id = projectId.value
   try {
-    const result = await request({action:'dub_audio',projectId:projectId.value,id:run.id,name})
+    const result = await request({action:'dub_audio',projectId:id,id:run.id,name})
+    if (id !== projectId.value) return
     const bytes = Uint8Array.from(atob(result.audioBase64),c => c.charCodeAt(0))
+    const file = new File([bytes], label + '.wav', {type:'audio/wav'})
     if (dubPlayer.value) URL.revokeObjectURL(dubPlayer.value)
-    dubPlayer.value = URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}))
+    dubPlayer.value = URL.createObjectURL(file)
     dubPlayerLabel.value = label
+    dubSource.value = {projectId:id,source:'MiMo 配音 ' + run.id + '/' + name,expectedScript:(name===run.audio?run.lines:run.lines.filter(line=>line.audio===name)).map(line=>line.text).join('\n'),file}
   } catch (e) { error.value = e instanceof Error ? e.message : '音轨读取失败' }
 }
-watch(projectId, () => { dubScript.value = ''; dubJob.value = null; clearTimeout(dubTimer); void refreshDubs() })
+async function saveDubForProduction() {
+  const track = dubSource.value
+  if (!track || track.projectId !== projectId.value || savingDub.value || savedDub.value || store.connection !== 'server') return
+  savingDub.value = true
+  try { await store.addAsset(track.file, track.projectId, track.source,track.expectedScript) }
+  finally { savingDub.value = false }
+}
+watch(projectId, () => {
+  dubScript.value = ''
+  dubJob.value = null
+  dubSource.value = undefined
+  if (dubPlayer.value) URL.revokeObjectURL(dubPlayer.value)
+  dubPlayer.value = ''
+  clearTimeout(dubTimer)
+  void refreshDubs()
+})
 function time(value:number) { return `${Math.floor(value/60)}:${String(Math.floor(value%60)).padStart(2,'0')}` }
 onMounted(() => { void refresh(); void refreshDubs() })
 onUnmounted(() => { alive=false; clearTimeout(timer); clearTimeout(dubTimer); if(player.value) URL.revokeObjectURL(player.value); if(dubPlayer.value) URL.revokeObjectURL(dubPlayer.value) })
@@ -265,7 +287,7 @@ onUnmounted(() => { alive=false; clearTimeout(timer); clearTimeout(dubTimer); if
             <p v-if="missingSpeakers.length" class="voice-alert" role="alert">尚未选角：{{ missingSpeakers.join('、') }}。请先在上方为这些说话人保存选角。</p>
             <div class="voice-create-actions"><span role="status" class="voice-hint">{{ dubJob?.message || `共 ${dialogue.length} 段台词` }}</span><button class="btn primary" :disabled="busy || dubBusy || !configured || !dialogue.length || !!missingSpeakers.length" @click="startDub">生成作品配音</button></div>
             <div v-if="dubRuns.length" class="voice-cast-list"><section v-for="run in dubRuns" :key="run.id"><div><span><strong>{{ run.status === 'done' ? '配音已生成' : run.status === 'failed' ? '生成失败' : run.status === 'interrupted' ? '任务已中断' : '处理中' }}</strong> · {{ run.completed }}/{{ run.lines.length }} 段 <small>{{ run.message }}</small></span><button v-if="run.audio" class="voice-link" @click="listenDub(run,run.audio,'完整配音')">试听完整音轨</button></div><details v-if="run.completed"><summary>查看已生成的台词</summary><div v-for="(line,index) in run.lines.filter(l=>l.audio)" :key="index"><span>{{ line.speaker }}：{{ line.text }}</span><button class="voice-link" @click="listenDub(run,line.audio!,`${line.speaker} 第 ${index+1} 段`)">试听</button></div></details></section></div>
-            <div v-if="dubPlayer" class="voice-player"><span>{{ dubPlayerLabel }}</span><audio :src="dubPlayer" controls/><a :href="dubPlayer" download="作品配音.wav" class="voice-link">下载</a></div>
+            <div v-if="dubPlayer" class="voice-player"><span>{{ dubPlayerLabel }}</span><audio :src="dubPlayer" controls/><a :href="dubPlayer" download="作品配音.wav" class="voice-link">下载</a><button v-if="store.connection==='server'" class="voice-link" :disabled="savingDub||!!savedDub" @click="saveDubForProduction">{{savedDub?'已加入作品素材':savingDub?'保存中…':'加入作品素材'}}</button></div>
           </template>
         </section>
       </div>

@@ -19,6 +19,7 @@ public class ComfyClient {
         try{endpoint=URI.create(url);if(!"http".equals(endpoint.getScheme())||!"127.0.0.1".equals(endpoint.getHost())||endpoint.getPort()<1||endpoint.getPort()>65535||endpoint.getUserInfo()!=null||endpoint.getQuery()!=null||endpoint.getFragment()!=null||!(endpoint.getPath().isEmpty()||endpoint.getPath().equals("/")))throw new IllegalArgumentException();}
         catch(Exception e){throw new IllegalArgumentException("ComfyUI 地址必须为本机 HTTP 回环地址及端口");}
     }
+    int port(){return endpoint.getPort();}
     private HttpResponse<String> text(String method,String path,String body)throws IOException,InterruptedException{
         var b=HttpRequest.newBuilder(endpoint.resolve(path)).timeout(Duration.ofSeconds(8));
         if(body!=null)b.header("Content-Type","application/json");
@@ -30,6 +31,22 @@ public class ComfyClient {
     }
     /** 仅 HTTP 400 代表 ComfyUI 明确拒绝，其余错误均不能证明未受理。 */
     public HttpResponse<String> submit(JsonObject payload)throws IOException,InterruptedException{return text("POST","/prompt",payload.toString());}
+    void uploadReference(String name, byte[] bytes) throws IOException, InterruptedException {
+        if (!name.matches("creator-ref-[a-f0-9]{64}\\.(png|jpg|webp|wav|mp3|flac)")) throw new IOException("参考素材文件名无效");
+        String boundary = "creator-" + UUID.randomUUID();
+        String start = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"type\"\r\n\r\ninput\r\n"
+                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"image\"; filename=\"" + name + "\"\r\n"
+                + "Content-Type: application/octet-stream\r\n\r\n";
+        var body = HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(start),
+                HttpRequest.BodyPublishers.ofByteArray(bytes), HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n"));
+        var request = HttpRequest.newBuilder(endpoint.resolve("/upload/image")).timeout(Duration.ofSeconds(30))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary).POST(body).build();
+        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200) throw new IOException("ComfyUI 参考素材上传失败");
+        var uploaded = JsonParser.parseString(response.body()).getAsJsonObject();
+        if (!name.equals(uploaded.get("name").getAsString()) || !"input".equals(uploaded.get("type").getAsString())
+                || !uploaded.get("subfolder").getAsString().isEmpty()) throw new IOException("ComfyUI 参考素材回执不匹配");
+    }
     public byte[] video(String filename,String subfolder)throws IOException,InterruptedException{
         if(!filename.matches("[a-zA-Z0-9_. -]{1,200}\\.mp4")||filename.contains("..")||subfolder.length()>200||subfolder.contains("\\")||subfolder.startsWith("/")||Arrays.stream(subfolder.split("/",-1)).anyMatch(s->s.equals("..")||s.equals(".")))throw new IOException("输出文件名无效");
         String path="/view?filename="+enc(filename)+"&subfolder="+enc(subfolder)+"&type=output";

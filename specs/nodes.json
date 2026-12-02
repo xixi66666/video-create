@@ -853,7 +853,7 @@
         "N23",
         "N24"
       ],
-      "agentRole": "AUDIO",
+      "agentRole": "TTS_QA",
       "recommendedCapabilities": [
         "TTS",
         "ASR",
@@ -1116,7 +1116,7 @@
       "dependsOn": [
         "N32"
       ],
-      "agentRole": "EDITOR",
+      "agentRole": "VISUAL_QA",
       "recommendedCapabilities": [
         "VISION_UNDERSTANDING"
       ],
@@ -1150,7 +1150,7 @@
         "N35",
         "N36"
       ],
-      "agentRole": "EDITOR",
+      "agentRole": "VIDEO_QA",
       "recommendedCapabilities": [],
       "executorKind": "MEDIA_ENGINE",
       "applicability": "所有路线适用",

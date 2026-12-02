@@ -1,6 +1,6 @@
-export interface ComfyTemplate {id:string;name:string;ready:boolean;message?:string}
-export interface ComfyReadiness {online:boolean;enabled:boolean;message?:string;templates:ComfyTemplate[]}
-export interface ComfyRun {id:string;projectId:string;nodeId:string;templateId:string;state:string;promptId?:string;createdAt:string;message?:string;fileRef?:string;sha256?:string;size?:number;adopted?:boolean}
+export interface ComfyTemplate {id:string;name:string;ready:boolean;startable?:boolean;message?:string;supportsAudioReference?:boolean;supportsImageReference?:boolean}
+export interface ComfyReadiness {online:boolean;enabled:boolean;onDemand?:boolean;message?:string;templates:ComfyTemplate[]}
+export interface ComfyRun {id:string;projectId:string;nodeId:string;templateId:string;state:string;promptId?:string;createdAt:string;message?:string;fileRef?:string;sha256?:string;size?:number;adopted?:boolean;batchId?:string;needId?:string;seed?:number}
 export class ComfyApiError extends Error {constructor(message:string,readonly status:number){super(message)}}
 
 export async function comfyApi<T>(path='',body?:object):Promise<T>{

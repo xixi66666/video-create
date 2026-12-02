@@ -1,18 +1,23 @@
 <script setup lang="ts">
 import {computed,onMounted,onUnmounted,ref} from 'vue'
 import {useWorkbench} from '../stores/workbench'
-import {comfyApi,ComfyApiError,type ComfyReadiness,type ComfyRun} from '../lib/comfy-api'
+import {comfyApi,ComfyApiError,type ComfyReadiness,type ComfyRun,type ComfyTemplate} from '../lib/comfy-api'
+import type {VisualBatch} from '../lib/visual-candidates'
 import Icon from './Icon.vue'
 
-const props=defineProps<{projectId:string;reasons:string[]}>()
+const props=defineProps<{projectId:string;reasons:string[];nodeId?:'N27'|'N29';batch?:VisualBatch}>()
 const store=useWorkbench(),readiness=ref<ComfyReadiness>({online:false,enabled:false,templates:[]}),runs=ref<ComfyRun[]>([])
 const templateId=ref(''),prompt=ref(''),seed=ref(42),error=ref(''),busy=ref(false),loaded=ref(false),uncertainId=ref('')
 const pendingKey=()=>`creator-comfy-pending-${props.projectId}`
 function rememberPending(id:string){uncertainId.value=id;try{if(id)localStorage.setItem(pendingKey(),id);else localStorage.removeItem(pendingKey())}catch{/* 存储不可用时仍阻止当前页面重复提交 */}}
 const statusNames:Record<string,string>={QUEUED:'等待投递',SUBMITTING:'正在提交',RUNNING:'生成中',COLLECTING:'正在回收素材',UNKNOWN:'结果未知 · 等待对账',FAILED:'生成失败',SUCCEEDED:'候选已生成'}
 const active=computed(()=>!!uncertainId.value||runs.value.some(r=>['QUEUED','SUBMITTING','RUNNING','COLLECTING','UNKNOWN'].includes(r.state)))
-const template=computed(()=>readiness.value.templates.find(t=>t.id===templateId.value))
-const canStart=computed(()=>store.connection==='server'&&readiness.value.enabled&&readiness.value.online&&template.value?.ready&&prompt.value.trim()&&Number.isSafeInteger(seed.value)&&seed.value>=0&&seed.value<=2147483647&&!props.reasons.length&&!active.value&&!busy.value)
+const selectedTemplateId=computed(()=>props.batch?String(props.batch.parameters.localComfyTemplateId):templateId.value)
+const template=computed(()=>readiness.value.templates.find(t=>t.id===selectedTemplateId.value))
+const visibleRuns=computed(()=>runs.value.filter(r=>props.batch?r.batchId===props.batch.id:!r.batchId))
+const status=computed(()=>readiness.value.enabled?(readiness.value.online?'ComfyUI 已连接':readiness.value.onDemand?'ComfyUI 按需启动':'暂不可用'):'暂不可用')
+const templateAvailable=(item?:ComfyTemplate)=>readiness.value.online?!!item?.ready:!!readiness.value.onDemand&&!!item?.startable
+const canStart=computed(()=>store.connection==='server'&&readiness.value.enabled&&templateAvailable(template.value)&&(props.batch||prompt.value.trim())&&Number.isSafeInteger(seed.value)&&seed.value>=0&&seed.value<=2147483647&&!props.reasons.length&&!active.value&&!busy.value)
 let timer:ReturnType<typeof setInterval>|undefined,polling=false,stopped=false,lastReadiness=0
 async function refresh(manual=false){
  if(polling||store.connection!=='server')return
@@ -22,9 +27,14 @@ async function refresh(manual=false){
   const [ready,list]=await Promise.all([checkReady?comfyApi<ComfyReadiness>('/readiness'):Promise.resolve(readiness.value),comfyApi<ComfyRun[]>('?projectId='+encodeURIComponent(props.projectId))])
   if(stopped)return
   if(checkReady)lastReadiness=Date.now()
-  readiness.value=ready;runs.value=list.filter(r=>r.projectId===props.projectId&&r.nodeId==='N27');loaded.value=true
+  const wasActive=active.value
+  const current=list.filter(r=>r.projectId===props.projectId&&r.nodeId===(props.nodeId??'N27'))
+  const collected=current.some(r=>r.batchId&&r.state==='SUCCEEDED'&&!store.state.assets.some(a=>a.projectId===props.projectId&&a.fileRef===r.fileRef))
+  readiness.value=ready;runs.value=current;loaded.value=true
+  if(collected)await store.init()
   if(uncertainId.value&&runs.value.some(r=>r.id===uncertainId.value))rememberPending('')
-  if(!ready.templates.some(t=>t.id===templateId.value))templateId.value=ready.templates.find(t=>t.ready)?.id??''
+  if(!ready.templates.some(t=>t.id===templateId.value))templateId.value=ready.templates.find(templateAvailable)?.id??''
+  if(wasActive&&!active.value&&ready.onDemand)lastReadiness=0
   if(!uncertainId.value)error.value=''
  }catch(e){if(!stopped){lastReadiness=0;readiness.value={...readiness.value,online:false};if(manual||!loaded.value||!uncertainId.value)error.value=e instanceof Error?e.message:'无法连接视频生成服务'}}finally{polling=false}
 }
@@ -32,7 +42,8 @@ async function start(){
  if(!canStart.value)return
  busy.value=true;error.value='';const id='comfy_'+crypto.randomUUID();rememberPending(id)
  try{
-  await comfyApi<ComfyRun>('',{id,projectId:props.projectId,nodeId:'N27',templateId:templateId.value,prompt:prompt.value.trim(),seed:seed.value})
+  const run=await comfyApi<ComfyRun>('',{id,projectId:props.projectId,nodeId:props.nodeId??'N27',templateId:selectedTemplateId.value,...(props.batch?{batchId:props.batch.id}:{prompt:prompt.value.trim()}),seed:seed.value})
+  runs.value=[run,...runs.value.filter(item=>item.id!==run.id)]
   await refresh(true);store.toast('视频任务已提交，完成后请检查候选素材')
  }catch(e){
   if(e instanceof ComfyApiError&&e.status<500&&e.status!==408)rememberPending('')
@@ -54,23 +65,24 @@ onUnmounted(()=>{stopped=true;if(timer)clearInterval(timer)})
 
 <template>
  <section class="comfy-panel" aria-label="ComfyUI 视频生成">
-  <div class="comfy-heading"><div><h3>本机视频生成</h3><p>按已确认的制作方案生成候选视频，检查后再放入素材库。</p></div><span :class="['badge',readiness.enabled&&readiness.online?'success':'neutral']">{{readiness.enabled&&readiness.online?'ComfyUI 已连接':'暂不可用'}}</span></div>
+  <div class="comfy-heading"><div><h3>{{batch?'本机镜头抽卡':'本机视频生成'}}</h3><p>{{batch?'沿用当前批次的提示词和参考素材，更换种子可重抽。':'按已确认的制作方案生成候选视频，检查后再放入素材库。'}}</p></div><span :class="['badge',readiness.enabled&&readiness.online?'success':'neutral']">{{status}}</span></div>
   <p v-if="store.connection!=='server'" class="comfy-note">请连接后端和远端数据库后使用视频生成。</p>
   <template v-else>
    <p v-if="readiness.message" class="comfy-note">{{readiness.message}}</p>
    <p v-if="error" class="comfy-error" role="alert">{{error}}</p>
    <p v-if="uncertainId" class="comfy-note">待核对的提交编号：{{uncertainId}}。若记录始终未出现，请先检查后端及 ComfyUI 状态。</p>
    <form @submit.prevent="start">
-    <label>已配置工作流<select v-model="templateId" aria-label="视频工作流" :disabled="!readiness.enabled||!readiness.online"><option value="">选择工作流</option><option v-for="item in readiness.templates" :key="item.id" :value="item.id" :disabled="!item.ready">{{item.name}}{{item.ready?'':' · 不可用'}}</option></select></label>
+    <label v-if="!batch">已配置工作流<select v-model="templateId" aria-label="视频工作流" :disabled="!readiness.enabled||!(readiness.online||readiness.onDemand)"><option value="">选择工作流</option><option v-for="item in readiness.templates" :key="item.id" :value="item.id" :disabled="!templateAvailable(item)">{{item.name}}{{templateAvailable(item)?'':' · 不可用'}}</option></select></label>
+    <p v-else>{{template?.name??batch.modelSnapshot.name}}</p>
     <p v-if="template?.message" class="comfy-note">{{template.message}}</p>
-    <label>画面与声音描述<textarea v-model="prompt" aria-label="视频生成描述" maxlength="2000" rows="4" placeholder="填写经确认的镜头内容和声音要求"/></label>
-    <p class="comfy-note">请核对描述与已确认的分镜一致；系统检查版本和依赖，但不会自动判断描述的语义是否符合分镜。</p>
+    <label v-if="!batch">画面与声音描述<textarea v-model="prompt" aria-label="视频生成描述" maxlength="2000" rows="4" placeholder="填写经确认的镜头内容和声音要求"/></label>
+    <p v-else class="comfy-note">{{batch.prompt}}</p>
     <div class="comfy-controls"><label>随机种子<input v-model.number="seed" aria-label="随机种子" type="number" min="0" max="2147483647" step="1" required></label><button class="btn primary" type="submit" :disabled="!canStart"><Icon name="Play" :size="15"/>生成候选视频</button><button type="button" class="btn" @click="refresh(true)"><Icon name="RotateCcw" :size="15"/>刷新状态</button></div>
     <p v-if="reasons.length" class="comfy-note">{{reasons[0]}}。完成依赖并确认制作方案后可生成。</p>
     <p v-else-if="active" class="comfy-note">已有任务正在处理或结果待核对；请先等待对账，不要重复提交。</p>
     <p class="comfy-note">任务可能耗时数分钟。生成文件是候选，不会自动完成节点或发布。</p>
    </form>
-   <div v-if="runs.length" class="comfy-runs" aria-live="polite"><h4>本作品的生成记录</h4><article v-for="run in runs" :key="run.id" class="comfy-run"><div class="comfy-run-heading"><b>{{statusNames[run.state]??run.state}}</b><small>{{new Date(run.createdAt).toLocaleString('zh-CN')}}</small></div><p v-if="run.message">{{run.message}}</p><p v-if="run.state==='UNKNOWN'">任务可能已被接收，请等待服务对账；不要重新提交。</p><template v-if="run.state==='SUCCEEDED'&&safeFileRef(run.fileRef)"><video :src="run.fileRef" controls preload="metadata" aria-label="生成的视频候选"/><div class="comfy-actions"><a class="text-link" :href="run.fileRef" target="_blank" rel="noopener">打开候选视频</a><button class="btn" type="button" :disabled="busy||run.adopted" @click="adopt(run)">{{run.adopted?'已放入素材库':'采纳到素材库'}}</button></div></template></article></div>
+   <div v-if="visibleRuns.length" class="comfy-runs" aria-live="polite"><h4>{{batch?'本批次的生成记录':'本作品的生成记录'}}</h4><article v-for="run in visibleRuns" :key="run.id" class="comfy-run"><div class="comfy-run-heading"><b>{{statusNames[run.state]??run.state}}{{run.seed===undefined?'':' · seed '+run.seed}}</b><small>{{new Date(run.createdAt).toLocaleString('zh-CN')}}</small></div><p v-if="run.message">{{run.message}}</p><p v-if="run.state==='UNKNOWN'">任务可能已被接收，请等待服务对账；不要重新提交。</p><template v-if="!batch&&run.state==='SUCCEEDED'&&safeFileRef(run.fileRef)"><video :src="run.fileRef" controls preload="metadata" aria-label="生成的视频候选"/><div class="comfy-actions"><a class="text-link" :href="run.fileRef" target="_blank" rel="noopener">打开候选视频</a><button class="btn" type="button" :disabled="busy||run.adopted" @click="adopt(run)">{{run.adopted?'已放入素材库':'采纳到素材库'}}</button></div></template></article></div>
   </template>
  </section>
 </template>

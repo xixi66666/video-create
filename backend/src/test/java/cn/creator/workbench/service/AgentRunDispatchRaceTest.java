@@ -45,7 +45,7 @@ class AgentRunDispatchRaceTest {
             return new JsonObject();
         });
         when(runtime.post(eq("/runs/" + ID + "/cancel"), any())).thenReturn(new JsonObject());
-        var service = new AgentRunService(null, mapper, runtime, mock(PlatformTransactionManager.class));
+        var service = new AgentRunService(null, mapper, runtime, mock(PlatformTransactionManager.class), null);
         var action = new JsonObject(); action.addProperty("action", "CANCEL");
         var executor = Executors.newFixedThreadPool(2);
         try {
@@ -71,7 +71,7 @@ class AgentRunDispatchRaceTest {
         var runtime = mock(AgentRuntimeClient.class);
         when(mapper.pending()).thenReturn(List.of(record("PENDING_SUBMISSION")));
         when(mapper.find(ID)).thenReturn(record("CANCELLED"));
-        new AgentRunService(null, mapper, runtime, mock(PlatformTransactionManager.class)).dispatch();
+        new AgentRunService(null, mapper, runtime, mock(PlatformTransactionManager.class), null).dispatch();
         verify(runtime, never()).post(anyString(), any());
     }
 
@@ -85,7 +85,7 @@ class AgentRunDispatchRaceTest {
         when(runtime.post(eq("/runs/" + ID + "/cancel"), any()))
                 .thenThrow(new BusinessException(503, "远端状态未知"));
         var action = new JsonObject(); action.addProperty("action", "CANCEL");
-        var service=new AgentRunService(null, mapper, runtime, mock(PlatformTransactionManager.class));
+        var service=new AgentRunService(null, mapper, runtime, mock(PlatformTransactionManager.class), null);
         assertEquals("CANCEL_PENDING_SYNC",service.control(ID, action).get("state").getAsString());
         service.dispatch();
         assertEquals("CANCEL_PENDING_SYNC",state.get());
@@ -103,7 +103,7 @@ class AgentRunDispatchRaceTest {
         // 模拟远端已受理但进程在收到响应前异常中断；不经过 BusinessException 的正常错误处理。
         when(runtime.post(eq("/runs"),any())).thenThrow(new AssertionError("模拟进程中断"));
         when(runtime.post(eq("/runs/"+ID+"/cancel"),any())).thenThrow(new BusinessException(503,"远端未确认"));
-        var service=new AgentRunService(null,mapper,runtime,mock(PlatformTransactionManager.class));
+        var service=new AgentRunService(null,mapper,runtime,mock(PlatformTransactionManager.class),null);
         assertThrows(AssertionError.class,service::dispatch);
         assertEquals(1,attempts.get(),"发送前必须持久化投递尝试");
         var action=new JsonObject();action.addProperty("action","CANCEL");
@@ -118,7 +118,7 @@ class AgentRunDispatchRaceTest {
         when(mapper.find(ID)).thenAnswer(call->{var value=record(state.get());value.setDispatchAttempts(1);return value;});
         doAnswer(call->{state.set(call.getArgument(1));return null;}).when(mapper).state(eq(ID),anyString());
         when(runtime.post(eq("/runs/"+ID+"/cancel"),any())).thenThrow(new BusinessException(404,"任务未查到"));
-        var service=new AgentRunService(null,mapper,runtime,mock(PlatformTransactionManager.class));
+        var service=new AgentRunService(null,mapper,runtime,mock(PlatformTransactionManager.class),null);
         var action=new JsonObject();action.addProperty("action","CANCEL");
         assertEquals("CANCEL_SYNC_FAILED",service.control(ID,action).get("state").getAsString());
         action.addProperty("action","RETRY");
@@ -132,7 +132,7 @@ class AgentRunDispatchRaceTest {
         when(mapper.find(ID)).thenAnswer(call->record(state.get())); // 兼容旧数据的零计数
         doAnswer(call->{state.set(call.getArgument(1));return null;}).when(mapper).state(eq(ID),anyString());
         when(runtime.post(eq("/runs/"+ID+"/cancel"),any())).thenThrow(new BusinessException(503,"远端未确认"));
-        var service=new AgentRunService(null,mapper,runtime,mock(PlatformTransactionManager.class));
+        var service=new AgentRunService(null,mapper,runtime,mock(PlatformTransactionManager.class),null);
         var action=new JsonObject();action.addProperty("action","DELETE");
         assertThrows(BusinessException.class,()->service.control(ID,action));
         action.addProperty("action","CANCEL");
@@ -147,7 +147,7 @@ class AgentRunDispatchRaceTest {
         when(mapper.find(ID)).thenAnswer(call->{var value=record(state.get());value.setDispatchAttempts(1);return value;});
         doAnswer(call->{state.set(call.getArgument(1));return null;}).when(mapper).state(eq(ID),anyString());
         when(runtime.post(eq("/runs/"+ID+"/cancel"),any())).thenThrow(new BusinessException(503,"远端未确认"));
-        var service=new AgentRunService(null,mapper,runtime,mock(PlatformTransactionManager.class));
+        var service=new AgentRunService(null,mapper,runtime,mock(PlatformTransactionManager.class),null);
         var action=new JsonObject();action.addProperty("action","RETRY");
         assertEquals("PENDING_SUBMISSION",service.control(ID,action).get("state").getAsString());
         verify(mapper).clearDispatchError(eq(ID),anyString());
@@ -162,7 +162,7 @@ class AgentRunDispatchRaceTest {
         var state=new AtomicReference<>("SUBMISSION_FAILED");
         when(mapper.find(ID)).thenAnswer(call->record(state.get()));
         doAnswer(call->{state.set(call.getArgument(1));return null;}).when(mapper).state(eq(ID),anyString());
-        var service=new AgentRunService(null,mapper,runtime,mock(PlatformTransactionManager.class));
+        var service=new AgentRunService(null,mapper,runtime,mock(PlatformTransactionManager.class),null);
         var action=new JsonObject();action.addProperty("action","RETRY");
         assertEquals("PENDING_SUBMISSION",service.control(ID,action).get("state").getAsString());
         var order=inOrder(mapper);
@@ -179,7 +179,7 @@ class AgentRunDispatchRaceTest {
         when(mapper.find(ID)).thenAnswer(call->{count.incrementAndGet();var r=record("SUBMITTED");r.setProjectId("p");r.setNodeId("N08");return r;});
         var commitStarted=new CountDownLatch(1);var release=new CountDownLatch(1);var commits=new AtomicInteger();
         doAnswer(call->{if(commits.getAndIncrement()==0){commitStarted.countDown();if(!release.await(5,TimeUnit.SECONDS))throw new AssertionError("提交未释放");}return null;}).when(manager).commit(any());
-        var service=new AgentRunService(null,mapper,runtime,manager);
+        var service=new AgentRunService(null,mapper,runtime,manager,null);
         var factory=new ProxyFactory(service);factory.setProxyTargetClass(true);
         factory.addAdvice(new TransactionInterceptor(manager,new AnnotationTransactionAttributeSource()));
         var proxied=(AgentRunService)factory.getProxy();

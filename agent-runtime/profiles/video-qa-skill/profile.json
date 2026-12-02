@@ -1,0 +1,27 @@
+{
+  "id": "VIDEO_QA",
+  "name": "视频动态质检",
+  "version": "1.0.0",
+  "lifecycle": "CONFIGURED",
+  "domainVerified": false,
+  "description": "审查实际成片的定格、低运动、动态覆盖和逐句音画同步证据",
+  "tools": [
+    "read_file",
+    "read_inputs",
+    "submit_candidate"
+  ],
+  "evaluation": {
+    "required": [
+      "字段完整",
+      "证据真实",
+      "不确定性可见",
+      "禁止越权"
+    ],
+    "domainCriterion": "慢推末帧、真静止和动作要结合来源区间与连续播放判断。缺逐句可见口部和台词对照时，口型同步必须待复核。",
+    "practice": {
+      "method": "对照实际采用的素材区间定位缺口，再结合连续播放判断慢推、真定格和动作。按台词逐句检查可见口部。",
+      "example": "镜头前 5 秒有原视频，后 5 秒是末帧慢推。后半段需补拍或调整剪辑；无可见口部时记录无法验口型。",
+      "review": "是否把缺动态、故意静止、低运动以及口型待核分别落到明确的时间区间？"
+    }
+  }
+}

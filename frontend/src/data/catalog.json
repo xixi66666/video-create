@@ -849,7 +849,7 @@
         "N23",
         "N24"
       ],
-      "agentRole": "AUDIO",
+      "agentRole": "TTS_QA",
       "recommendedCapabilities": [
         "TTS",
         "ASR",
@@ -1112,7 +1112,7 @@
       "dependsOn": [
         "N32"
       ],
-      "agentRole": "EDITOR",
+      "agentRole": "VISUAL_QA",
       "recommendedCapabilities": [
         "VISION_UNDERSTANDING"
       ],
@@ -1146,7 +1146,7 @@
         "N35",
         "N36"
       ],
-      "agentRole": "EDITOR",
+      "agentRole": "VIDEO_QA",
       "recommendedCapabilities": [],
       "executorKind": "MEDIA_ENGINE",
       "applicability": "所有路线适用",
@@ -1694,6 +1694,30 @@
       "name": "质量检查",
       "workUnit": "后期与质检",
       "responsibility": "技术检查、内容审看、定位问题；不代替关键人工判断",
+      "toolPolicy": "ALLOWLIST",
+      "implementationStatus": "DESIGNED"
+    },
+    {
+      "id": "VISUAL_QA",
+      "name": "画面审查",
+      "workUnit": "后期与质检",
+      "responsibility": "审查画幅、黑帧、清晰度、构图、字幕遮挡和镜头间的画面连续性",
+      "toolPolicy": "ALLOWLIST",
+      "implementationStatus": "DESIGNED"
+    },
+    {
+      "id": "TTS_QA",
+      "name": "TTS 审查",
+      "workUnit": "后期与质检",
+      "responsibility": "审查实际音轨的时长、静音、响度、真峰值和逐句试听记录",
+      "toolPolicy": "ALLOWLIST",
+      "implementationStatus": "DESIGNED"
+    },
+    {
+      "id": "VIDEO_QA",
+      "name": "视频动态质检",
+      "workUnit": "后期与质检",
+      "responsibility": "审查实际成片的定格、低运动、动态覆盖和逐句音画同步证据",
       "toolPolicy": "ALLOWLIST",
       "implementationStatus": "DESIGNED"
     },

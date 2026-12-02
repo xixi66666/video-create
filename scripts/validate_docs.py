@@ -53,7 +53,7 @@ def main():
     agent_ids = {a.get('id') for a in agents}
     caps = load('specs/capabilities.json').get('capabilities', [])
     cap_ids = {c.get('id') for c in caps}
-    check(len(agent_ids) == len(agents) == 19, '19 unique agent roles required')
+    check(len(agent_ids) == len(agents) == 22, '22 unique agent roles required')
     check(len(cap_ids) == len(caps) == 25, '25 unique capability groups required')
     required = ['id','ordinal','name','stage','responsibility','scope','dependsOn','agentRole',
                 'recommendedCapabilities','executorKind','applicability','inputDescription',
@@ -164,7 +164,7 @@ def main():
         for error in ERRORS:
             print('FAIL: '+error)
         return 1
-    print('PASS: 49 active nodes, 19 roles, 25 capability groups, 6 gates, 3 complete templates')
+    print('PASS: 49 active nodes, 22 roles, 25 capability groups, 6 gates, 3 complete templates')
     print('PASS: dependency DAGs, references, offline examples, JSON and local links')
     print('NOTE: no application or external integration tests were performed')
     return 0

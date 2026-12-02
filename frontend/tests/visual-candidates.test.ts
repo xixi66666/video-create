@@ -2,11 +2,19 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {initialState,applyCommand,migrateWorkspace,fingerprint,validApproval,type Catalog,type WorkspaceState} from '../src/lib/domain.ts'
+import {videoCoverageGaps} from '../src/lib/visual-candidates.ts'
 const catalog=JSON.parse(fs.readFileSync(new URL('../src/data/catalog.json',import.meta.url),'utf8')) as Catalog
 function fixture(){const s=initialState(catalog),p=s.projects[0];s.assets=['video/webm','video/mp4','image/png'].map((type,i)=>({id:'a'+i,name:'asset'+i,type,size:100,sha256:String(i+1).repeat(64),fileRef:'indexeddb:a'+i,source:'fixture',projectId:p.id,createdAt:''}));return s}
 function run(s:WorkspaceState,type:string,p:Record<string,unknown>){return applyCommand(s,{type,payload:{projectId:s.projects[0].id,...p}},catalog)}
 function video(){let s=fixture();s=run(s,'CREATE_VISUAL_NEED',{id:'n1',title:'第 12 秒的表情',productionNodeId:'N27',desiredStartMs:12000,desiredEndMs:15000});s=run(s,'CREATE_VISUAL_BATCH',{id:'b1',needId:'n1',mediaKind:'VIDEO',prompt:'表情自然',externalModel:'fixture v1',parameters:{width:160},budgetCents:100});s=run(s,'IMPORT_VISUAL_CANDIDATE',{id:'c1',batchId:'b1',assetId:'a0',durationMs:10000,costCents:20});return s}
 const adoption={id:'p1',candidateId:'c1',purpose:'TIMELINE',sourceInMs:2400,sourceOutMs:3600,targetStartMs:12000,targetEndMs:13200,trackId:'V1',reason:'表情合适'}
+test('剪辑交接只用已选的视频源区间填补目标时长',()=>{
+ const state=run(video(),'ADOPT_VISUAL_CANDIDATE',adoption)
+ const {needs,placements}=state.projects[0].visualWorkbench!
+ const image={...placements[0],targetStartMs:13200,targetEndMs:15000,sourceInMs:undefined}
+ assert.deepEqual(videoCoverageGaps(needs[0],[...placements,image]),[{startMs:13200,endMs:15000}])
+ assert.deepEqual(videoCoverageGaps({...needs[0],motionIntent:'STILL'},[...placements,{...image,trackId:'V1'}]),[])
+})
 test('需求只归属主体内容或辅助画面，拒绝任意节点绑定',()=>{const old=fixture();let s=run(old,'CREATE_VISUAL_NEED',{id:'n',title:'开场',productionNodeId:'N27'});assert.deepEqual(s.projects[0].nodes,old.projects[0].nodes);s=run(s,'CREATE_VISUAL_NEED',{id:'n2',title:'补充画面',productionNodeId:'N29'});assert.equal(s.projects[0].visualWorkbench!.needs.length,2);for(const payload of [{productionNodeId:'N39'},{productionNodeId:'N27',consumerNodeIds:['N08']},{sourceNodeId:'N32'},{}])assert.throws(()=>run(s,'CREATE_VISUAL_NEED',{id:'bad',title:'不能关联',...payload}));})
 
 test('同一候选可分段多处采用，不改节点草稿、输出或产物版本',()=>{let s=video();const before=s.projects[0].nodes.N27;s=run(s,'ADOPT_VISUAL_CANDIDATE',adoption);s=run(s,'ADOPT_VISUAL_CANDIDATE',{...adoption,id:'p2',sourceInMs:4000,sourceOutMs:5800,targetStartMs:13200,targetEndMs:15000});assert.equal(s.projects[0].visualWorkbench!.placements.length,2);assert.equal(s.projects[0].nodes.N27.draft,before.draft);assert.equal(s.projects[0].nodes.N27.output,before.output);assert.equal(s.projects[0].nodes.N27.revision,before.revision);assert.equal(s.projects[0].visualWorkbench!.placements[0].sourceInMs,2400)})

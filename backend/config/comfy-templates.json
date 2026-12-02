@@ -6,6 +6,9 @@
       "workflowFile": "workflows/h3-local-api.json",
       "promptBinding": { "nodeId": "5", "inputName": "prompt" },
       "seedBinding": { "nodeId": "9", "inputName": "noise_seed" },
+      "durationBinding": { "nodeId": "5", "inputName": "length", "fps": 24, "frameOptions": [124, 175, 226, 277] },
+      "imageReference": { "nodeId": "5", "inputName": "ref_images.ref_image_0", "loaderId": "15", "loaderClass": "LoadImage", "loaderInput": "image", "tag": "<Picture 1>" },
+      "audioReference": { "nodeId": "5", "inputName": "ref_audios.ref_audio_0", "loaderId": "16", "loaderClass": "LoadAudio", "loaderInput": "audio", "tag": "<Audio 1>" },
       "outputNodeIds": ["14"]
     },
     {
@@ -14,6 +17,9 @@
       "workflowFile": "workflows/h3-landscape-api.json",
       "promptBinding": { "nodeId": "5", "inputName": "prompt" },
       "seedBinding": { "nodeId": "9", "inputName": "noise_seed" },
+      "durationBinding": { "nodeId": "5", "inputName": "length", "fps": 24, "frameOptions": [124, 175, 226, 277] },
+      "imageReference": { "nodeId": "5", "inputName": "ref_images.ref_image_0", "loaderId": "15", "loaderClass": "LoadImage", "loaderInput": "image", "tag": "<Picture 1>" },
+      "audioReference": { "nodeId": "5", "inputName": "ref_audios.ref_audio_0", "loaderId": "16", "loaderClass": "LoadAudio", "loaderInput": "audio", "tag": "<Audio 1>" },
       "outputNodeIds": ["14"]
     }
   ]

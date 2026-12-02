@@ -55,13 +55,13 @@ cd ..
 
 ## 专家包与专业边界
 
-`agent-runtime/profiles/<小写连字符角色名>/` 每个角色都有独立 `profile.json`、`prompt.md`、`SKILL.md`、`knowledge.md`；Skill 的 name 与目录一致，角色 ID 保持原样。19 个角色都是 CONFIGURED，domainVerified 为 false。它们包含各自的工作步骤、证据约束、验收和返工方法；专业方法配置不等于专业效果已经验证。
+`agent-runtime/profiles/<小写连字符角色名>/` 每个角色都有独立 `profile.json`、`prompt.md`、`SKILL.md`、`knowledge.md`；Skill 的 name 与目录一致，角色 ID 保持原样。22 个角色都是 CONFIGURED，domainVerified 为 false。它们包含各自的工作步骤、证据约束、验收和返工方法；专业方法配置不等于专业效果已经验证。
 
 节点 requiredFields 在专家提交工具中只检查存在和非空；独立模型评审不等于确定性的事实验证。采纳的新候选会保存来源和待核对事项；完成前需要人工明确复核当前内容，测试候选须替换为人工提供的内容。人工确认只记录复核行为，不证明事实、文件或授权真实。旧版本已采纳且没有来源记录的草稿不会自动获得此保护。测试模型故意提交带有“测试材料”标记的候选，并触发一次返工，验证实际框架协作，不能证明脚本好看、事实正确或媒体可用。测试模型不访问网络、不读密钥、不调用供应商。
 
-19 个角色的虚构评测场景及使用方式见 [专家人工评测场景](../agent-runtime/evals/README.md)。场景与目录匹配不代表已完成领域评测。
+22 个角色的虚构评测场景及使用方式见 [专家人工评测场景](../agent-runtime/evals/README.md)。场景与目录匹配不代表已完成领域评测。
 
-媒体、剪辑、上传、发布、素材归档、指标采集等 Agent 节点使用 PLAN_ONLY，节点协作本身只交付方案或检查清单。独立工作台另提供本机 ComfyUI 候选连接器和声音采集、MiMo 配音工具；它们不等于 Agent 节点已自动执行，也尚未形成自动剪辑或导出成片。远程媒体 Worker 尚未部署；镜头/音轨/平台子实例执行器尚未实现。[外部接入说明](08-external-integration.md)
+媒体、剪辑、上传、发布、素材归档、指标采集等 Agent 节点使用 PLAN_ONLY，节点协作交付方案或检查清单。N28、N36、N37 可以给质检专家送审本作品原件的本机测量证据，详见[媒体质检与镜头抽卡](32-media-quality-and-shot-production.md)。独立工作台另提供本机 ComfyUI 候选连接器和声音采集、MiMo 配音工具；它们不等于 Agent 节点已自动执行，也尚未形成自动剪辑或导出成片。远程媒体 Worker 尚未部署；镜头/音轨/平台子实例执行器尚未实现。[外部接入说明](08-external-integration.md)
 
 ## 持久化、恢复与限制
 
@@ -81,7 +81,7 @@ Java 对浏览器提供 JSON envelope `{code,message,data,requestId}`，错误�
 
 | 方法与路径 | 参数 / 请求体 | 返回与用途 |
 | --- | --- | --- |
-| GET `/api/v1/agent-runs/readiness` | 无 | 服务就绪、真实调用开关、19 专家版本和配置校验和 |
+| GET `/api/v1/agent-runs/readiness` | 无 | 服务就绪、真实调用开关、22 专家版本和配置校验和 |
 | GET `/api/v1/agent-runs` | 无 | 最近 200 条运行、状态、删除标记、模型与限制快照 |
 | POST `/api/v1/agent-runs` | `{id:"run_<UUID>",projectId,nodeId,mode:"FIXTURE"}` | 幂等受理；依赖或拍板缺失返回 409 |
 | GET `/api/v1/agent-runs/{id}` | 运行 ID | 运行、候选版本、评审和单调序号事件 |

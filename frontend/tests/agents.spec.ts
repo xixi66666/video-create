@@ -4,7 +4,7 @@ import {api,useIsolatedBackend} from './support/isolated-backend'
 useIsolatedBackend()
 
 test('真实框架协作、返工、采纳为草稿、删除与恢复',async({page,request})=>{
- const ready=await(await request.get(api+'/api/v1/agent-runs/readiness')).json();expect(ready.data.online).toBe(true);expect(ready.data.liveModelsEnabled).toBe(false);expect(ready.data.profiles).toHaveLength(19)
+ const ready=await(await request.get(api+'/api/v1/agent-runs/readiness')).json();expect(ready.data.online).toBe(true);expect(ready.data.liveModelsEnabled).toBe(false);expect(ready.data.profiles).toHaveLength(22)
  let state=(await(await request.get(api+'/api/v1/workspace')).json()).data
  const projectId='agent_browser_'+Date.now()
  expect((await request.post(api+'/api/v1/commands',{data:{type:'CREATE_PROJECT',expectedVersion:state.version,payload:{id:projectId,title:'Agent 协作浏览器验收',brief:'隔离测试数据，不调用付费模型'}}})).ok()).toBe(true)

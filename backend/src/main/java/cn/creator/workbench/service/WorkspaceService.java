@@ -97,6 +97,103 @@ public class WorkspaceService {
         });
     }
 
+    public JsonObject reviewTimeline(String projectId){
+        var project=find(load().getAsJsonArray("projects"),projectId);
+        if(project==null)throw new BusinessException(404,"作品不存在");
+        return ReviewTimeline.from(project);
+    }
+
+    @Transactional
+    public JsonObject recordMeasurement(String projectId,String nodeId,JsonObject report,long expectedVersion) {
+        return withWorkspaceLock(()->{
+            var state=loadInternal();
+            long version=state.get("version").getAsLong();
+            if(version!=expectedVersion)throw MediaReview.conflict("工作区已更新，请刷新后重试");
+            var project=find(state.getAsJsonArray("projects"),projectId);
+            if(project==null || !active(project))throw MediaReview.conflict("请先打开进行中的作品");
+            MediaReview.requireType(nodeId,report.get("mediaType").getAsString());
+            String id=report.get("assetId").getAsString();
+            verifyReviewFile(state,projectId,id,report);
+            var node=project.getAsJsonObject("nodes").getAsJsonObject(nodeId);
+            if(!node.has("mediaReviews"))node.add("mediaReviews",new JsonObject());
+            var reviews=node.getAsJsonObject("mediaReviews");
+            var previous=reviews.getAsJsonObject(id);
+            var record=MediaReview.measurement(previous,report,MediaReview.context(project,definition(nodeId)));
+            if(record==previous)return record;
+            reviews.add(id,record);
+            invalidateMediaSignoff(project,nodeId,id);
+            state.addProperty("version",version+1);
+            if(mapper.updateWorkspace("local",state.toString(),version)!=1)throw MediaReview.conflict("保存质检证据时发生版本冲突");
+            return record;
+        });
+    }
+
+    private void verifyReviewFile(JsonObject state,String projectId,String id,JsonObject report){
+        var asset=MediaQualityService.projectAsset(state,projectId,id);
+        String ref=required(asset,"fileRef",150);
+        var file=mapper.findFile(ref.substring(ref.lastIndexOf('/')+1));
+        if(file==null || !new JsonPrimitive(file.getSha256()).equals(report.get("sha256")))throw MediaReview.conflict("原件已更换，请重新测量");
+    }
+
+    private void invalidateMediaSignoff(JsonObject project,String key,String assetId){
+        var node=project.getAsJsonObject("nodes").getAsJsonObject(key);
+        if(new JsonPrimitive(assetId).equals(node.get("acceptedMediaAssetId")) && "COMPLETED".equals(node.get("status").getAsString())){
+            node.addProperty("status","NEEDS_REVALIDATION");
+            invalidate(project,key);
+        }
+    }
+
+    private void markStaleMedia(JsonObject project){
+        for(String key:List.of("N28","N36","N37")){
+            var node=project.getAsJsonObject("nodes").getAsJsonObject(key);
+            var reviews=node.getAsJsonObject("mediaReviews");
+            if(reviews==null)continue;
+            var context=MediaReview.context(project,definition(key));
+            for(var entry:reviews.entrySet()){
+                var record=entry.getValue().getAsJsonObject();
+                if(!context.equals(record.get("context"))){
+                    record.addProperty("status","STALE");
+                    invalidateMediaSignoff(project,key,entry.getKey());
+                }
+            }
+        }
+    }
+
+    private JsonObject currentMeasurement(JsonObject state,JsonObject project,String key,String id) {
+        var node=project.getAsJsonObject("nodes").getAsJsonObject(key);
+        var reviews=node.getAsJsonObject("mediaReviews");
+        var review=reviews==null?null:reviews.getAsJsonObject(id);
+        if(review==null)throw MediaReview.conflict("请先选择并测量本次验收的原件");
+        verifyReviewFile(state,project.get("id").getAsString(),id,review.getAsJsonObject("report"));
+        if(!MediaReview.context(project,definition(key)).equals(review.get("context")))throw MediaReview.conflict("制作依据已变化，请重新测量和复核");
+        return review;
+    }
+
+    private void saveMediaReview(JsonObject state,JsonObject payload){
+        var project=project(state,payload);
+        String key=required(payload,"nodeId",5),id=required(payload,"assetId",100);
+        if(!MediaReview.NODES.contains(key)||!active(project))throw MediaReview.conflict("当前节点无法签收媒体");
+        var previous=currentMeasurement(state,project,key,id);
+        var updated=MediaReview.decision(key,project,previous,payload);
+        if(key.equals("N28") && "CONFIRMED".equals(updated.get("status").getAsString())){
+            var asset=MediaQualityService.projectAsset(state,project.get("id").getAsString(),id);
+            if(asset.has("expectedScript") && !asset.get("expectedScript").getAsString().isBlank()){
+                var checkedText=new StringBuilder();
+                for(var line:updated.getAsJsonArray("lines")) checkedText.append(line.getAsJsonObject().get("expected").getAsString());
+                if(!MediaReview.normalized(checkedText.toString()).equals(MediaReview.normalized(asset.get("expectedScript").getAsString())))
+                    throw MediaReview.conflict("复核台词与此音轨保存的完整原稿不一致，请检查漏句");
+            }
+        }
+        String reference=updated.get("referenceAssetId").getAsString();
+        if(!reference.isEmpty()){
+            var ref=MediaQualityService.projectAsset(state,project.get("id").getAsString(),reference);
+            if(id.equals(reference)||!key.equals("N36")||!required(ref,"type",100).matches("(image|video)/.+"))throw MediaReview.conflict("请选择同作品的其他参考画面");
+        }
+        var node=project.getAsJsonObject("nodes").getAsJsonObject(key);
+        node.getAsJsonObject("mediaReviews").add(id,updated);
+        invalidateMediaSignoff(project,key,id);
+    }
+
     /** 仅供服务内部采纳专家候选：草稿与来源在同一次版本检查和数据库更新中写入。 */
     @Transactional
     public JsonObject saveAgentDraft(String projectId,String nodeId,String text,JsonObject provenance,long expectedVersion){
@@ -150,6 +247,7 @@ public class WorkspaceService {
             }
             case "SET_PROJECT_STATUS" -> setProjectStatus(state,p);
             case "SAVE_NODE" -> saveNode(state,p);
+            case "SAVE_MEDIA_REVIEW" -> saveMediaReview(state,p);
             case "SKIP_NODE" -> skipNode(state,p);
             case "APPROVE_GATE" -> approve(state,p);
             case "SAVE_MODEL" -> saveModel(state,p);
@@ -164,6 +262,7 @@ public class WorkspaceService {
             case "PLAN_PROJECT" -> plan(state,p);
             default -> throw bad("不支持的操作");
         }
+        if(p.has("projectId")){var changed=find(state.getAsJsonArray("projects"),p.get("projectId").getAsString());if(changed!=null)markStaleMedia(changed);}
         state.addProperty("version",version+1);
         if(mapper.updateWorkspace("local",state.toString(),version)!=1)throw new BusinessException(409,"保存冲突，请刷新后重试。");
         return state;
@@ -191,6 +290,14 @@ public class WorkspaceService {
     private void saveNode(JsonObject s,JsonObject p){
         var project=project(s,p);String key=required(p,"nodeId",5);var definition=definition(key);var node=project.getAsJsonObject("nodes").getAsJsonObject(key);String text=optional(p,"text",200000);boolean complete=bool(p,"complete");
         if(complete){var reasons=blocking(project,definition);if(!reasons.isEmpty())throw new BusinessException(409,reasons.getFirst());if(text.isBlank())throw bad("请先填写或导入本节点产物");validateStructuredFields(definition,text);
+            if(MediaReview.NODES.contains(key) && (!alreadyReviewed(node,text) || p.has("mediaAssetId"))){
+                String id=MediaReview.field(p,"mediaAssetId",100);
+                var review=currentMeasurement(s,project,key,id);
+                if(!new JsonPrimitive("CONFIRMED").equals(review.get("status")))throw MediaReview.conflict("原件尚未完成人工签收");
+                MediaReview.matchOutput(key,text,MediaQualityService.projectAsset(s,project.get("id").getAsString(),id),review.getAsJsonObject("report"));
+                if(node.has("acceptedMediaAssetId") && !new JsonPrimitive(id).equals(node.get("acceptedMediaAssetId")) && "COMPLETED".equals(node.get("status").getAsString()))node.addProperty("status","NEEDS_REVALIDATION");
+                node.addProperty("acceptedMediaAssetId",id);
+            }
             if(!alreadyReviewed(node,text))reviewAgentDraft(node,p,text);}
         node.addProperty("draft",text);if(complete&&node.get("status").getAsString().equals("COMPLETED")&&node.get("output").getAsString().equals(text))return;if(complete){node.addProperty("output",text);node.addProperty("status","COMPLETED");node.addProperty("revision",node.get("revision").getAsInt()+1);var dependencies=new JsonObject();for(var dependency:definition.getAsJsonArray("dependsOn")){String dep=dependency.getAsString();dependencies.addProperty(dep,project.getAsJsonObject("nodes").getAsJsonObject(dep).get("revision").getAsInt());}node.add("dependencies",dependencies);invalidate(project,key);}else if(node.get("status").getAsString().equals("NOT_STARTED"))node.addProperty("status","DRAFT");node.addProperty("updatedAt",now());
     }
@@ -219,7 +326,7 @@ public class WorkspaceService {
     private static boolean isTrue(JsonObject obj,String key){
         var value=obj.get(key);return value!=null&&value.isJsonPrimitive()&&value.getAsJsonPrimitive().isBoolean()&&value.getAsBoolean();
     }
-    private static String shaText(String value){
+    static String shaText(String value){
         try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}
         catch(Exception e){throw new IllegalStateException(e);}
     }

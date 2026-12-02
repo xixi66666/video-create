@@ -20,12 +20,13 @@ public class AgentRunService {
     private final WorkspaceService workspace;
     private final AgentRunMapper mapper;
     private final AgentRuntimeClient runtime;
+    private final MediaQualityService quality;
     private final TransactionTemplate transaction;
     private final Gson gson=new Gson();
     private final AtomicBoolean dispatching=new AtomicBoolean();
     // 同一运行的投递和控制操作必须串行；固定分段锁避免逐运行永久占用内存。
     private final Object[] runLocks=new Object[64];
-    public AgentRunService(WorkspaceService workspace,AgentRunMapper mapper,AgentRuntimeClient runtime,PlatformTransactionManager manager){this.workspace=workspace;this.mapper=mapper;this.runtime=runtime;this.transaction=new TransactionTemplate(manager);Arrays.setAll(runLocks,i->new Object());}
+    public AgentRunService(WorkspaceService workspace,AgentRunMapper mapper,AgentRuntimeClient runtime,PlatformTransactionManager manager,MediaQualityService quality){this.workspace=workspace;this.mapper=mapper;this.runtime=runtime;this.transaction=new TransactionTemplate(manager);this.quality=quality;Arrays.setAll(runLocks,i->new Object());}
     private Object runLock(String id){return runLocks[(id.hashCode()&0x7fffffff)%runLocks.length];}
 
     public JsonObject readiness(){
@@ -35,17 +36,39 @@ public class AgentRunService {
         return data;
     }
 
-    public synchronized JsonObject create(JsonObject request){
+    public JsonObject create(JsonObject request){
+        String assetId = request.has("mediaAssetId") ? text(request, "mediaAssetId", 100) : "";
+        String id = text(request, "id", 100);
+        if (!id.matches("run_[a-zA-Z0-9_-]{8,90}")) throw bad("运行 ID 无效");
+        JsonObject evidence = null;
+        var requestedFrames=frameSelection(request,assetId);
+        var frames=new JsonArray();
+        if (!assetId.isEmpty() && mapper.find(id) == null) {
+            String projectId = text(request, "projectId", 90);
+            String nodeId = text(request, "nodeId", 5);
+            String mode = text(request, "mode", 10);
+            if (!Set.of("FIXTURE", "LIVE").contains(mode)) throw bad("运行模式无效");
+            var state = workspace.load();
+            var project = find(state.getAsJsonArray("projects"), projectId);
+            if (project == null || find(workspace.catalog().getAsJsonArray("nodes"), nodeId) == null) throw bad("作品或节点不存在");
+            workspace.requireExecutable(project, nodeId);
+            evidence = "N28".equals(nodeId)?quality.inspect(state,projectId,assetId,true):quality.inspect(state, projectId, assetId);
+            for(var raw:requestedFrames){
+                var frame=raw.getAsJsonObject();
+                frames.add(quality.frame(state,projectId,frame.get("assetId").getAsString(),frame.get("atMs").getAsInt()));
+            }
+        }
+        var snapshot = evidence;
         // 事务需在同步锁内提交，否则相同 ID 的请求可能在提交前读取不到记录。
-        return transaction.execute(status->createInTransaction(request));
+        synchronized (this) { return transaction.execute(status->createInTransaction(request, assetId, snapshot,requestedFrames,frames)); }
     }
-    private JsonObject createInTransaction(JsonObject request){
+    private JsonObject createInTransaction(JsonObject request, String assetId, JsonObject evidence, JsonArray requestedFrames,JsonArray frames){
         String id=text(request,"id",100),projectId=text(request,"projectId",90),nodeId=text(request,"nodeId",5),mode=text(request,"mode",10);
         if(!id.matches("run_[a-zA-Z0-9_-]{8,90}"))throw bad("运行 ID 无效");
         if(!Set.of("FIXTURE","LIVE").contains(mode))throw bad("运行模式无效");
         var consultationRoles=consultationRoles(request);
         var existing=mapper.find(id);
-        if(existing!=null){var saved=JsonParser.parseString(existing.getPayload()).getAsJsonObject();var previous=saved.has("consultationRoles")?saved.getAsJsonArray("consultationRoles"):new JsonArray();if(!existing.getProjectId().equals(projectId)||!existing.getNodeId().equals(nodeId)||!saved.get("mode").getAsString().equals(mode)||!previous.equals(consultationRoles))throw new BusinessException(409,"运行 ID 已用于不同请求");return summary(existing);}
+        if(existing!=null){var saved=JsonParser.parseString(existing.getPayload()).getAsJsonObject();var previous=saved.has("consultationRoles")?saved.getAsJsonArray("consultationRoles"):new JsonArray();if(!existing.getProjectId().equals(projectId)||!existing.getNodeId().equals(nodeId)||!saved.get("mode").getAsString().equals(mode)||!previous.equals(consultationRoles)||!mediaAssetId(saved).equals(assetId)||!frameDescriptors(saved,false).equals(requestedFrames))throw new BusinessException(409,"运行 ID 已用于不同请求");return summary(existing);}
         if(mode.equals("LIVE")){
             var ready=readiness();if(!ready.get("online").getAsBoolean()||!ready.get("liveModelsEnabled").getAsBoolean())throw new BusinessException(409,"真实模型调用已关闭，本轮只允许测试模型验收。");
         }
@@ -54,6 +77,7 @@ public class AgentRunService {
         for(var item:consultationRoles){String role=item.getAsString();if(role.equals(node.get("agentRole").getAsString())||find(workspace.catalog().getAsJsonArray("agents"),role)==null)throw bad("会诊角色无效或与主责角色重复");}
         workspace.requireExecutable(project,nodeId);
         var input=input(state,project,node);
+        addMediaEvidence(state, projectId, nodeId, input, evidence);
         if(input.toString().getBytes(StandardCharsets.UTF_8).length>MAX_INPUT_BYTES)throw new BusinessException(413,"节点输入过大，请缩减依赖产物或材料后再运行。");
         var payload=new JsonObject();payload.addProperty("id",id);payload.addProperty("projectId",projectId);payload.addProperty("mode",mode);
         payload.add("consultationRoles",consultationRoles);
@@ -65,6 +89,14 @@ public class AgentRunService {
         // 每位会诊专家按其角色继承绑定，固定独立快照；节点专属覆盖仅用于主责节点。
         for(var item:consultationRoles){String consultant=item.getAsString();models.add("consultant_"+consultant,resolveModel(state,project,consultant,null));}
         payload.add("models",models);
+        if(!frames.isEmpty()){
+            var worker=models.getAsJsonObject("worker");
+            if(!worker.has("capabilities")||!worker.getAsJsonArray("capabilities").contains(new JsonPrimitive("VISION_UNDERSTANDING")))
+                throw bad("请为画面专家绑定同时支持文字推理与视觉理解的已授权模型");
+            payload.add("reviewFrames",frames);
+            input.add("reviewFrameSources",frameDescriptors(payload,true));
+            payload.addProperty("inputFingerprint",sha(input));
+        }
         if(mode.equals("LIVE")){
             // 白名单是操作者对供应商工具能力、数据边界与费用的明确授权，不冒充系统验证。
             var authorized=new HashSet<>(Arrays.asList(System.getenv().getOrDefault("CREATOR_APPROVED_AGENT_MODELS","").split(",")));
@@ -131,7 +163,7 @@ public class AgentRunService {
     private static boolean permanent(int status){return Set.of(400,401,403,404,409,413,422).contains(status);}
 
     public JsonArray list(){var list=new JsonArray();mapper.list().forEach(r->list.add(summary(r)));return list;}
-    public JsonObject detail(String id){var record=require(id);var result=summary(record);try{result.add("runtime",runtime.get("/runs/"+id));result.add("events",runtime.get("/runs/"+id+"/events"));}catch(BusinessException e){result.addProperty("runtimeMessage",e.getMessage());}return result;}
+    public JsonObject detail(String id){var record=require(id);var result=summary(record);var evidence=mediaEvidence(JsonParser.parseString(record.getPayload()).getAsJsonObject());if(evidence!=null)result.add("mediaEvidence",evidence);try{result.add("runtime",runtime.get("/runs/"+id));result.add("events",runtime.get("/runs/"+id+"/events"));}catch(BusinessException e){result.addProperty("runtimeMessage",e.getMessage());}return result;}
 
     public synchronized JsonObject decide(String id,JsonObject body){
         return transaction.execute(status->decideInTransaction(id,body));
@@ -145,7 +177,17 @@ public class AgentRunService {
         var remote=runtime.get("/runs/"+id).getAsJsonObject();if(!remote.get("status").getAsString().equals("WAITING_ACCEPTANCE"))throw new BusinessException(409,"请等待评审通过后再采纳");
         if(choice.equals("ACCEPT")){
             var state=workspace.load();var project=find(state.getAsJsonArray("projects"),record.getProjectId());var node=find(workspace.catalog().getAsJsonArray("nodes"),record.getNodeId());
-            if(project==null||!sha(input(state,project,node)).equals(record.getInputFingerprint()))throw new BusinessException(409,"输入或草稿已变化，候选已过期，请按新版本重新运行。");
+            if(project==null)throw new BusinessException(409,"作品不存在，候选已过期。");
+            var saved=JsonParser.parseString(record.getPayload()).getAsJsonObject();
+            var current=input(state,project,node);
+            addMediaEvidence(state, record.getProjectId(), record.getNodeId(), current, mediaEvidence(saved));
+            if(saved.has("reviewFrames")){
+                var sources=frameDescriptors(saved,true);
+                for(var raw:sources){var frame=raw.getAsJsonObject();var item=MediaQualityService.projectAsset(state,record.getProjectId(),frame.get("assetId").getAsString());
+                    if(!quality.assetFile(item).getSha256().equals(frame.get("sha256").getAsString()))throw new BusinessException(409,"送审参考画面已更换");}
+                current.add("reviewFrameSources",sources);
+            }
+            if(!sha(current).equals(record.getInputFingerprint()))throw new BusinessException(409,"输入或草稿已变化，候选已过期，请按新版本重新运行。");
             workspace.requireExecutable(project,record.getNodeId());
             JsonObject candidate=null;for(var a:remote.getAsJsonArray("artifacts")){var item=a.getAsJsonObject();if(item.get("kind").getAsString().equals("CANDIDATE"))candidate=item.getAsJsonObject("content");}
             if(candidate==null)throw new BusinessException(409,"没有可采纳产物");
@@ -216,12 +258,69 @@ public class AgentRunService {
             String role=item.getAsString();if(role.isBlank()||!seen.add(role))throw bad("会诊角色不能为空或重复");result.add(role);
         }return result;
     }
+    private static JsonArray frameSelection(JsonObject request,String primary) {
+        var selected=new JsonArray();
+        if(!request.has("frameSelection"))return selected;
+        if(primary.isEmpty()||!"N36".equals(text(request,"nodeId",5))||!"LIVE".equals(text(request,"mode",10)))throw bad("实图送审仅用于已选原件的画面专家真实运行");
+        var frames=request.get("frameSelection");
+        if(!frames.isJsonArray()||frames.getAsJsonArray().isEmpty()||frames.getAsJsonArray().size()>2)throw bad("请选一到两张送审帧");
+        for(var raw:frames.getAsJsonArray()){
+            if(!raw.isJsonObject())throw bad("送审帧格式无效");
+            var frame=raw.getAsJsonObject();String id=text(frame,"assetId",100);
+            if(selected.isEmpty()&&!primary.equals(id))throw bad("第一张帧须来自送审原件");
+            var n=frame.get("atMs");
+            if(n==null||!n.isJsonPrimitive()||!n.getAsJsonPrimitive().isNumber())throw bad("送审时间无效");
+            int ms;try{ms=n.getAsBigDecimal().intValueExact();}catch(ArithmeticException e){throw bad("送审时间无效");}
+            if(ms<0||ms>86400000)throw bad("送审时间超出范围");
+            var pair=new JsonObject();pair.addProperty("assetId",id);pair.addProperty("atMs",ms);selected.add(pair);
+        }
+        return selected;
+    }
+    private static JsonArray frameDescriptors(JsonObject saved,boolean hashes){
+        var result=new JsonArray();
+        if(saved.has("reviewFrames"))for(var raw:saved.getAsJsonArray("reviewFrames")){
+            var descriptor=raw.getAsJsonObject().deepCopy();descriptor.remove("jpeg");if(!hashes)descriptor.remove("sha256");result.add(descriptor);
+        }
+        return result;
+    }
+
+    private static String mediaAssetId(JsonObject payload) {
+        var evidence = mediaEvidence(payload);
+        return evidence == null ? "" : evidence.get("assetId").getAsString();
+    }
+    private static JsonObject mediaEvidence(JsonObject payload) {
+        var input = payload.getAsJsonObject("input");
+        return input == null ? null : input.getAsJsonObject("mediaEvidence");
+    }
+    private void addMediaEvidence(JsonObject state, String projectId,String nodeId, JsonObject input, JsonObject evidence) {
+        if (evidence == null) return;
+        var asset = MediaQualityService.projectAsset(state, projectId, evidence.get("assetId").getAsString());
+        if (!quality.assetFile(asset).getSha256().equals(evidence.get("sha256").getAsString())) {
+            throw new BusinessException(409, "送审媒体已更换，请重新测量");
+        }
+        input.add("mediaEvidence", evidence);
+        if("N28".equals(nodeId) && asset.has("expectedScript"))input.add("expectedScript",asset.get("expectedScript"));
+        if (MediaReview.NODES.contains(nodeId)) {
+            var project=find(state.getAsJsonArray("projects"),projectId);
+            var reviews=project.getAsJsonObject("nodes").getAsJsonObject(nodeId).getAsJsonObject("mediaReviews");
+            var review=reviews==null?null:reviews.getAsJsonObject(evidence.get("assetId").getAsString());
+            if(review!=null && review.getAsJsonObject("report").get("sha256").equals(evidence.get("sha256"))
+                    && review.get("context").equals(MediaReview.context(project,find(workspace.catalog().getAsJsonArray("nodes"),nodeId)))){
+                var opinion=review.deepCopy();
+                var measured=opinion.remove("report").getAsJsonObject();
+                if(measured.has("speechSegments"))opinion.add("speechSegments",measured.get("speechSegments"));
+                opinion.remove("context");
+                input.add("mediaReview",opinion);
+            }
+        }
+    }
     private AgentRunRecord require(String id){if(!id.matches("run_[a-zA-Z0-9_-]{8,90}"))throw bad("运行 ID 无效");var r=mapper.find(id);if(r==null)throw new BusinessException(404,"运行不存在");return r;}
     private static JsonObject input(JsonObject state,JsonObject project,JsonObject node){
         var result=new JsonObject();for(String k:List.of("id","title","brief","template","platforms"))result.add(k,project.get(k));result.add("creatorProfile",state.get("profile"));
-        var deps=new JsonObject();for(var d:node.getAsJsonArray("dependsOn"))deps.add(d.getAsString(),project.getAsJsonObject("nodes").get(d.getAsString()));result.add("dependencies",deps);
+        var deps=new JsonObject();for(var d:node.getAsJsonArray("dependsOn"))deps.add(d.getAsString(),project.getAsJsonObject("nodes").get(d.getAsString()));for(var dep:deps.entrySet()){var snapshot=dep.getValue().getAsJsonObject().deepCopy();snapshot.remove("mediaReviews");dep.setValue(snapshot);}result.add("dependencies",deps);
         String nodeId = node.get("id").getAsString();
-        result.add("currentNode",project.getAsJsonObject("nodes").get(nodeId));result.add("approvals",project.get("approvals"));
+        var currentNode=project.getAsJsonObject("nodes").getAsJsonObject(nodeId).deepCopy();currentNode.remove("mediaReviews");result.add("currentNode",currentNode);result.add("approvals",project.get("approvals"));
+        if ("N37".equals(nodeId)) result.add("reviewTimeline",ReviewTimeline.from(project));
         var visuals=VisualCandidateService.inputs(project,nodeId);if(visuals!=null)result.add("visualInputs",visuals);
         if (Set.of("N12", "N24").contains(nodeId) && project.has("referenceVideo")) {
             result.add("referenceVideo", project.get("referenceVideo").deepCopy());

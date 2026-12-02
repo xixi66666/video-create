@@ -30,6 +30,25 @@ class VisualCandidateServiceTest {
     void batch(String id,String kind){command("CREATE_VISUAL_BATCH",json("{\"id\":\""+id+"\",\"needId\":\"n\",\"mediaKind\":\""+kind+"\",\"prompt\":\"测试画面\",\"externalModel\":\"fixture-v1\",\"parameters\":{},\"budgetCents\":100}"));}
     String asset(String id,String type,String owner)throws Exception{var record=media.save(new MockMultipartFile("file","fixture",type,new byte[]{26,69,-33,-93,1,2,3,4}));var asset=new JsonObject();asset.addProperty("id",id);asset.addProperty("name",id);asset.addProperty("type",type);asset.addProperty("size",8);asset.addProperty("fileRef","/api/v1/files/"+record.getId());asset.addProperty("sha256",record.getSha256());asset.addProperty("projectId",owner);var p=new JsonObject();p.add("asset",asset);command("ADD_ASSET",p);return record.getId();}
     JsonObject adopt(){return json("{\"id\":\"p1\",\"candidateId\":\"c\",\"purpose\":\"TIMELINE\",\"sourceInMs\":2400,\"sourceOutMs\":3600,\"targetStartMs\":12000,\"targetEndMs\":13200,\"trackId\":\"V1\",\"reason\":\"表情自然\"}");}
+    @Test void masterUsesFineCutAndReportsMissingOrWithdrawnFootage() throws Exception {
+        video();
+        command("ADOPT_VISUAL_CANDIDATE",adopt());
+        var use=json("{\"nodeId\":\"N31\",\"placementIds\":[\"p1\"]}");
+        command("USE_VISUAL_PLAN",use);
+        assertEquals("N31",workspace.reviewTimeline(projectId).get("sourceNode").getAsString());
+        use.addProperty("nodeId","N32");
+        command("USE_VISUAL_PLAN",use);
+        var plan=workspace.reviewTimeline(projectId);
+        var shot=plan.getAsJsonArray("shots").get(0).getAsJsonObject();
+        assertEquals("N32",plan.get("sourceNode").getAsString());
+        assertEquals(13200,shot.getAsJsonArray("gaps").get(0).getAsJsonObject().get("startMs").getAsInt());
+        assertEquals(2400,shot.getAsJsonArray("segments").get(0).getAsJsonObject().get("sourceInMs").getAsInt());
+        command("REMOVE_VISUAL_PLACEMENT",json("{\"placementId\":\"p1\",\"reason\":\"撤销\"}"));
+        var stale=workspace.reviewTimeline(projectId).getAsJsonArray("shots").get(0).getAsJsonObject();
+        assertFalse(stale.getAsJsonArray("segments").get(0).getAsJsonObject().get("active").getAsBoolean());
+        assertEquals(12000,stale.getAsJsonArray("gaps").get(0).getAsJsonObject().get("startMs").getAsInt());
+    }
+
     @Test void productionOwnershipIsRequiredAndSelectionDoesNotCompleteNode()throws Exception{
         video();var before=project().get("nodes").deepCopy();command("CREATE_VISUAL_NEED",json("{\"id\":\"independent\",\"title\":\"待定画面\",\"productionNodeId\":\"N29\"}"));command("ADOPT_VISUAL_CANDIDATE",adopt());var second=adopt();second.addProperty("id","p2");second.addProperty("sourceInMs",4000);second.addProperty("sourceOutMs",5800);second.addProperty("targetStartMs",13200);second.addProperty("targetEndMs",15000);command("ADOPT_VISUAL_CANDIDATE",second);assertEquals(before.getAsJsonObject().getAsJsonObject("N27").get("output"),project().getAsJsonObject("nodes").getAsJsonObject("N27").get("output"));assertEquals("NOT_STARTED",project().getAsJsonObject("nodes").getAsJsonObject("N27").get("status").getAsString());assertEquals(2,project().getAsJsonObject("visualWorkbench").getAsJsonArray("placements").size());
     }

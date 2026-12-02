@@ -10,6 +10,8 @@
 
 **远程媒体 Worker 尚未部署，未连接真实供应商或渲染器。** 远程 HTTP 协议是本项目的媒体 Worker 协议，不是 ComfyUI 原生地址；仅填写一个 ComfyUI URL 不能使远程 Worker 工作。项目另有独立的[本机 ComfyUI 候选连接器](22-comfyui-local-connector.md)和[声音采集与 MiMo 配音工具](../voicelib/README.md)，不代表已接通自动剪辑或渲染。远程 Worker 接口以本地模拟服务做合同验证，真实环境需另行部署联调。
 
+本机生成与作品抽卡的接线、TTS 参考和母版质检见[镜头抽卡与成片质检](32-media-quality-and-shot-production.md)。
+
 ## 制作与剪辑
 
 入口位于作品 N27/N29；全局侧栏和其他业务节点不再提供通用抽卡按钮。`/candidates` 仍可按作品查看视频制作素材，以兼容原链接。

@@ -50,7 +50,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Catalog synchronization failed. No services we
 & $runtimePython -c 'import deepagents, langgraph, fastapi, uvicorn'
 if ($LASTEXITCODE -ne 0) { throw 'Runtime dependencies are incomplete.' }
 
-# 读取当前 Windows 用户的通用凭据；绝不输出凭据内容或将其写入文件。
+# 进程环境和当前 Windows 用户环境优先，通用凭据作为备用。
 if (-not ('CreatorWorkbench.CredentialReader' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
@@ -92,8 +92,14 @@ foreach ($name in (@('CREATOR_RUNTIME_TOKEN','CREATOR_ENABLE_LIVE_MODELS','CREAT
 }
 $started = @()
 try {
-    $key = [CreatorWorkbench.CredentialReader]::Read('creator-workbench-deepseek')
-    if ([string]::IsNullOrWhiteSpace($key)) { throw 'Windows 通用凭据为空。' }
+    $key = $previous['DEEPSEEK_API_KEY']
+    if ([string]::IsNullOrWhiteSpace($key)) {
+        $key = [Environment]::GetEnvironmentVariable('DEEPSEEK_API_KEY', 'User')
+    }
+    if ([string]::IsNullOrWhiteSpace($key)) {
+        $key = [CreatorWorkbench.CredentialReader]::Read('creator-workbench-deepseek')
+    }
+    if ([string]::IsNullOrWhiteSpace($key)) { throw '未配置 DeepSeek 凭据。' }
     $bytes = New-Object byte[] 32
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }

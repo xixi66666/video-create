@@ -2,13 +2,29 @@ import type {Catalog,Project,WorkspaceState,Command} from './domain.ts'
 import {assertNoCredentials} from './model-parameters.ts'
 
 export type MediaKind='IMAGE'|'VIDEO'
-export interface VisualNeed {id:string;title:string;description:string;productionNodeId?:'N27'|'N29';shotId?:string;legacyBinding?:Record<string,unknown>;desiredStartMs?:number;desiredEndMs?:number;revision:number;createdAt:string;legacySelectedCandidateId?:string}
+export interface VisualNeed {motionIntent?:'ACTION'|'STILL';id:string;title:string;description:string;productionNodeId?:'N27'|'N29';shotId?:string;legacyBinding?:Record<string,unknown>;desiredStartMs?:number;desiredEndMs?:number;revision:number;createdAt:string;legacySelectedCandidateId?:string}
 export interface VisualBatch {id:string;needId:string;mediaKind:MediaKind;prompt:string;modelSnapshot:Record<string,string>;parameters:Record<string,unknown>;budgetCents:number;sourceBatchId?:string;references?:{candidateId:string;fileRef:string;sha256:string;role:string}[];createdAt:string}
 export interface VisualCandidate {id:string;needId:string;batchId:string;assetId:string;fileRef:string;sha256:string;mediaKind:MediaKind;durationMs?:number;seed:string;costCents:number;note:string;status:'PENDING'|'KEPT'|'REJECTED';createdAt:string}
 export interface VisualPlacement {id:string;needId:string;candidateId:string;purpose:'TIMELINE'|'REFERENCE';referenceRole?:string;trackId?:string;targetStartMs?:number;targetEndMs?:number;sourceInMs?:number;sourceOutMs?:number;sourceDurationMs?:number;reason:string;active:boolean;createdAt:string;replacesId?:string;supersededBy?:string;removedAt?:string;removeReason?:string}
 export interface VisualWorkbench {schemaVersion:3;revision:number;needs:VisualNeed[];batches:VisualBatch[];candidates:VisualCandidate[];placements:VisualPlacement[];uses:{nodeId:string;placementIds:string[]}[];legacyAdoptions:Record<string,any>[]}
 export const emptyVisualWorkbench=():VisualWorkbench=>({schemaVersion:3,revision:0,needs:[],batches:[],candidates:[],placements:[],uses:[],legacyAdoptions:[]})
 export const visualCommands=new Set(['CREATE_VISUAL_NEED','UPDATE_VISUAL_NEED','REMOVE_EMPTY_VISUAL_NEED','CREATE_VISUAL_BATCH','IMPORT_VISUAL_CANDIDATE','SET_VISUAL_CANDIDATE_STATUS','ADOPT_VISUAL_CANDIDATE','REMOVE_VISUAL_PLACEMENT','USE_VISUAL_PLAN'])
+
+export function videoCoverageGaps(need:VisualNeed,placements:VisualPlacement[]){
+ const gaps:{startMs:number;endMs:number}[]=[]
+ if(need.desiredStartMs===undefined||need.desiredEndMs===undefined)return gaps
+ let cursor=need.desiredStartMs
+ const clips=placements.filter(p=>p.needId===need.id&&p.active&&p.purpose==='TIMELINE'&&(p.trackId??'V1')==='V1'&&(p.sourceInMs!==undefined||need.motionIntent==='STILL')&&p.targetStartMs!==undefined&&p.targetEndMs!==undefined)
+ clips.sort((a,b)=>a.targetStartMs!-b.targetStartMs!)
+ for(const clip of clips){
+  const start=Math.max(need.desiredStartMs,clip.targetStartMs!),end=Math.min(need.desiredEndMs,clip.targetEndMs!)
+  if(end<=cursor||end<=start)continue
+  if(start>cursor)gaps.push({startMs:cursor,endMs:start})
+  cursor=end
+ }
+ if(cursor<need.desiredEndMs)gaps.push({startMs:cursor,endMs:need.desiredEndMs})
+ return gaps
+}
 export const imageTypes=new Set(['image/png','image/jpeg','image/webp'])
 export function mediaKind(type:string):MediaKind|undefined{return imageTypes.has(type)?'IMAGE':['video/mp4','video/webm'].includes(type)?'VIDEO':undefined}
 const clone=<T>(value:T):T=>JSON.parse(JSON.stringify(value))
@@ -50,7 +66,8 @@ export function applyVisualCommand(state:WorkspaceState,project:Project,command:
  }
  if(command.type==='CREATE_VISUAL_NEED'||command.type==='UPDATE_VISUAL_NEED'){
   if(p.sourceNodeId!==undefined||p.consumerNodeIds!==undefined)throw new Error('请使用制作任务归属，不再接受任意节点绑定');const productionNodeId=productionOwner(p.productionNodeId),shotId=text(p.shotId,'分镜编号',100)
-  const value={title:text(p.title,'画面需求名称',120,true),description:text(p.description,'画面描述',10000),productionNodeId,...(shotId?{shotId}:{}),...(p.desiredStartMs!==undefined||p.desiredEndMs!==undefined?(()=>{const [desiredStartMs,desiredEndMs]=range(p.desiredStartMs,p.desiredEndMs,'目标范围');return {desiredStartMs,desiredEndMs}})():{})}
+  if(p.motionIntent!==undefined&&!['ACTION','STILL'].includes(p.motionIntent))throw new Error('画面意图无效');
+  const value={...(p.motionIntent?{motionIntent:p.motionIntent}:{}),title:text(p.title,'画面需求名称',120,true),description:text(p.description,'画面描述',10000),productionNodeId,...(shotId?{shotId}:{}),...(p.desiredStartMs!==undefined||p.desiredEndMs!==undefined?(()=>{const [desiredStartMs,desiredEndMs]=range(p.desiredStartMs,p.desiredEndMs,'目标范围');return {desiredStartMs,desiredEndMs}})():{})}
   if(command.type==='CREATE_VISUAL_NEED'){insert(w.needs,{...value,id:id(p.id),revision:0,createdAt:at},300);return []}
   const need=find(w.needs,p.needId,'画面需求');if(need.productionNodeId&&need.productionNodeId!==productionNodeId&&w.placements.some(x=>x.active&&x.needId===need.id))throw new Error('已有采用时不能更换归属，请先撤销采用')
   if(w.placements.some(x=>x.active&&x.needId===need.id&&x.purpose==='TIMELINE'&&value.desiredStartMs!==undefined&&(x.targetStartMs!<value.desiredStartMs||x.targetEndMs!>value.desiredEndMs!)))throw new Error('新目标范围不能排除已有采用，请先调整采用区间')

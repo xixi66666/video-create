@@ -13,6 +13,7 @@ import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -24,8 +25,11 @@ class ComfyRunServiceTest {
     @Autowired ComfyRunMapper mapper;
     @Autowired ComfyTemplates templates;
     @Autowired JdbcTemplate jdbc;
+    @Autowired MediaService media;
     @MockitoBean ComfyClient client;
+    @MockitoBean ComfyProcess process;
     @MockitoBean WorkspaceService workspace;
+    @MockitoBean MediaQualityService quality;
     JsonObject state,project,request;
     String id;
 
@@ -53,6 +57,51 @@ class ComfyRunServiceTest {
         var first=service.create(request);assertEquals("QUEUED",first.get("state").getAsString());assertEquals(first,service.create(request));accepted();service.poll();assertEquals("RUNNING",mapper.find(id).getState());
         completedHistory();service.poll();var done=service.detail(id);assertEquals("SUCCEEDED",done.get("state").getAsString());assertFalse(done.get("adopted").getAsBoolean());assertTrue(done.get("fileRef").getAsString().startsWith("/api/v1/files/"));verify(workspace,never()).execute(any());
         service.adopt(id);service.adopt(id);assertTrue(service.detail(id).get("adopted").getAsBoolean());verify(workspace,times(1)).execute(any(WorkspaceCommand.class));verify(client,times(1)).submit(any());
+    }
+    @Test void startsOnDemandAndStopsOnlyAfterSavingTheCandidate()throws Exception{
+        when(process.configured()).thenReturn(true);
+        when(process.ready()).thenReturn(false,true);
+        when(client.get("/system_stats")).thenThrow(new IOException("offline"));
+        var readiness=service.readiness();
+        assertFalse(readiness.get("online").getAsBoolean());
+        assertTrue(readiness.getAsJsonArray("templates").get(0).getAsJsonObject().get("startable").getAsBoolean());
+        service.create(request);accepted();service.poll();
+        assertEquals("QUEUED",mapper.find(id).getState());
+        verify(client,never()).submit(any());
+        verify(client,never()).get("/object_info");
+        service.poll();
+        assertEquals("RUNNING",mapper.find(id).getState());
+        verify(process,never()).stopWhenIdle();
+        completedHistory();
+        doAnswer(call->{
+            assertEquals("SUCCEEDED",mapper.find(id).getState());
+            assertNotNull(mapper.find(id).getSha256());
+            return null;
+        }).when(process).stopWhenIdle();
+        service.poll();
+        verify(process).stopWhenIdle();
+        service.adopt(id);
+        assertTrue(service.detail(id).get("adopted").getAsBoolean());
+        verify(process,times(1)).stopWhenIdle();
+    }
+    @Test void keepsComfyUiRunningWhileCollectionNeedsRecovery()throws Exception{
+        when(process.configured()).thenReturn(true);
+        when(process.ready()).thenReturn(true);
+        service.create(request);accepted();service.poll();completedHistory();
+        when(client.video("test.mp4","")).thenThrow(new IOException("temporary"));
+        service.poll();
+        assertEquals("UNKNOWN",mapper.find(id).getState());
+        verify(process,never()).stopWhenIdle();
+        doReturn(new byte[]{0,0,0,12,'f','t','y','p',0,0,0,0}).when(client).video("test.mp4","");service.poll();
+        assertEquals("SUCCEEDED",mapper.find(id).getState());
+        verify(process).stopWhenIdle();
+    }
+    @Test void startupFailureIsTerminalWithoutSubmitting()throws Exception{
+        when(process.configured()).thenReturn(true);
+        when(process.ready()).thenThrow(new IOException("startup failed"));
+        service.create(request);service.poll();
+        assertEquals("FAILED",mapper.find(id).getState());
+        verify(client,never()).submit(any());
     }
     @Test void changedInputPreventsSubmissionAndCandidateAdoption()throws Exception{
         service.create(request);project.getAsJsonObject("nodes").getAsJsonObject("N24").addProperty("revision",2);service.poll();assertEquals("FAILED",mapper.find(id).getState());verify(client,never()).submit(any());
@@ -90,5 +139,54 @@ class ComfyRunServiceTest {
     }
     @Test void interruptedSubmitBecomesUnknownWithoutResubmission()throws Exception{
         service.create(request);assertEquals(1,mapper.transition(id,"QUEUED","SUBMITTING",""));service.recover();assertEquals("UNKNOWN",mapper.find(id).getState());service.poll();verify(client,never()).submit(any());
+    }
+
+    @Test void sendsReferenceAudioAndReturnsATimedCandidateToItsBatch() throws Exception {
+        var wav = new byte[]{'R','I','F','F',0,0,0,0,'W','A','V','E'};
+        var record = media.save(new MockMultipartFile("file", "line.wav", "audio/wav", wav));
+        var assets = JsonParser.parseString("""
+            [{"id":"voice","projectId":"project_test","fileRef":"/api/v1/files/%s"}]
+            """.formatted(record.getId())).getAsJsonArray();
+        state.add("assets", assets);
+        when(quality.assetFile(assets.get(0).getAsJsonObject())).thenReturn(record);
+        when(quality.videoDurationMs(any())).thenReturn(7292L);
+
+        project.add("visualWorkbench", JsonParser.parseString("""
+            {"needs":[{"id":"shot-one","productionNodeId":"N27","desiredStartMs":0,"desiredEndMs":5850}],
+             "batches":[{"id":"batch-one","needId":"shot-one","mediaKind":"VIDEO","prompt":"fight ends, use <Audio 1>","references":[],
+                         "parameters":{"localComfyTemplateId":"local-h3-video-v1","dialogueAudioAssetId":"voice"}}]}
+            """));
+        request.remove("prompt");
+        request.addProperty("batchId", "batch-one");
+        var info = client.get("/object_info");
+        info.add("LoadAudio", new JsonObject());
+        info.getAsJsonObject("MiniMaxH3ReferenceToVideo").add("input", JsonParser.parseString("""
+            {"optional":{"ref_audios":["COMFY_AUTOGROW_V3",{}]}}
+            """));
+        when(workspace.execute(any())).thenReturn(state);
+        clearInvocations(client);
+
+        var queued = service.create(request);
+        assertEquals("batch-one", queued.get("batchId").getAsString());
+        assertEquals(queued, service.create(request));
+        accepted();
+        service.poll();
+        String filename = "creator-ref-" + record.getSha256() + ".wav";
+        var calls = inOrder(client);
+        calls.verify(client).uploadReference(eq(filename), eq(wav));
+        calls.verify(client).submit(argThat(body -> {
+            var graph = body.getAsJsonObject("prompt");
+            var inputs = graph.getAsJsonObject("5").getAsJsonObject("inputs");
+            return inputs.get("length").getAsInt() == 175
+                    && inputs.getAsJsonArray("ref_audios.ref_audio_0").get(0).getAsString().equals("16")
+                    && graph.getAsJsonObject("16").getAsJsonObject("inputs").get("audio").getAsString().equals(filename);
+        }));
+        completedHistory();
+        service.poll();
+        assertEquals("SUCCEEDED", service.detail(id).get("state").getAsString());
+        verify(workspace).execute(argThat(command -> command.type().equals("IMPORT_VISUAL_CANDIDATE")
+                && command.payload().get("batchId").getAsString().equals("batch-one")
+                && command.payload().get("durationMs").getAsLong() == 7292));
+        assertEquals(409, assertThrows(BusinessException.class, () -> service.adopt(id)).getStatus());
     }
 }

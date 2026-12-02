@@ -31,10 +31,48 @@ public class ComfyTemplates {
                 var binding=template.getAsJsonObject(field);String node=binding.get("nodeId").getAsString(),input=binding.get("inputName").getAsString();
                 if(!workflow.has(node)||!workflow.getAsJsonObject(node).getAsJsonObject("inputs").has(input))throw new IllegalArgumentException();
             }
+            if (template.has("durationBinding")) {
+                var binding = template.getAsJsonObject("durationBinding");
+                var inputs = workflow.getAsJsonObject(binding.get("nodeId").getAsString()).getAsJsonObject("inputs");
+                if (!inputs.has(binding.get("inputName").getAsString()) || binding.get("fps").getAsInt() < 1 || binding.getAsJsonArray("frameOptions").isEmpty()) throw new IllegalArgumentException();
+            }
+            for (String kind : List.of("imageReference", "audioReference")) {
+                if (!template.has(kind)) continue;
+                var binding = template.getAsJsonObject(kind);
+                if (!workflow.has(binding.get("nodeId").getAsString()) || workflow.has(binding.get("loaderId").getAsString())
+                        || !binding.get("inputName").getAsString().matches("[a-zA-Z0-9_]+\\.[a-zA-Z0-9_]+")) throw new IllegalArgumentException();
+            }
             if(!template.has("outputNodeIds")||template.getAsJsonArray("outputNodeIds").isEmpty())throw new IllegalArgumentException();
             for(var id:template.getAsJsonArray("outputNodeIds"))if(!workflow.has(id.getAsString()))throw new IllegalArgumentException();
             return workflow;
         }catch(Exception e){throw new BusinessException(503,"工作流模板路径或参数绑定无效");}
     }
     public void apply(JsonObject workflow,JsonObject template,String key,JsonElement value){var b=template.getAsJsonObject(key);workflow.getAsJsonObject(b.get("nodeId").getAsString()).getAsJsonObject("inputs").add(b.get("inputName").getAsString(),value);}
+
+    void applyDuration(JsonObject graph, JsonObject template, long durationMs) {
+        if (!template.has("durationBinding")) throw new BusinessException(400, "此模板未提供时长档位");
+        var binding = template.getAsJsonObject("durationBinding");
+        int fps = binding.get("fps").getAsInt();
+        for (var option : binding.getAsJsonArray("frameOptions")) {
+            int frames = option.getAsInt();
+            if (Math.round(frames * 1000.0 / fps) < durationMs) continue;
+            apply(graph, template, "durationBinding", option);
+            return;
+        }
+        throw new BusinessException(409, "目标时长超过当前模板档位，请拆分镜头或选择较短的片段");
+    }
+
+    void applyReference(JsonObject graph, JsonObject binding, String filename) {
+        String loaderId = binding.get("loaderId").getAsString();
+        var loader = new JsonObject();
+        loader.add("class_type", binding.get("loaderClass"));
+        var inputs = new JsonObject();
+        inputs.addProperty(binding.get("loaderInput").getAsString(), filename);
+        loader.add("inputs", inputs);
+        graph.add(loaderId, loader);
+        var link = new JsonArray();
+        link.add(loaderId);
+        link.add(0);
+        graph.getAsJsonObject(binding.get("nodeId").getAsString()).getAsJsonObject("inputs").add(binding.get("inputName").getAsString(), link);
+    }
 }

@@ -19,10 +19,12 @@ public class ComfyRunService {
     private final WorkspaceService workspace;
     private final ComfyRunMapper mapper;
     private final ComfyClient client;
+    private final ComfyProcess process;
     private final ComfyTemplates templates;
     private final MediaService media;
+    private final MediaQualityService quality;
     private final TransactionTemplate tx;
-    public ComfyRunService(WorkspaceService workspace,ComfyRunMapper mapper,ComfyClient client,ComfyTemplates templates,MediaService media,PlatformTransactionManager tm){this.workspace=workspace;this.mapper=mapper;this.client=client;this.templates=templates;this.media=media;this.tx=new TransactionTemplate(tm);}
+    public ComfyRunService(WorkspaceService workspace,ComfyRunMapper mapper,ComfyClient client,ComfyProcess process,ComfyTemplates templates,MediaService media,PlatformTransactionManager tm,MediaQualityService quality){this.workspace=workspace;this.mapper=mapper;this.client=client;this.process=process;this.templates=templates;this.media=media;this.tx=new TransactionTemplate(tm);this.quality=quality;}
 
     @PostConstruct public void recover(){
         // 单机版本：崩溃点可能处于网络提交或文件落库之间，必须对账。
@@ -31,34 +33,127 @@ public class ComfyRunService {
 
     public JsonObject readiness(){
         var out=new JsonObject();var list=new JsonArray();boolean online=false;JsonObject info=null;
+        boolean onDemand=process.configured();
         List<JsonObject> configured;
         try{configured=templates.all();}catch(BusinessException e){out.addProperty("enabled",false);out.addProperty("online",false);out.addProperty("message",e.getMessage());out.add("templates",list);return out;}
         try{client.get("/system_stats");info=client.get("/object_info");online=true;}catch(Exception ignored){/* 服务未启动，不暴露内部地址和异常详情 */}
         for(var t:configured){
             var item=new JsonObject();item.add("id",t.get("id"));item.add("name",t.get("name"));boolean ready=false;String message="ComfyUI 未连接";
-            try{var graph=templates.workflow(t);if(online){message=validate(graph,info);ready=message.isEmpty();if(ready)message="工作流节点及模型可用";}}
+            boolean startable=false;
+            try{var graph=templates.workflow(t);if(online){message=validate(graph,info);ready=message.isEmpty();if(ready)message="工作流节点及模型可用";}else if(onDemand){startable=true;message="提交任务后启动 ComfyUI 并检查模型。";}}
             catch(Exception e){message="工作流登记或绑定无效";}
-            item.addProperty("ready",ready);item.addProperty("message",message);list.add(item);
+            item.addProperty("ready",ready);item.addProperty("startable",startable);item.addProperty("message",message);list.add(item);
+            item.addProperty("supportsAudioReference", t.has("audioReference"));
+            item.addProperty("supportsImageReference", t.has("imageReference"));
         }
-        out.addProperty("enabled",!configured.isEmpty());out.addProperty("online",online);out.addProperty("message",configured.isEmpty()?"未登记工作流模板":online?"本机 ComfyUI 已连接":"本机 ComfyUI 未启动或不可达");out.add("templates",list);return out;
+        out.addProperty("enabled",!configured.isEmpty());out.addProperty("online",online);out.addProperty("onDemand",onDemand);out.addProperty("message",configured.isEmpty()?"未登记工作流模板":online?"本机 ComfyUI 已连接":onDemand?"本机 ComfyUI 将按需启动，任务处理完毕后自动退出。":"本机 ComfyUI 未启动或不可达");out.add("templates",list);return out;
     }
 
     public synchronized JsonObject create(JsonObject request){
         return tx.execute(status->createInTransaction(request));
     }
     private JsonObject createInTransaction(JsonObject request){
-        String id=text(request,"id",100),projectId=text(request,"projectId",90),nodeId=text(request,"nodeId",5),templateId=text(request,"templateId",100),prompt=text(request,"prompt",2000);
+        String id=text(request,"id",100),projectId=text(request,"projectId",90),nodeId=text(request,"nodeId",5),templateId=text(request,"templateId",100);
+        String batchId=request.has("batchId")?text(request,"batchId",100):"";
+        String legacyPrompt=batchId.isEmpty()?text(request,"prompt",2000):"";
+        if(!batchId.isEmpty()&&request.has("prompt"))throw bad("抽卡提示词由批次提供");
         if(!id.matches("comfy_[a-zA-Z0-9_-]{8,90}"))throw bad("任务 ID 无效");
-        if(!"N27".equals(nodeId))throw bad("当前仅支持 N27 视频素材生成");
+        if(!"N27".equals(nodeId)&&!("N29".equals(nodeId)&&!batchId.isEmpty()))throw bad("请选择 N27 或 N29 的本机视频批次");
         long seed;try{String s=request.get("seed").getAsString();if(!s.matches("[0-9]{1,16}"))throw new IllegalArgumentException();seed=Long.parseLong(s);if(seed>9007199254740991L)throw new IllegalArgumentException();}catch(Exception e){throw bad("随机种子必须为 0 至 9007199254740991 的整数");}
         var existing=mapper.find(id);
-        if(existing!=null){var old=JsonParser.parseString(existing.getPayload()).getAsJsonObject();if(!existing.getProjectId().equals(projectId)||!existing.getNodeId().equals(nodeId)||!existing.getTemplateId().equals(templateId)||!old.get("prompt").getAsString().equals(prompt)||old.get("seed").getAsLong()!=seed)throw new BusinessException(409,"任务 ID 已用于不同请求");return summary(existing);}
+        if(existing!=null){var old=payload(existing);if(!existing.getProjectId().equals(projectId)||!existing.getNodeId().equals(nodeId)||!existing.getTemplateId().equals(templateId)||!batchId.equals(old.has("batchId")?old.get("batchId").getAsString():"")||(batchId.isEmpty()&&!old.get("prompt").getAsString().equals(legacyPrompt))||old.get("seed").getAsLong()!=seed)throw new BusinessException(409,"任务 ID 已用于不同请求");return summary(existing);}
         if(mapper.active().stream().anyMatch(r->projectId.equals(r.getProjectId())&&nodeId.equals(r.getNodeId())))throw new BusinessException(409,"此节点已有运行中或待对账的任务，请先等待处理。");
         var state=workspace.load();var project=project(state,projectId);workspace.requireExecutable(project,nodeId);
-        var template=templates.find(templateId);var graph=templates.workflow(template);templates.apply(graph,template,"promptBinding",new JsonPrimitive(prompt));templates.apply(graph,template,"seedBinding",new JsonPrimitive(seed));
-        try{String error=validate(graph,client.get("/object_info"));if(!error.isEmpty())throw new BusinessException(409,error);}catch(BusinessException e){throw e;}catch(Exception e){throw new BusinessException(503,"ComfyUI 不可达，未提交任务");}
-        var payload=new JsonObject();payload.addProperty("prompt",prompt);payload.addProperty("seed",seed);payload.add("workflow",graph);payload.add("outputs",template.getAsJsonArray("outputNodeIds").deepCopy());
+        var template=templates.find(templateId);var graph=templates.workflow(template);
+        var payload=new JsonObject();
+        String prompt = batchId.isEmpty() ? legacyPrompt : configureBatch(state, project, nodeId, batchId, template, graph, payload);
+        templates.apply(graph,template,"promptBinding",new JsonPrimitive(prompt));templates.apply(graph,template,"seedBinding",new JsonPrimitive(seed));
+        if(!process.configured()){
+            try{validateRemote(graph);}catch(BusinessException e){throw e;}catch(Exception e){throw new BusinessException(503,"ComfyUI 不可达，未提交任务");}
+        }
+        payload.addProperty("prompt",prompt);payload.addProperty("seed",seed);payload.add("workflow",graph);payload.add("outputs",template.getAsJsonArray("outputNodeIds").deepCopy());
         var r=new ComfyRunRecord();r.setId(id);r.setProjectId(projectId);r.setNodeId(nodeId);r.setTemplateId(templateId);r.setPromptId(UUID.randomUUID().toString());r.setPayload(payload.toString());r.setInputFingerprint(fingerprint(project,nodeId));r.setState("QUEUED");r.setCreatedAt(Instant.now().toString());mapper.insert(r);return summary(r);
+    }
+
+    private String configureBatch(JsonObject state, JsonObject project, String nodeId, String batchId, JsonObject template, JsonObject graph, JsonObject payload) {
+        var workbench = project.getAsJsonObject("visualWorkbench");
+        var batch = visualItem(workbench, "batches", batchId);
+        var need = visualItem(workbench, "needs", batch.get("needId").getAsString());
+        var parameters = batch.getAsJsonObject("parameters");
+        if (!new JsonPrimitive(nodeId).equals(need.get("productionNodeId")) || !new JsonPrimitive("VIDEO").equals(batch.get("mediaKind"))
+                || !template.get("id").equals(parameters.get("localComfyTemplateId"))) throw bad("工作流与本机视频批次不匹配");
+        long duration = need.has("desiredEndMs") ? need.get("desiredEndMs").getAsLong() - need.get("desiredStartMs").getAsLong() : 0;
+        if (parameters.has("shotDurationMs")) {
+            String raw = parameters.get("shotDurationMs").isJsonPrimitive() ? parameters.get("shotDurationMs").getAsString() : "";
+            if (!raw.matches("[1-9][0-9]{0,5}")) throw bad("片段目标时长应为正整数毫秒");
+            duration = Long.parseLong(raw);
+        }
+        if (duration > 0) templates.applyDuration(graph, template, duration);
+        var references = new JsonArray();
+        var images = batch.getAsJsonArray("references");
+        if (images != null && !images.isEmpty()) {
+            if (images.size() != 1) throw bad("本机模板最多采用一张人物、风格或一般参考图");
+            var image = images.get(0).getAsJsonObject();
+            if (!Set.of("CHARACTER", "STYLE", "GENERAL").contains(image.get("role").getAsString())) throw bad("当前本机模板只做参考图条件生成，请选人物、风格或一般参考");
+            var candidate = visualItem(workbench, "candidates", image.get("candidateId").getAsString());
+            if ("REJECTED".equals(candidate.get("status").getAsString())) throw bad("参考图候选已淘汰，请新建批次");
+            addReference(template, references, "imageReference", image.get("fileRef").getAsString(), image.get("sha256").getAsString());
+        }
+        if (parameters.has("dialogueAudioAssetId")) {
+            String id = text(parameters, "dialogueAudioAssetId", 100);
+            var asset = MediaQualityService.projectAsset(state, project.get("id").getAsString(), id);
+            var file = quality.assetFile(asset);
+            addReference(template, references, "audioReference", asset.get("fileRef").getAsString(), file.getSha256());
+        }
+        String prompt = text(batch, "prompt", 10000);
+        if (!references.isEmpty()) {
+            for (var ref : references) {
+                String tag = ref.getAsJsonObject().get("binding").getAsJsonObject().get("tag").getAsString();
+                if (!prompt.contains(tag)) throw bad("提示词需包含 " + tag + " 并说明如何使用该参考");
+            }
+        }
+        payload.addProperty("batchId", batchId);
+        payload.add("needId", need.get("id"));
+        payload.add("needOwner", need.get("productionNodeId"));
+        var scope = new JsonObject();
+        for (String key : List.of("shotId", "desiredStartMs", "desiredEndMs")) if (need.has(key)) scope.add(key, need.get(key));
+        payload.add("needScope", scope);
+        if (duration > 0) payload.addProperty("targetDurationMs", duration);
+        payload.add("references", references);
+        return prompt;
+    }
+
+    private void addReference(JsonObject template, JsonArray references, String key, String fileRef, String sha256) {
+        var binding = template.getAsJsonObject(key);
+        if (binding == null) throw bad("此工作流未登记所选参考素材的绑定");
+        if (!fileRef.matches("/api/v1/files/[a-zA-Z0-9_-]{1,64}")) throw bad("参考原件引用无效");
+        String fileId = fileRef.substring(fileRef.lastIndexOf('/') + 1);
+        var record = media.find(fileId);
+        var formats = key.equals("imageReference") ? Map.of("image/png", "png", "image/jpeg", "jpg", "image/webp", "webp")
+                : Map.of("audio/wav", "wav", "audio/x-wav", "wav", "audio/mpeg", "mp3", "audio/flac", "flac");
+        String extension = formats.get(record.getMediaType());
+        if (extension == null || !record.getSha256().equals(sha256)) throw bad("参考素材类型不支持或原件已变化");
+        var ref = new JsonObject();
+        ref.add("binding", binding.deepCopy());
+        ref.addProperty("fileId", fileId);
+        ref.addProperty("sha256", sha256);
+        ref.addProperty("filename", "creator-ref-" + sha256 + "." + extension);
+        references.add(ref);
+    }
+
+    private void prepareReferences(JsonObject graph, JsonArray references) throws Exception {
+        for (var item : references) {
+            var ref = item.getAsJsonObject();
+            var file = media.find(ref.get("fileId").getAsString());
+            byte[] bytes;
+            try (var input = media.resource(file).getInputStream()) { bytes = input.readNBytes(50 * 1024 * 1024 + 1); }
+            if (bytes.length != file.getByteSize() || !HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)).equals(ref.get("sha256").getAsString())) {
+                throw new BusinessException(409, "参考素材原件已变化");
+            }
+            String name = ref.get("filename").getAsString();
+            client.uploadReference(name, bytes);
+            templates.applyReference(graph, ref.getAsJsonObject("binding"), name);
+        }
     }
 
     public JsonArray list(String projectId){var result=new JsonArray();for(var r:projectId==null?mapper.list():mapper.byProject(projectId))result.add(summary(r));return result;}
@@ -66,24 +161,70 @@ public class ComfyRunService {
 
     @Scheduled(fixedDelayString="${workbench.comfy.poll-ms:3000}")
     public synchronized void poll(){
-        for(var r:mapper.active()){
+        boolean managed=process.configured();
+        var runs=mapper.active();
+        for(var r:runs){
             try{
-                if(r.getState().equals("QUEUED"))submit(r);
+                if(r.getState().equals("QUEUED")){
+                    if(!managed||readyToSubmit(r))submit(r,managed);
+                }
                 else if(Set.of("RUNNING","UNKNOWN").contains(r.getState()))reconcile(r);
             }catch(Exception ignored){/* 任务本身保存安全状态，后续只对账不盲目提交 */}
         }
+        if(managed&&(runs.isEmpty()||mapper.active().isEmpty()))process.stopWhenIdle();
     }
-    private void submit(ComfyRunRecord r){
+    private boolean readyToSubmit(ComfyRunRecord r){
+        try{return process.ready();}
+        catch(java.io.IOException e){
+            mapper.transition(r.getId(),"QUEUED","FAILED","本机 ComfyUI 启动失败，任务未提交。请检查 .run/comfyui-video/lifecycle.log 和 stderr.log。");
+            return false;
+        }
+    }
+    private void submit(ComfyRunRecord r,boolean managed){
         if(mapper.transition(r.getId(),"QUEUED","SUBMITTING","正在提交本地任务")!=1)return;
-        try{var project=project(workspace.load(),r.getProjectId());workspace.requireExecutable(project,r.getNodeId());if(!fingerprint(project,r.getNodeId()).equals(r.getInputFingerprint()))throw new BusinessException(409,"输入已变化");}
+        var p=payload(r);
+        try{var project=project(workspace.load(),r.getProjectId());workspace.requireExecutable(project,r.getNodeId());if(!fingerprint(project,r.getNodeId()).equals(r.getInputFingerprint()))throw new BusinessException(409,"输入已变化");if(p.has("batchId"))requireBatchScope(project,p);}
         catch(BusinessException e){mapper.transition(r.getId(),"SUBMITTING","FAILED","制作输入或拍板已变化，任务未提交；请重新创建。");return;}
+        var graph=p.getAsJsonObject("workflow");
+        if(managed||p.has("batchId")){
+            try{
+                if (p.has("references") && !p.getAsJsonArray("references").isEmpty()) {
+                    var initialInfo = client.get("/object_info");
+                    for (var raw : p.getAsJsonArray("references")) requireReferenceSlot(graph, initialInfo, raw.getAsJsonObject().getAsJsonObject("binding"));
+                    prepareReferences(graph, p.getAsJsonArray("references"));
+                    var info = client.get("/object_info");
+                    for (var raw : p.getAsJsonArray("references")) requireReferenceSlot(graph, info, raw.getAsJsonObject().getAsJsonObject("binding"));
+                    String problem = validate(graph, info);
+                    if (!problem.isEmpty()) throw new BusinessException(409, problem);
+                } else validateRemote(graph);
+            }
+            catch(BusinessException e){mapper.transition(r.getId(),"SUBMITTING","FAILED",e.getMessage());return;}
+            catch(Exception e){mapper.transition(r.getId(),"SUBMITTING","FAILED","ComfyUI 或参考素材不可用，生成任务未提交。");return;}
+        }
         try{
-            var p=JsonParser.parseString(r.getPayload()).getAsJsonObject();var body=new JsonObject();body.add("prompt",p.get("workflow"));body.addProperty("prompt_id",r.getPromptId());body.addProperty("client_id",UUID.randomUUID().toString());
+            var body=new JsonObject();body.add("prompt",graph);body.addProperty("prompt_id",r.getPromptId());body.addProperty("client_id",UUID.randomUUID().toString());
             var response=client.submit(body);
             if(response.statusCode()==400){mapper.transition(r.getId(),"SUBMITTING","FAILED","工作流被 ComfyUI 拒绝，请检查节点及参数。");return;}
             if(response.statusCode()>=200&&response.statusCode()<300){var reply=JsonParser.parseString(response.body()).getAsJsonObject();if(reply.has("prompt_id")&&r.getPromptId().equals(reply.get("prompt_id").getAsString())){mapper.transition(r.getId(),"SUBMITTING","RUNNING","已受理，等待生成完成。");return;}}
         }catch(Exception ignored){ }
         mapper.transition(r.getId(),"SUBMITTING","UNKNOWN","提交结果未知，正在对账；不会自动重复提交。");
+    }
+
+    private void validateRemote(JsonObject graph)throws Exception{
+        String error=validate(graph,client.get("/object_info"));
+        if(!error.isEmpty())throw new BusinessException(409,error);
+    }
+    private static void requireReferenceSlot(JsonObject graph, JsonObject info, JsonObject binding) {
+        String type = graph.getAsJsonObject(binding.get("nodeId").getAsString()).get("class_type").getAsString();
+        String name = binding.get("inputName").getAsString();
+        String group = name.substring(0, name.indexOf('.'));
+        var node = info.getAsJsonObject(type);
+        var inputs = node == null ? null : node.getAsJsonObject("input");
+        var optional = inputs == null ? null : inputs.getAsJsonObject("optional");
+        var slot = optional == null ? null : optional.getAsJsonArray(group);
+        if (optional == null || (!optional.has(name) && (slot == null || slot.isEmpty() || !"COMFY_AUTOGROW_V3".equals(slot.get(0).getAsString())))) {
+            throw new BusinessException(409, "当前 ComfyUI 未声明所需的参考输入，已停止生成");
+        }
     }
     private void reconcile(ComfyRunRecord r)throws Exception{
         JsonObject history;
@@ -97,9 +238,27 @@ public class ComfyRunService {
                 if(mapper.claimCollect(r.getId(),r.getState(),"/api/v1/files/"+fileId)!=1)return;
                 try{
                     byte[] bytes=client.video(file.get("filename").getAsString(),file.has("subfolder")?file.get("subfolder").getAsString():"");
-                    tx.executeWithoutResult(s->{try{var m=media.saveGeneratedVideo(bytes,fileId);if(mapper.result(r.getId(),"/api/v1/files/"+m.getId(),m.getSha256(),m.getByteSize(),"生成完成；请检查候选后决定是否采纳。")!=1)throw new IllegalStateException();}catch(java.io.IOException e){throw new IllegalStateException(e);}});
-                }catch(BusinessException e){mapper.transition(r.getId(),"COLLECTING","FAILED",e.getMessage());}
-                catch(Exception e){mapper.transition(r.getId(),"COLLECTING","UNKNOWN","候选素材回收暂不可用，将继续对账。");}
+                    var p=payload(r);
+                    long duration = p.has("batchId") ? quality.videoDurationMs(bytes) : 0;
+                    tx.executeWithoutResult(s->{
+                        try {
+                            var m=media.saveGeneratedVideo(bytes,fileId);
+                            String message = "生成完成；请检查候选后决定是否采纳。";
+                            if (p.has("batchId")) {
+                                if (!registerBatchCandidate(r, p, m, duration)) {
+                                    message = "生成期间分镜归属已变更，视频已保存到作品素材库，请核对后重新登记。";
+                                } else {
+                                    message = p.has("targetDurationMs") && duration < p.get("targetDurationMs").getAsLong()
+                                            ? "候选已入批次，实测视频轨短于目标；请补拍或调整剪辑区间。" : "候选已入批次；请比较后选择采用区间。";
+                                }
+                            }
+                            if(mapper.result(r.getId(),"/api/v1/files/"+m.getId(),m.getSha256(),m.getByteSize(),message)!=1)throw new IllegalStateException();
+                        } catch(java.io.IOException e){throw new IllegalStateException(e);}
+                    });
+                }catch(BusinessException e){
+                    if (e.getStatus() == 503) mapper.transition(r.getId(),"COLLECTING","UNKNOWN",e.getMessage()+"；修复后可重新回收原任务。");
+                    else mapper.transition(r.getId(),"COLLECTING","FAILED",e.getMessage());
+                }catch(Exception e){mapper.transition(r.getId(),"COLLECTING","UNKNOWN","候选素材回收暂不可用，将继续对账。");}
                 return;
             }
         }
@@ -116,11 +275,67 @@ public class ComfyRunService {
         return tx.execute(status->adoptInTransaction(id));
     }
     private JsonObject adoptInTransaction(String id){
-        var r=require(id);if(r.isAdopted())return summary(r);if(!r.getState().equals("SUCCEEDED")||r.getFileRef()==null)throw new BusinessException(409,"候选尚未生成完成");
+        var r=require(id);if(payload(r).has("batchId"))throw new BusinessException(409,"请到画面抽卡中选择候选的采用区间");if(r.isAdopted())return summary(r);if(!r.getState().equals("SUCCEEDED")||r.getFileRef()==null)throw new BusinessException(409,"候选尚未生成完成");
         var state=workspace.load();var project=project(state,r.getProjectId());workspace.requireExecutable(project,r.getNodeId());if(!fingerprint(project,r.getNodeId()).equals(r.getInputFingerprint()))throw new BusinessException(409,"制作输入或节点已变化，候选已过期，请重新生成。");
         var asset=new JsonObject();asset.addProperty("id","asset_"+UUID.randomUUID());asset.addProperty("name","ComfyUI 生成候选.mp4");asset.addProperty("type","video/mp4");asset.addProperty("size",r.getByteSize());asset.addProperty("source","ComfyUI 本机生成（候选采纳）");asset.addProperty("fileRef",r.getFileRef());asset.addProperty("projectId",r.getProjectId());asset.addProperty("createdAt",Instant.now().toString());
         var payload=new JsonObject();payload.add("asset",asset);workspace.execute(new WorkspaceCommand("ADD_ASSET",payload,state.get("version").getAsLong()));if(mapper.adopt(id)!=1)throw new BusinessException(409,"候选已被处理，请刷新。");return summary(require(id));
     }
+
+    private boolean registerBatchCandidate(ComfyRunRecord run, JsonObject payload, MediaRecord file, long duration) {
+        var state = workspace.load();
+        var project = project(state, run.getProjectId());
+        var needs = project.getAsJsonObject("visualWorkbench");
+        var need = visualItem(needs, "needs", payload.get("needId").getAsString());
+        var asset = new JsonObject();
+        asset.addProperty("id", "asset_" + file.getId());
+        asset.addProperty("name", "本机候选 · seed " + payload.get("seed").getAsString() + ".mp4");
+        asset.addProperty("type", "video/mp4");
+        asset.addProperty("size", file.getByteSize());
+        asset.addProperty("source", "本机 ComfyUI 任务 " + run.getId());
+        asset.addProperty("fileRef", "/api/v1/files/" + file.getId());
+        asset.addProperty("sha256", file.getSha256());
+        asset.addProperty("projectId", run.getProjectId());
+        asset.addProperty("createdAt", Instant.now().toString());
+        var add = new JsonObject();
+        add.add("asset", asset);
+        state = workspace.execute(new WorkspaceCommand("ADD_ASSET", add, state.get("version").getAsLong()));
+        // 生成过程中换了镜头归属时保留原件，避免旧镜头候选塞进新分镜。
+        if (!payload.get("needOwner").equals(need.get("productionNodeId"))
+                || (payload.has("needScope") && !Objects.equals(payload.getAsJsonObject("needScope").get("shotId"), need.get("shotId")))) return false;
+        var candidate = new JsonObject();
+        candidate.addProperty("projectId", run.getProjectId());
+        candidate.addProperty("id", "candidate_" + file.getId());
+        candidate.add("batchId", payload.get("batchId"));
+        candidate.add("assetId", asset.get("id"));
+        candidate.add("seed", new JsonPrimitive(payload.get("seed").getAsString()));
+        candidate.addProperty("durationMs", duration);
+        candidate.addProperty("costCents", 0);
+        candidate.addProperty("note", "来自本机任务 " + run.getId() + " · " + run.getTemplateId());
+        workspace.execute(new WorkspaceCommand("IMPORT_VISUAL_CANDIDATE", candidate, state.get("version").getAsLong()));
+        return true;
+    }
+
+    private static void requireBatchScope(JsonObject project, JsonObject payload) {
+        var w = project.getAsJsonObject("visualWorkbench");
+        var need = visualItem(w, "needs", payload.get("needId").getAsString());
+        if (!payload.get("needOwner").equals(need.get("productionNodeId"))) throw new BusinessException(409, "画面需求已变更归属");
+        if (payload.has("needScope")) {
+            var scope = payload.getAsJsonObject("needScope");
+            for (String key : List.of("shotId", "desiredStartMs", "desiredEndMs")) {
+                if (!Objects.equals(scope.get(key), need.get(key))) throw new BusinessException(409, "画面需求区间已更新");
+            }
+        }
+    }
+
+    private static JsonObject visualItem(JsonObject w, String list, String id) {
+        if (w != null) for (var raw : w.getAsJsonArray(list)) {
+            var item = raw.getAsJsonObject();
+            if (new JsonPrimitive(id).equals(item.get("id"))) return item;
+        }
+        throw new BusinessException(404, "找不到此作品的画面需求或批次");
+    }
+
+    private static JsonObject payload(ComfyRunRecord run) { return JsonParser.parseString(run.getPayload()).getAsJsonObject(); }
 
     private static String validate(JsonObject workflow,JsonObject info){
         for(var entry:workflow.entrySet()){
@@ -132,11 +347,11 @@ public class ComfyRunService {
             }
         }return "";
     }
-    private JsonObject summary(ComfyRunRecord r){var o=new JsonObject();o.addProperty("id",r.getId());o.addProperty("projectId",r.getProjectId());o.addProperty("nodeId",r.getNodeId());o.addProperty("templateId",r.getTemplateId());o.addProperty("state",r.getState());o.addProperty("promptId",r.getPromptId());o.addProperty("createdAt",r.getCreatedAt());o.addProperty("message",r.getMessage());o.addProperty("fileRef",r.getFileRef());o.addProperty("sha256",r.getSha256());o.addProperty("size",r.getByteSize());o.addProperty("adopted",r.isAdopted());return o;}
+    private JsonObject summary(ComfyRunRecord r){var o=new JsonObject();o.addProperty("id",r.getId());o.addProperty("projectId",r.getProjectId());o.addProperty("nodeId",r.getNodeId());o.addProperty("templateId",r.getTemplateId());o.addProperty("state",r.getState());o.addProperty("promptId",r.getPromptId());o.addProperty("createdAt",r.getCreatedAt());o.addProperty("message",r.getMessage());o.addProperty("fileRef",r.getFileRef());o.addProperty("sha256",r.getSha256());o.addProperty("size",r.getByteSize());o.addProperty("adopted",r.isAdopted());var p=payload(r);if(p.has("batchId")){o.add("batchId",p.get("batchId"));o.add("needId",p.get("needId"));o.add("seed",p.get("seed"));}return o;}
     private ComfyRunRecord require(String id){if(id==null||!id.matches("comfy_[a-zA-Z0-9_-]{8,90}"))throw bad("任务 ID 无效");var r=mapper.find(id);if(r==null)throw new BusinessException(404,"任务不存在");return r;}
     private static JsonObject project(JsonObject state,String id){for(var e:state.getAsJsonArray("projects"))if(id.equals(e.getAsJsonObject().get("id").getAsString()))return e.getAsJsonObject();throw new BusinessException(404,"作品不存在");}
     private static String fingerprint(JsonObject project,String nodeId){
-        var snapshot=new JsonObject();for(String key:List.of("id","title","brief","template","platforms"))snapshot.add(key,project.get(key));var nodes=project.getAsJsonObject("nodes");for(String key:List.of("N24","N25","N26",nodeId))snapshot.add(key,nodes.get(key));snapshot.add("G03",project.getAsJsonObject("approvals").get("G03"));
+        var snapshot=new JsonObject();for(String key:List.of("id","title","brief","template","platforms"))snapshot.add(key,project.get(key));var nodes=project.getAsJsonObject("nodes");for(String key:List.of("N24","N25","N26",nodeId))snapshot.add(key,nodes.get(key));if("N29".equals(nodeId))snapshot.add("N27",nodes.get("N27"));snapshot.add("G03",project.getAsJsonObject("approvals").get("G03"));
         try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(snapshot.toString().getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException(e);}
     }
     private static String text(JsonObject data,String key,int max){try{String s=data.get(key).getAsString().trim();if(s.isEmpty()||s.length()>max)throw bad("请求字段无效："+key);return s;}catch(NullPointerException|IllegalStateException e){throw bad("缺少请求字段："+key);}}

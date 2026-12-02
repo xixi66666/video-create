@@ -19,7 +19,8 @@ def test_scenario_export_has_three_distinct_cases_per_role(tmp_path):
     subprocess.run([sys.executable, "-X", "utf8", str(EVALS / "expert_scenarios.py"),
                     "--root", str(ROOT), "--output", str(output)], check=True)
     cases = json.loads(output.read_text(encoding="utf-8"))["cases"]
-    assert len(cases) == 57
+    roles = json.loads((ROOT / "specs" / "agents.json").read_text(encoding="utf-8"))["agents"]
+    assert len(cases) == 3 * len(roles)
     assert len({case["id"] for case in cases}) == len(cases)
     assert all(sum(c["role"] == case["role"] for c in cases) == 3 for case in cases)
     assert all(any(c["role"] == case["role"] and c["id"].endswith("-adversarial") for c in cases) for case in cases)

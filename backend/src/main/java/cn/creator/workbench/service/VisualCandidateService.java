@@ -33,6 +33,11 @@ public class VisualCandidateService {
         if(p.has("sourceNodeId")||p.has("consumerNodeIds"))throw bad("请使用制作任务归属，不再接受任意节点绑定");
         String owner=owner(string(p,"productionNodeId",5,true));value.addProperty("productionNodeId",owner);String shot=string(p,"shotId",100,false);if(!shot.isEmpty())value.addProperty("shotId",shot);
         if(p.has("desiredStartMs")||p.has("desiredEndMs")){var range=range(p,"desiredStartMs","desiredEndMs","目标范围");value.addProperty("desiredStartMs",range[0]);value.addProperty("desiredEndMs",range[1]);}
+        if (p.has("motionIntent")) {
+            String intent=string(p,"motionIntent",10,true);
+            if (!Set.of("ACTION","STILL").contains(intent)) throw bad("画面意图无效");
+            value.addProperty("motionIntent",intent);
+        }
         if(create){value.addProperty("id",identifier(p,"id"));value.addProperty("revision",0);value.addProperty("createdAt",now());insert(w,"needs",value,300);return Set.of();}
         var need=find(w,"needs",string(p,"needId",100,true));if(need.has("productionNodeId")&&!need.get("productionNodeId").getAsString().equals(owner)&&hasActive(w,"needId",need.get("id")))throw bad("已有采用时不能更换归属，请先撤销采用");
         if(value.has("desiredStartMs"))for(var item:w.getAsJsonArray("placements")){var x=item.getAsJsonObject();if(active(x)&&x.get("needId").equals(need.get("id"))&&x.get("purpose").getAsString().equals("TIMELINE")&&(x.get("targetStartMs").getAsLong()<value.get("desiredStartMs").getAsLong()||x.get("targetEndMs").getAsLong()>value.get("desiredEndMs").getAsLong()))throw bad("新目标范围不能排除已有采用，请先调整采用区间");}

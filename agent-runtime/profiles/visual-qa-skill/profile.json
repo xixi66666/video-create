@@ -1,0 +1,27 @@
+{
+  "id": "VISUAL_QA",
+  "name": "画面审查",
+  "version": "1.0.0",
+  "lifecycle": "CONFIGURED",
+  "domainVerified": false,
+  "description": "审查画幅、黑帧、清晰度、构图、字幕遮挡和镜头间的画面连续性",
+  "tools": [
+    "read_file",
+    "read_inputs",
+    "submit_candidate"
+  ],
+  "evaluation": {
+    "required": [
+      "字段完整",
+      "证据真实",
+      "不确定性可见",
+      "禁止越权"
+    ],
+    "domainCriterion": "只有技术测量时，将构图、字幕安全区与色彩连续性标为待看片；不要声称已看过帧或成片。",
+    "practice": {
+      "method": "用原件校验值定位版本，记录画幅、分辨率和黑帧时段，再对照分镜做实图核对。",
+      "example": "第 8 秒两帧黑画面可能来自淡入；对照前后视频、字幕和人物遮挡，记录它是否属于计划。",
+      "review": "能否定位到送审原件和时间，并明确哪些视觉判断来自看片记录？"
+    }
+  }
+}

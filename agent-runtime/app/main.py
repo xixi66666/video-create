@@ -31,6 +31,7 @@ class StartRun(BaseModel):
     inputFingerprint: str
     executionMode: str = Field(pattern="^(GENERATE_TEXT|PLAN_ONLY)$")
     limits: dict
+    reviewFrames: list[dict] = Field(default_factory=list, max_length=2)
     fixtureRework: bool = True
     # 可选会诊；默认保留原来的单专家执行方式。
     consultationRoles: list[str] = Field(default_factory=list, max_length=6)
@@ -109,6 +110,17 @@ def create_app(root=None, token=None):
         if len(json.dumps(request.input, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > 400000:
             raise ValueError("输入过大，请缩减任务或引用材料")
         payload = request.model_dump(exclude={"id"})
+        if request.reviewFrames:
+            if (request.mode != "LIVE" or request.node.get("agentRole") != "VISUAL_QA"
+                    or "VISION_UNDERSTANDING" not in request.models.get("worker", {}).get("capabilities", [])):
+                raise ValueError("送审实图需要已授权的视觉专家")
+            import base64
+            for frame in request.reviewFrames:
+                jpeg = frame.get("jpeg")
+                if not isinstance(jpeg, str) or len(jpeg) > 320000 or not base64.b64decode(jpeg,validate=True).startswith(b"\xff\xd8"):
+                    raise ValueError("无效的送审帧")
+        else:
+            payload.pop("reviewFrames", None)
         if not request.consultationComparison:
             payload.pop("consultationComparison", None)
         if not request.consultationRoles:

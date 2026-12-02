@@ -1,0 +1,27 @@
+{
+  "id": "TTS_QA",
+  "name": "TTS 审查",
+  "version": "1.0.0",
+  "lifecycle": "CONFIGURED",
+  "domainVerified": false,
+  "description": "审查实际音轨的时长、静音、响度、真峰值和逐句试听记录",
+  "tools": [
+    "read_file",
+    "read_inputs",
+    "submit_candidate"
+  ],
+  "evaluation": {
+    "required": [
+      "字段完整",
+      "证据真实",
+      "不确定性可见",
+      "禁止越权"
+    ],
+    "domainCriterion": "缺逐句试听或转写时，漏读、误读、发音、语气保持待核。全静音可能没有有效响度。",
+    "practice": {
+      "method": "先查音轨长度、静音和真峰值，再把每句文字、说话人和试听时间对齐。",
+      "example": "录音中检测到一秒静音，脚本此处有停顿。检查停顿两侧是否漏字，清晰度以试听记录为证。",
+      "review": "是否为漏读、误读、语气和专名保留逐句试听依据，并核对技术项的单位？"
+    }
+  }
+}

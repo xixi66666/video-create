@@ -7,13 +7,15 @@
 先准备本机 ComfyUI、GPU 环境与工作流所需的模型。本项目不随代码分发模型。下例使用本机现有的 AIMedia 安装目录；其他机器需换成自己的路径：
 
 ```powershell
-.\scripts\start-comfyui-local.ps1 -ComfyHome 'D:\Code\Java_Code\AIMedia\ComfyUI'
+.\scripts\start-comfyui-local.ps1 -ComfyHome 'D:\Code\Java_Code\AIMedia\ComfyUI' -ConfigureOnly
 .\scripts\start-local.ps1 -JavaHome '你的 JDK 21 目录'
 ```
 
-视频实例默认监听 `127.0.0.1:8192`，使用本项目 `.run/comfyui-video/` 保存工作数据，读取外部模型目录；启动时禁用 API 节点与自定义节点，不修改原模型。可用 `-ModelDirectory`、`-PythonExecutable` 和 `-Port` 指定实际环境；如更改端口，Java 后端需同时通过 `WORKBENCH_COMFY_URL` 指定对应的本机回环地址。已占用的端口不会被脚本接管。
+Windows 上用 `-ConfigureOnly` 登记一次本机安装路径，配置保存在 `.run/comfyui-video/launch.json`。在 N27 提交任务时，工作台按需启动 ComfyUI，再检查节点和模型。生成文件回收到业务库、工作台没有待处理任务且 ComfyUI 队列为空后，工作台会自动结束登记的实例并释放模型内存。仍在生成、排队或等待对账时，实例会保留。已成功回收的候选可以随时预览和采纳。下一条任务会重新启动 ComfyUI，首次加载模型可能需要等待。
 
-使用完毕可执行 `scripts/stop-comfyui-local.ps1`；脚本只停止身份匹配的本项目实例，队列非空时拒绝停止。停止工作台仍使用 `scripts/stop-local.ps1`。两者分别管理，不会自动停止其他 ComfyUI 进程。
+视频实例默认监听 `127.0.0.1:8192`，使用本项目 `.run/comfyui-video/` 保存工作数据，读取外部模型目录。启动时禁用 API 节点与自定义节点，不修改原模型。可用 `-ModelDirectory`、`-PythonExecutable` 和 `-Port` 指定实际环境。如更改端口，Java 后端需通过 `WORKBENCH_COMFY_URL` 指定相同地址。已占用的端口不会被脚本接管。
+
+去掉 `-ConfigureOnly` 可以立即启动登记实例。希望持续在 ComfyUI 页面手动提交工作流，或使用自己维护的实例时，在工作台启动前设置 `WORKBENCH_COMFY_MANAGE_LOCAL=false`。自动退出只针对登记且进程身份匹配的实例。手动运行 `scripts/stop-comfyui-local.ps1` 前，请等工作台完成文件回收。该脚本检查 ComfyUI 队列是否为空。启动和退出诊断见 `.run/comfyui-video/lifecycle.log` 与 `stderr.log`。
 
 ## 使用与范围
 
