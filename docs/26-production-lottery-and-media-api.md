@@ -8,7 +8,7 @@
 
 已实现：限定归属、参考图快照、图片/视频候选、毫秒区间、多处采用、替换/撤销、剪辑实际引用、生成任务持久化、批量排队、查询、取消请求、未知受理恢复、远程 HTTP 客户端、原件回收与校验。生成成功不自动采用，不写节点 draft/output，不自动完成节点。
 
-**远程媒体 Worker 尚未部署，未连接真实供应商或渲染器。** 远程 HTTP 协议是本项目的媒体 Worker 协议，不是 ComfyUI 原生地址；仅填写一个 ComfyUI URL 不能使远程 Worker 工作。项目另有独立的[本机 ComfyUI 候选连接器](22-comfyui-local-connector.md)和[声音采集与 MiMo 配音工具](../voicelib/README.md)，不代表已接通自动剪辑或渲染。远程 Worker 接口以本地模拟服务做合同验证，真实环境需另行部署联调。
+项目提供可独立启动的媒体 Worker，首个供应商适配器为即梦视频 3.0 Pro SP，默认关闭。当前验收使用模拟服务。ComfyUI 继续通过独立的本机连接器生成。本项目 Worker 协议地址由部署者配置。 [即梦视频 API 接入](35-jimeng-video-api.md) · [本机 ComfyUI 候选连接器](22-comfyui-local-connector.md) · [声音采集与 MiMo 配音工具](../voicelib/README.md)
 
 本机生成与作品抽卡的接线、TTS 参考和母版质检见[镜头抽卡与成片质检](32-media-quality-and-shot-production.md)。
 
@@ -17,6 +17,8 @@
 入口位于作品 N27/N29；全局侧栏和其他业务节点不再提供通用抽卡按钮。`/candidates` 仍可按作品查看视频制作素材，以兼容原链接。
 
 需求使用 `productionNodeId: N27 | N29` 和可选 `shotId`。新写入拒绝 `sourceNodeId`、`consumerNodeIds`。N31/N32 通过 `USE_VISUAL_PLAN` 提交真正使用的 `placementIds`，而不是任意勾选业务节点。替换/撤销画面使所属制作任务、明确引用该需求的剪辑步骤及其已有实际下游需复查。节点产物版本不增加，输入修订与拍板指纹变化；上游选题、脚本、经营不会因任意绑定被污染。
+
+填写 `shotId` 的需求在建批次时从当前已完成的 N24 按镜号读取分镜。批次保存分镜快照、版本指纹和完整提示词，表单中填写的提示词作为补充要求。重新生成前会核对批次还对应当前分镜，历史批次和候选仍可查看。独立画面需求可留空 `shotId` 并直接填写提示词。[分镜合同](33-end-to-end-production-handbook.md)
 
 剪辑仍是手工交付和采用方案交接，未实现时间线编辑或视频渲染。导出方案 JSON 不是视频文件。
 
@@ -111,6 +113,8 @@ Worker 需要维护：已发布模板及版本、真实 ComfyUI node/input 参�
 ```
 
 每条任务对应一个候选原件，多个候选通过多个任务表示。图片支持 PNG/JPEG/WebP，视频支持 MP4/WebM，单文件上限 50MB；视频必须报告有效时长。当前校验类型、数值、大小、SHA-256，没有使用媒体解码器实测时长和帧率。
+
+登记 API 模型的 Worker 在就绪结果中返回 `profiles`。工作台为这类批次单独记录模型标识，并要求调用时确认 `authorizeProviderCall`。首帧可随 Worker 内部请求以 Base64 传送，工作台任务只持久化原件引用和哈希。即梦返回的下载链接保留在 Worker 内存，工作台下载后实测视频时长和计算 SHA-256。供应商未返回实际扣费时，候选继续登记这笔预留。 [即梦视频 API 接入](35-jimeng-video-api.md)
 
 ## 状态、恢复与数据
 

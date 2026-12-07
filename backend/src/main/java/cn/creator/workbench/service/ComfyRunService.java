@@ -79,10 +79,12 @@ public class ComfyRunService {
         var workbench = project.getAsJsonObject("visualWorkbench");
         var batch = visualItem(workbench, "batches", batchId);
         var need = visualItem(workbench, "needs", batch.get("needId").getAsString());
+        ProductionScript.checkBatch(project, need, batch);
         var parameters = batch.getAsJsonObject("parameters");
         if (!new JsonPrimitive(nodeId).equals(need.get("productionNodeId")) || !new JsonPrimitive("VIDEO").equals(batch.get("mediaKind"))
                 || !template.get("id").equals(parameters.get("localComfyTemplateId"))) throw bad("工作流与本机视频批次不匹配");
         long duration = need.has("desiredEndMs") ? need.get("desiredEndMs").getAsLong() - need.get("desiredStartMs").getAsLong() : 0;
+        if(duration==0 && need.has("shotId"))duration=ProductionScript.shot(project,need.get("shotId").getAsString()).get("durationMs").getAsLong();
         if (parameters.has("shotDurationMs")) {
             String raw = parameters.get("shotDurationMs").isJsonPrimitive() ? parameters.get("shotDurationMs").getAsString() : "";
             if (!raw.matches("[1-9][0-9]{0,5}")) throw bad("片段目标时长应为正整数毫秒");

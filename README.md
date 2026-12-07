@@ -1,6 +1,8 @@
 # 帧序 Creator Workbench · 0.2
 
-已增加 LangGraph + Deep Agents 真实主管委派、19 个独立专家包、独立评审与返工、持久检查点、运行轨迹和人工采纳。文字 Agent 默认只开放明确标记的测试模型，不调用付费模型。N27 已增加独立的本机 ComfyUI 视频候选连接器，使用与限制见 [本机 ComfyUI 连接器](docs/22-comfyui-local-connector.md)；其他外部工具仍仅有接入文档。
+**从零制作一部作品，请先看[《端到端制作手册》](docs/33-end-to-end-production-handbook.md)。** 手册逐步列出 49 个节点的主责专家、工具、产物、验收和返工位置，并给出三种制作路线。
+
+0.2 的 LangGraph 与 Deep Agents 运行时有 22 个业务专家包，另配制作主管和独立评审。默认使用测试模型。N27/N29 可从作品的画面抽卡生成或导入候选，N28/N36/N37 分别签收配音、画面与母版。[镜头抽卡与原件质检](docs/32-media-quality-and-shot-production.md)
 
 N12 支持 rea-video 本机参考视频分析，选定的拆解摘要可供 N12 和 N24 的 Agent 参考。详见 [参考视频分析](docs/31-reference-video.md)。
 
@@ -8,7 +10,7 @@ N12 支持 rea-video 本机参考视频分析，选定的拆解摘要可供 N12 
 
 正式作品、素材和配音使用远端 MySQL 持久化；连接失败不会静默切回本地。配置、迁移与备份规则见 [作品存储规范](docs/30-workspace-storage.md)。旧本地数据保留，需对账后迁移。
 
-- [19 个专家包与专业验收](docs/19-agent-specialist-blueprints.md)
+- [初版 19 个专家包设计与专业验收](docs/19-agent-specialist-blueprints.md)
 - [49 节点执行矩阵](docs/20-node-agent-migration-matrix.md)
 - [配音实操：链接去 BGM、角色入库与 MiMo 朗诵](voicelib/README.md)
 - [实施方案及后续生产目标](docs/18-multi-agent-implementation-plan.md)
@@ -64,7 +66,7 @@ N12 支持 rea-video 本机参考视频分析，选定的拆解摘要可供 N12 
 ## 配套规格
 
 - `specs/nodes.json`：49 个活动节点的规范来源；节点说明由它生成。
-- `specs/agents.json`：19 种逻辑职责，首版组合成 6 个工作单元。
+- `specs/agents.json`：当前 22 个业务专家职责，主管与独立评审另有运行配置。
 - `specs/capabilities.json`：25 类能力标签；不等于必须部署 25 个模型。
 - `specs/gates.json`：6 个拍板节点及其版本绑定。
 - `specs/workflow-templates.json`：口播、录屏解说、AI 故事三类模板。
@@ -73,7 +75,7 @@ N12 支持 rea-video 本机参考视频分析，选定的拆解摘要可供 N12 
 
 ## 画面抽卡与区间采用（2026-10-27）
 
-已改为围绕独立画面需求管理图片与视频候选，支持参考用途、源片段入点/出点、成片目标区间、重复使用、替换、撤销和采用方案导出。来源步骤可选，不限 N27/N29；采用不会自动完成节点，仅显式使用关系触发复查。入口为侧栏「画面抽卡」。当前素材在外部工具生成后导入，详见 [使用与接口说明](docs/24-visual-needs-and-selections.md)。
+本节记录早期的[区间采用设计](docs/24-visual-needs-and-selections.md)。当前从作品 N27 或 N29 进入「画面抽卡」，按需求建批次、生成或导入候选、选取源区间和成片区间，再由 N31/N32 提交实际采用记录。[现行操作与质检](docs/32-media-quality-and-shot-production.md)
 
 ## 审查问题修复（2026-10-27）
 
@@ -96,9 +98,9 @@ python scripts/render_node_catalog.py --check
 2. 产物、状态、确认记录进入数据库；聊天记录只辅助沟通。
 3. 模型选择可覆盖，运行配置不可变；同一任务的实际调用可追溯。
 4. 生成成功不等于采用；技术检查、内容审阅、发布授权分别管理。
-5. ComfyUI 在目标机器部署；本机视频候选已接入，其他外部工具仍只定义接入方法。
+5. ComfyUI 在执行机部署。本机候选、参考片分析、作品配音与原件测量各有独立入口，真实远程 Worker 待部署。
 6. 未确认供应商、硬件、价格和账号权限时不假定可用。
 
 ### 视频制作抽卡与远程执行接口
 
-画面抽卡只归属主体内容 N27 / 辅助画面 N29；粗剪与精剪记录实际使用的采用方案。已提供持久生成队列、远程媒体 Worker 客户端与[接口合同](specs/media-worker.openapi.json)，默认关闭真实执行；尚未部署 ComfyUI Worker。详见[实施说明](docs/26-production-lottery-and-media-api.md)。
+画面抽卡由主体内容 N27 和辅助画面 N29 使用。粗剪与精剪记录实际采用的片段。可用本机 H3 或配置云端 Worker 生成候选。即梦提供文字生成和首帧图生成，默认关闭实际 API 调用。 [即梦接入与启动](docs/35-jimeng-video-api.md) · [抽卡实施说明](docs/26-production-lottery-and-media-api.md)

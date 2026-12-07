@@ -153,6 +153,26 @@ public class WorkspaceService {
      */
     public void requireExecutable(JsonObject project,String nodeId){var reasons=blocking(project,definition(nodeId));if(!reasons.isEmpty())throw new BusinessException(409,reasons.getFirst());}
 
+    @Transactional
+    public JsonObject voiceScript(String projectId){return ProductionScript.voiceScript(projectById(projectId));}
+
+    @Transactional
+    public JsonArray storyboard(String projectId){return ProductionScript.completed(projectById(projectId),"N24").getAsJsonArray("shots");}
+
+    @Transactional
+    public void checkVoiceRequest(JsonObject request){
+        String action=ProductionScript.string(request,"action");
+        if(!Set.of("dub_start","dub_auto_start").contains(action))return;
+        var project=projectById(required(request,"projectId",90));
+        ProductionScript.checkDub(project,request);
+    }
+
+    private JsonObject projectById(String id){
+        var project=find(load().getAsJsonArray("projects"),id);
+        if(project==null)throw new BusinessException(404,"作品不存在");
+        return project;
+    }
+
     /**
      * 校验作品存在。
      *
@@ -524,8 +544,13 @@ public class WorkspaceService {
     private void saveNode(JsonObject s,JsonObject p){
         // 读取节点定义与当前节点；text 上限 200KB，足以容纳长脚本与结构化 JSON。
         var project=project(s,p);String key=required(p,"nodeId",5);var definition=definition(key);var node=project.getAsJsonObject("nodes").getAsJsonObject(key);String text=optional(p,"text",200000);boolean complete=bool(p,"complete");
+        boolean productionScript=ProductionScript.NODES.contains(key);
         // 完成前必须无阻塞原因、产物非空，且结构化产物包含目录要求的必填字段。
-        if(complete){var reasons=blocking(project,definition);if(!reasons.isEmpty())throw new BusinessException(409,reasons.getFirst());if(text.isBlank())throw bad("请先填写或导入本节点产物");validateStructuredFields(definition,text);
+        if(complete){var reasons=blocking(project,definition);if(!reasons.isEmpty())throw new BusinessException(409,reasons.getFirst());if(text.isBlank())throw bad("请先填写或导入本节点产物");
+            if(productionScript){
+                ProductionScript.validate(project,key,text);
+                reviewProductionDraft(node,p,text);
+            }else validateStructuredFields(definition,text);
             // 媒体类节点（N28/N36/N37）额外要求已完成人工签收，除非内容未变且没有换原件。
             if(MediaReview.NODES.contains(key) && (!alreadyReviewed(node,text) || p.has("mediaAssetId"))){
                 String id=MediaReview.field(p,"mediaAssetId",100);
@@ -543,7 +568,30 @@ public class WorkspaceService {
             if(!alreadyReviewed(node,text))reviewAgentDraft(node,p,text);}
         // 状态机：先写草稿；完成时写 output、revision+1、快照依赖修订号，并让下游失效。
         // 仅当「已完成的产物内容与本次完全一致」时才提前返回，避免重复完成把修订号推高。
-        node.addProperty("draft",text);if(complete&&node.get("status").getAsString().equals("COMPLETED")&&node.get("output").getAsString().equals(text))return;if(complete){node.addProperty("output",text);node.addProperty("status","COMPLETED");node.addProperty("revision",node.get("revision").getAsInt()+1);var dependencies=new JsonObject();for(var dependency:definition.getAsJsonArray("dependsOn")){String dep=dependency.getAsString();dependencies.addProperty(dep,project.getAsJsonObject("nodes").getAsJsonObject(dep).get("revision").getAsInt());}node.add("dependencies",dependencies);invalidate(project,key);}else if(node.get("status").getAsString().equals("NOT_STARTED"))node.addProperty("status","DRAFT");node.addProperty("updatedAt",now());
+        node.addProperty("draft",text);if(complete&&node.get("status").getAsString().equals("COMPLETED")&&node.get("output").getAsString().equals(text))return;if(complete){node.addProperty("output",text);node.addProperty("status","COMPLETED");node.addProperty("revision",node.get("revision").getAsInt()+1);var dependencies=new JsonObject();for(var dependency:definition.getAsJsonArray("dependsOn")){String dep=dependency.getAsString();dependencies.addProperty(dep,project.getAsJsonObject("nodes").getAsJsonObject(dep).get("revision").getAsInt());}node.add("dependencies",dependencies);invalidate(project,key);}else if(node.get("status").getAsString().equals("NOT_STARTED"))node.addProperty("status","DRAFT");
+        else if(productionScript&&"COMPLETED".equals(node.get("status").getAsString())&&!node.get("output").getAsString().equals(text)){
+            node.addProperty("status","NEEDS_REVALIDATION");
+            invalidate(project,key);
+            // N27 还可能经由已跳过的 N25/N26 使用 G03，不能只按已完成节点的依赖传播。
+            for(var target:gate("G03").getAsJsonArray("blocks")){
+                String id=target.getAsString();
+                var downstream=project.getAsJsonObject("nodes").getAsJsonObject(id);
+                if("COMPLETED".equals(downstream.get("status").getAsString())) downstream.addProperty("status","NEEDS_REVALIDATION");
+                invalidate(project,id);
+            }
+        }
+        node.addProperty("updatedAt",now());
+    }
+
+    private static void reviewProductionDraft(JsonObject node,JsonObject payload,String text){
+        String hash=shaText(text);
+        var prior=node.getAsJsonObject("scriptReview");
+        if("COMPLETED".equals(node.get("status").getAsString())&&node.get("output").getAsString().equals(text)
+                &&prior!=null&&hash.equals(ProductionScript.string(prior,"textSha256")))return;
+        if(!node.get("draft").getAsString().equals(text))throw new BusinessException(409,"请先保存当前草稿，再复核并标记完成");
+        if(!isTrue(payload,"scriptReviewed"))throw new BusinessException(409,"请确认已人工复核这份制作稿");
+        var review=new JsonObject();review.addProperty("textSha256",hash);review.addProperty("reviewedAt",now());
+        node.add("scriptReview",review);
     }
     // 判断「这次提交是否等价于上次已完成的内容」：状态与 output 文本都一致，
     // 且若存在专家溯源，则要求人工已复核并且复核的文本 sha256 与本次一致。
@@ -621,6 +669,7 @@ public class WorkspaceService {
         for(var after:gate.getAsJsonArray("after"))if(!project.getAsJsonObject("nodes").getAsJsonObject(after.getAsString()).get("status").getAsString().equals("COMPLETED"))throw new BusinessException(409,"请先完成对应阶段的审阅材料");
         // 被审阅的节点若存在「草稿与产物不一致」，说明用户还没决定最终版本，不允许拍板。
         for(var watched:gate.getAsJsonArray("watches")){var n=project.getAsJsonObject("nodes").getAsJsonObject(watched.getAsString());if(n.get("status").getAsString().equals("COMPLETED")&&!n.get("draft").getAsString().equals(n.get("output").getAsString()))throw new BusinessException(409,"审阅材料含未采用草稿，请先标记完成或恢复当前产物");}
+        if("G03".equals(gate.get("id").getAsString()))ProductionScript.completed(project,"N24");
         // 指纹由作品、平台与各审阅节点的 revision/status 组成；内容一变指纹就变，旧确认自动失效。
         String fp=fingerprint(project,gate,platform.isEmpty()?null:platform);if(!fp.equals(required(p,"fingerprint",20000)))throw new BusinessException(409,"内容版本已变化，请刷新后重新审阅");
         // 拍板记录保留指纹，读取侧（approvedFor）会重新计算并比对，从而识别「内容已更新」。
@@ -664,7 +713,24 @@ public class WorkspaceService {
         for(var g:catalog.getAsJsonArray("gates")){var gate=g.getAsJsonObject();boolean ready=true;for(var after:gate.getAsJsonArray("after"))ready&=project.getAsJsonObject("nodes").getAsJsonObject(after.getAsString()).get("status").getAsString().equals("COMPLETED");if(ready&&!approved(project,gate)){detail="下一步需要人工拍板："+gate.get("name").getAsString()+"。";break;}}
         var task=new JsonObject();task.addProperty("id",id("task"));task.addProperty("projectId",project.get("id").getAsString());if(nextId!=null)task.addProperty("nodeId",nextId);task.addProperty("title",bool(p,"execute")?"自动推进检查":"制作计划检查");task.addProperty("status",bool(p,"execute")?"BLOCKED":"COMPLETED");task.addProperty("detail",detail);task.addProperty("createdAt",now());prepend(s,"tasks",task);}
     // 阻塞原因收集：项目状态、上游节点状态、拍板门三条规则，返回第一条给用户看。
-    private List<String> blocking(JsonObject project,JsonObject node){var reasons=new ArrayList<String>();if(!active(project))reasons.add("项目当前不是进行中，请恢复项目后再继续");for(var dep:node.getAsJsonArray("dependsOn")){String key=dep.getAsString(),status=project.getAsJsonObject("nodes").getAsJsonObject(key).get("status").getAsString();if(!Set.of("COMPLETED","SKIPPED").contains(status))reasons.add("等待 "+key+" "+definitions.get(key).get("name").getAsString());}for(var g:catalog.getAsJsonArray("gates")){var gate=g.getAsJsonObject();if(contains(gate.getAsJsonArray("blocks"),node.get("id").getAsString())&&!approved(project,gate))reasons.add("等待"+gate.get("name").getAsString()+"（"+gate.get("id").getAsString()+"）");}return reasons;}
+    private List<String> blocking(JsonObject project,JsonObject node){
+        var reasons=new ArrayList<String>();
+        if(!active(project))reasons.add("项目当前不是进行中，请恢复项目后再继续");
+        for(var dep:node.getAsJsonArray("dependsOn")){
+            String key=dep.getAsString(),status=project.getAsJsonObject("nodes").getAsJsonObject(key).get("status").getAsString();
+            if(!Set.of("COMPLETED","SKIPPED").contains(status))reasons.add("等待 "+key+" "+definitions.get(key).get("name").getAsString());
+        }
+        for(var g:catalog.getAsJsonArray("gates")){
+            var gate=g.getAsJsonObject();
+            if(!contains(gate.getAsJsonArray("blocks"),node.get("id").getAsString()))continue;
+            if(!approved(project,gate))reasons.add("等待"+gate.get("name").getAsString()+"（"+gate.get("id").getAsString()+"）");
+            else if("G03".equals(gate.get("id").getAsString())){
+                try{ProductionScript.completed(project,"N24");}
+                catch(BusinessException e){reasons.add(e.getMessage());}
+            }
+        }
+        return reasons;
+    }
     // 判断拍板门是否已通过：平台级要求所有平台都通过；其余按项目级判断。
     private boolean approved(JsonObject project,JsonObject gate){
         String scope=gate.has("scope")?gate.get("scope").getAsString():"PROJECT";

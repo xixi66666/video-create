@@ -98,6 +98,145 @@ class WorkbenchIntegrationTest {
         status.addProperty("status","ACTIVE");assertEquals(200,command("SET_PROJECT_STATUS",status,load().get("version").getAsLong()).statusCode());assertEquals(200,command("SAVE_NODE",save,load().get("version").getAsLong()).statusCode());
     }
     JsonObject project(String id)throws Exception{for(var item:load().getAsJsonArray("projects")){var p=item.getAsJsonObject();if(p.get("id").getAsString().equals(id))return p;}throw new AssertionError("project missing");}
+    @Test void productionDraftRequiresBodyAndReview() throws Exception {
+        var create=new JsonObject();String id="script_"+UUID.randomUUID();
+        create.addProperty("id",id);create.addProperty("title","剧本交接测试");
+        assertEquals(200,command("CREATE_PROJECT",create,load().get("version").getAsLong()).statusCode());
+        var state=load();var nodes=state.getAsJsonArray("projects").get(0).getAsJsonObject().getAsJsonObject("nodes");
+        for(String key:List.of("N19","N20","N21"))nodes.getAsJsonObject(key).addProperty("status","COMPLETED");
+        long version=state.get("version").getAsLong();state.addProperty("version",version+1);
+        assertEquals(1,mapper.updateWorkspace("local",state.toString(),version));
+
+        var save=new JsonObject();save.addProperty("projectId",id);save.addProperty("nodeId","N22");save.addProperty("complete",true);
+        save.addProperty("text", """
+            {"segments":[{"集":1,"标题":"出发","镜头数":1,"台词数":1}],"claims":[],"sourceRefs":["原创"],"estimatedDurationMs":2000}
+            """.strip());
+        assertEquals(400,command("SAVE_NODE",save,version+1).statusCode());
+        assertEquals(version+1,load().get("version").getAsLong());
+
+        save.addProperty("text", """
+            {"segments":[{"id":"S01","action":"小明转身推开门。","dialogue":[{"speaker":"小明","text":"我们出发吧。"}],"transition":"以推门动作作为开场。"}],"claims":[],"sourceRefs":["原创剧本"],"estimatedDurationMs":2000}
+            """.strip());
+        save.addProperty("scriptReviewed",true);
+        assertEquals(409,command("SAVE_NODE",save,version+1).statusCode());
+        save.remove("scriptReviewed");save.addProperty("complete",false);
+        assertEquals(200,command("SAVE_NODE",save,version+1).statusCode());
+        save.addProperty("complete",true);
+        assertEquals(409,command("SAVE_NODE",save,version+2).statusCode());
+        save.addProperty("scriptReviewed",true);
+        assertEquals(200,command("SAVE_NODE",save,version+2).statusCode());
+        assertEquals(1,workspace.voiceScript(id).getAsJsonArray("lines").size());
+
+        save.addProperty("nodeId","N23");
+        save.addProperty("text", """
+            {"spokenScript":"见 series.json dialogue","pronunciationGuide":[],"timingEstimate":2,"previewRefs":[]}
+            """.strip());
+        assertEquals(400,command("SAVE_NODE",save,version+3).statusCode());
+        save.addProperty("complete",false);
+        assertEquals(200,command("SAVE_NODE",save,version+3).statusCode());
+        assertEquals(409,assertThrows(BusinessException.class,()->workspace.voiceScript(id)).getStatus());
+
+        save.addProperty("text",save.get("text").getAsString().replace("见 series.json dialogue","第1集：出发\\n小明：我们走吧。"));
+        assertEquals(200,command("SAVE_NODE",save,version+4).statusCode());
+        save.addProperty("complete",true);
+        assertEquals(200,command("SAVE_NODE",save,version+5).statusCode());
+        var dub=workspace.voiceScript(id);
+        assertEquals("我们走吧。",dub.getAsJsonArray("lines").get(0).getAsJsonObject().get("text").getAsString());
+
+        save.addProperty("nodeId","N24");
+        save.addProperty("text", """
+            {"shots":[{"集":1,"镜头":"S01","时长":"约2秒","画面":"This prompt is tru","台词":1}],"assetNeeds":[],"styleGuideRef":"原创设定","animaticRef":"不适用：单镜头","hardShotTest":"不适用：单镜头"}
+            """.strip());
+        assertEquals(400,command("SAVE_NODE",save,version+6).statusCode());
+        String prompt="The door opens slowly and stays in frame. ".repeat(5)+"Keep the full ending.";
+        String board="""
+            {"shots":[{"id":"S01","action":"小明转身推开门。","framing":"中景","durationMs":2000,"source":"实拍","transition":"动作结束后切黑","prompt":"%s","dialogue":[{"line":1,"speaker":"小明","text":"我们走吧。"}]}],"assetNeeds":[],"styleGuideRef":"原创设定","animaticRef":"不适用：单镜头","hardShotTest":"不适用：单镜头"}
+            """.formatted(prompt).strip();
+        save.addProperty("text",board.replace("我们走吧。","别出门。"));
+        assertEquals(400,command("SAVE_NODE",save,version+6).statusCode());
+        save.addProperty("text",board);save.addProperty("complete",false);
+        assertEquals(200,command("SAVE_NODE",save,version+6).statusCode());
+        save.addProperty("complete",true);
+        assertEquals(200,command("SAVE_NODE",save,version+7).statusCode());
+
+        var need=JsonParser.parseString("""
+            {"id":"script_need","productionNodeId":"N27","shotId":"S01","title":"开门","description":"This prompt is tru"}
+            """).getAsJsonObject();need.addProperty("projectId",id);
+        assertEquals(200,command("CREATE_VISUAL_NEED",need,version+8).statusCode());
+        var batch=JsonParser.parseString("""
+            {"id":"script_batch","needId":"script_need","mediaKind":"VIDEO","externalModel":"本机","prompt":"补光","budgetCents":0}
+            """).getAsJsonObject();batch.addProperty("projectId",id);
+        assertEquals(200,command("CREATE_VISUAL_BATCH",batch,version+9).statusCode());
+        var savedBatch=project(id).getAsJsonObject("visualWorkbench").getAsJsonArray("batches").get(0).getAsJsonObject();
+        assertTrue(savedBatch.get("prompt").getAsString().startsWith(prompt));
+        assertFalse(savedBatch.get("prompt").getAsString().contains("This prompt is tru"));
+
+        save.addProperty("nodeId","N23");save.addProperty("complete",false);save.addProperty("text","改稿中");
+        assertEquals(200,command("SAVE_NODE",save,version+10).statusCode());
+        assertEquals("NEEDS_REVALIDATION",project(id).getAsJsonObject("nodes").getAsJsonObject("N24").get("status").getAsString());
+        dub.addProperty("action","dub_start");dub.addProperty("projectId",id);dub.add("scriptHash",dub.get("outputHash"));
+        assertEquals(409,assertThrows(BusinessException.class,()->workspace.checkVoiceRequest(dub)).getStatus());
+        assertEquals(409,assertThrows(BusinessException.class,()->workspace.storyboard(id)).getStatus());
+        batch.addProperty("id","script_batch_2");
+        assertEquals(409,command("CREATE_VISUAL_BATCH",batch,version+11).statusCode());
+    }
+    @Test void completedStoryboardPerformanceReachesVisualBatchPromptAndSnapshot() throws Exception {
+        var create=new JsonObject();String id="performance_"+UUID.randomUUID();
+        create.addProperty("id",id);create.addProperty("title","表演交接测试");
+        assertEquals(200,command("CREATE_PROJECT",create,load().get("version").getAsLong()).statusCode());
+        var state=load();var nodes=state.getAsJsonArray("projects").get(0).getAsJsonObject().getAsJsonObject("nodes");
+        for(String key:List.of("N19","N20","N21"))nodes.getAsJsonObject(key).addProperty("status","COMPLETED");
+        long version=state.get("version").getAsLong();state.addProperty("version",version+1);
+        assertEquals(1,mapper.updateWorkspace("local",state.toString(),version));
+        var save=new JsonObject();save.addProperty("projectId",id);save.addProperty("complete",false);save.addProperty("scriptReviewed",true);
+        save.addProperty("nodeId","N22");
+        save.addProperty("text","""
+            {"segments":[{"id":"S01","action":"洞底认师，人物先看后拜。","dialogue":[{"speaker":"燕道士","text":"师父。"}],"transition":"接下一镜。"}],"claims":[],"sourceRefs":["虚构隔离测试"],"estimatedDurationMs":2200}
+            """.strip());
+        var savedN22=command("SAVE_NODE",save,load().get("version").getAsLong());
+        assertEquals(200,savedN22.statusCode(),savedN22.body());
+        save.addProperty("complete",true);
+        savedN22=command("SAVE_NODE",save,load().get("version").getAsLong());
+        assertEquals(200,savedN22.statusCode(),savedN22.body());
+        save.addProperty("complete",false);save.addProperty("nodeId","N23");
+        save.addProperty("text","""
+            {"spokenScript":"燕道士：师父。","pronunciationGuide":[],"timingEstimate":1,"previewRefs":[]}
+            """.strip());
+        assertEquals(200,command("SAVE_NODE",save,load().get("version").getAsLong()).statusCode());
+        save.addProperty("complete",true);
+        assertEquals(200,command("SAVE_NODE",save,load().get("version").getAsLong()).statusCode());
+        save.addProperty("complete",false);save.addProperty("nodeId","N24");
+        save.addProperty("text","""
+            {"shots":[{"id":"S01","action":"眼神停半拍。","framing":"近景","durationMs":800,"source":"生成","transition":"切到抱拳","prompt":"洞底微光。","dialogue":[],"performance":[]},{"id":"S02","action":"抱拳、低头，轻唤师父。","framing":"中景","durationMs":1400,"source":"生成","transition":"接下一场","prompt":"洞底冷光。","dialogue":[{"line":1,"speaker":"燕道士","text":"师父。"}],"performance":[{"actor":"燕道士","cue":"听到对方说完","action":"先看向来人停半拍，抱拳，低头后轻唤师父"}]}],"assetNeeds":[],"styleGuideRef":"洞底冷光","animaticRef":"不适用：隔离测试","hardShotTest":"不适用：隔离测试"}
+            """.strip());
+        assertEquals(200,command("SAVE_NODE",save,load().get("version").getAsLong()).statusCode());
+        save.addProperty("complete",true);
+        assertEquals(200,command("SAVE_NODE",save,load().get("version").getAsLong()).statusCode());
+        var need=JsonParser.parseString("""
+            {"id":"performance_need","productionNodeId":"N27","shotId":"S02","title":"洞底认师"}
+            """).getAsJsonObject();need.addProperty("projectId",id);
+        assertEquals(200,command("CREATE_VISUAL_NEED",need,load().get("version").getAsLong()).statusCode());
+        var batch=JsonParser.parseString("""
+            {"id":"performance_batch","needId":"performance_need","mediaKind":"VIDEO","externalModel":"fixture","prompt":"补充洞底光影","budgetCents":0}
+            """).getAsJsonObject();batch.addProperty("projectId",id);
+        assertEquals(200,command("CREATE_VISUAL_BATCH",batch,load().get("version").getAsLong()).statusCode());
+        var saved=project(id).getAsJsonObject("visualWorkbench").getAsJsonArray("batches").get(0).getAsJsonObject();
+        String prompt=saved.get("prompt").getAsString();
+        assertTrue(prompt.startsWith("洞底冷光。"));
+        assertTrue(prompt.contains("动作：抱拳、低头，轻唤师父。"));
+        assertTrue(prompt.contains("景别：中景"));
+        assertTrue(prompt.contains("接点：接下一场"));
+        assertTrue(prompt.contains("1. 人物：燕道士；触发时机：听到对方说完；可见动作：先看向来人停半拍，抱拳，低头后轻唤师父"));
+        assertTrue(prompt.contains("补充要求：补充洞底光影"));
+        assertEquals("补充洞底光影",saved.get("promptSupplement").getAsString());
+        var snapshot=saved.getAsJsonObject("storyboardShot");
+        assertEquals("S02",snapshot.get("id").getAsString());
+        assertEquals("抱拳、低头，轻唤师父。",snapshot.get("action").getAsString());
+        assertEquals("中景",snapshot.get("framing").getAsString());
+        assertEquals("接下一场",snapshot.get("transition").getAsString());
+        assertEquals("洞底冷光。",snapshot.get("prompt").getAsString());
+        assertEquals("燕道士",snapshot.getAsJsonArray("performance").get(0).getAsJsonObject().get("actor").getAsString());
+    }
     JsonObject gate(String id){for(var item:workspace.catalog().getAsJsonArray("gates")){var g=item.getAsJsonObject();if(g.get("id").getAsString().equals(id))return g;}throw new AssertionError("gate missing");}
     static String fingerprint(JsonObject project,JsonObject gate,String platform){
         var parts=new ArrayList<String>();project.getAsJsonArray("platforms").forEach(p->parts.add(p.getAsString()));

@@ -51,6 +51,11 @@
                     "supportsSeed": {
                       "type": "boolean"
                     },
+                    "profiles": {
+                      "description": "已登记 API 模型。此字段出现时，批次必须明确选择其中的模型。",
+                      "type": "array",
+                      "items": {"$ref": "#/components/schemas/MediaProfile"}
+                    },
                     "referenceRoles": {
                       "type": "array",
                       "items": {
@@ -294,6 +299,9 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "video/mp4": {
+                "schema": {"type": "string", "format": "binary"}
               }
             }
           },
@@ -312,13 +320,36 @@
       }
     },
     "schemas": {
+      "MediaProfile": {
+        "type": "object",
+        "required": ["id", "name", "protocol", "remoteModelId", "mediaKind", "maxCount", "supportsSeed", "supportsCancel", "maxPromptChars", "maxReferenceBytes", "referenceRoles", "durationSeconds", "aspectRatios", "maxCentsPerSecond"],
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string"},
+          "protocol": {"type": "string"},
+          "remoteModelId": {"type": "string"},
+          "mediaKind": {"type": "string", "enum": ["VIDEO"]},
+          "maxCount": {"type": "integer", "minimum": 1, "maximum": 8},
+          "supportsSeed": {"type": "boolean"},
+          "supportsCancel": {"type": "boolean"},
+          "maxPromptChars": {"type": "integer", "minimum": 1},
+          "maxReferenceBytes": {"type": "integer", "minimum": 1, "maximum": 4700000},
+          "referenceRoles": {"type": "array", "items": {"type": "string"}},
+          "durationSeconds": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1}},
+          "aspectRatios": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+          "maxCentsPerSecond": {"type": "integer", "minimum": 1}
+        }
+      },
       "Reference": {
         "type": "object",
         "required": [
           "candidateId",
-          "inputId",
           "sha256",
           "role"
+        ],
+        "oneOf": [
+          {"required": ["inputId"]},
+          {"required": ["dataBase64"], "properties": {"role": {"enum": ["FIRST_FRAME"]}}}
         ],
         "properties": {
           "candidateId": {
@@ -328,6 +359,11 @@
           "inputId": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,100}$"
+          },
+          "dataBase64": {
+            "description": "API 首帧的 PNG 或 JPEG 字节，仅用于本次 Worker 请求。",
+            "type": "string",
+            "format": "byte"
           },
           "sha256": {
             "type": "string",
@@ -411,11 +447,16 @@
             "type": "integer",
             "minimum": 0
           },
+          "authorizeProviderCall": {
+            "description": "API 模型须显式授权发送输入及可能计费的调用。",
+            "type": "boolean"
+          },
           "need": {
             "type": "object"
           },
           "batch": {
-            "type": "object"
+            "type": "object",
+            "description": "API 批次标记 generationSource=MEDIA_API，modelSnapshot 保存 id、protocol 和 remoteModelId。"
           }
         }
       },
@@ -424,8 +465,11 @@
         "required": [
           "id",
           "fileName",
-          "mediaType",
-          "sha256"
+          "mediaType"
+        ],
+        "oneOf": [
+          {"required": ["sha256"]},
+          {"required": ["verification"], "properties": {"mediaType": {"enum": ["video/mp4"]}}}
         ],
         "properties": {
           "id": {
@@ -453,6 +497,11 @@
           "sha256": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
+          },
+          "verification": {
+            "description": "登记的 API 模型由工作台测量时长并生成 SHA-256。",
+            "type": "string",
+            "enum": ["WORKBENCH"]
           }
         }
       },
@@ -474,13 +523,18 @@
               "RUNNING",
               "SUCCEEDED",
               "FAILED",
-              "CANCELLED"
+              "CANCELLED",
+              "UNKNOWN"
             ]
           },
           "costCents": {
             "type": "integer",
+            "nullable": true,
             "minimum": 0
           },
+          "estimatedCostCents": {"type": "integer", "minimum": 1},
+          "externalId": {"type": "string", "nullable": true},
+          "message": {"type": "string", "nullable": true},
           "outputs": {
             "type": "array",
             "minItems": 1,

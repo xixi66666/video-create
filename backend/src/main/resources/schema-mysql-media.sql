@@ -20,3 +20,16 @@ CREATE TABLE IF NOT EXISTS creator_dub_audio (
  PRIMARY KEY (run_id, file_name),
  CONSTRAINT fk_creator_dub_audio_run FOREIGN KEY (run_id) REFERENCES creator_dub_run(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS creator_media_worker_job (
+ id VARCHAR(90) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+ request_hash CHAR(64) NOT NULL,
+ model_id VARCHAR(90) NOT NULL,
+ protocol VARCHAR(80) NOT NULL,
+ remote_model_id VARCHAR(200) NOT NULL,
+ estimated_cost_cents BIGINT NOT NULL,
+ state VARCHAR(20) NOT NULL,
+ external_id VARCHAR(128),
+ message VARCHAR(500),
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

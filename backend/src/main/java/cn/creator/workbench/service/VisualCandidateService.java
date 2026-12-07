@@ -18,7 +18,7 @@ public class VisualCandidateService {
         return switch(type){
             case "CREATE_VISUAL_NEED", "UPDATE_VISUAL_NEED" -> saveNeed(w,p,catalog,type.equals("CREATE_VISUAL_NEED"));
             case "REMOVE_EMPTY_VISUAL_NEED" -> {var need=find(w,"needs",string(p,"needId",100,true));if(has(w,"batches","needId",need.get("id"))||has(w,"placements","needId",need.get("id")))throw bad("已有批次或采用历史的需求不能删除");w.getAsJsonArray("needs").remove(need);yield Set.of();}
-            case "CREATE_VISUAL_BATCH" -> {createBatch(state,w,p);yield Set.of();}
+            case "CREATE_VISUAL_BATCH" -> {createBatch(state,project,w,p);yield Set.of();}
             case "IMPORT_VISUAL_CANDIDATE" -> {importCandidate(state,project,w,p);yield Set.of();}
             case "SET_VISUAL_CANDIDATE_STATUS" -> {var candidate=find(w,"candidates",string(p,"candidateId",100,true));String status=string(p,"status",20,true);if(!Set.of("PENDING","KEPT","REJECTED").contains(status))throw bad("候选状态无效");if(status.equals("REJECTED")&&hasActive(w,"candidateId",candidate.get("id")))throw bad("正在使用的候选不能淘汰，请先撤销或替换采用");candidate.addProperty("status",status);yield Set.of();}
             case "ADOPT_VISUAL_CANDIDATE" -> adopt(w,p);
@@ -45,12 +45,33 @@ public class VisualCandidateService {
         boolean used=hasActive(w,"needId",need.get("id"));var current=changed(w,need);return used?current:Set.of();
     }
 
-    private void createBatch(JsonObject state,JsonObject w,JsonObject p){
+    private void createBatch(JsonObject state,JsonObject project,JsonObject w,JsonObject p){
         var need=find(w,"needs",string(p,"needId",100,true));owner(string(need,"productionNodeId",5,true));String kind=string(p,"mediaKind",10,true);if(!Set.of("IMAGE","VIDEO").contains(kind))throw bad("候选类型无效");
         JsonElement parameters=p.has("parameters")?p.get("parameters"):new JsonObject();ModelParameterPolicy.validateRecordingParameters(parameters);if(parameters.toString().length()>20000)throw bad("参数过长");
-        var batch=new JsonObject();batch.addProperty("id",identifier(p,"id"));batch.add("needId",need.get("id").deepCopy());batch.addProperty("mediaKind",kind);batch.addProperty("prompt",string(p,"prompt",10000,true));batch.add("parameters",parameters.deepCopy());batch.addProperty("budgetCents",number(p,"budgetCents",100000000));batch.addProperty("createdAt",now());
+        var batch=new JsonObject();batch.addProperty("id",identifier(p,"id"));batch.add("needId",need.get("id").deepCopy());batch.addProperty("mediaKind",kind);batch.add("parameters",parameters.deepCopy());batch.addProperty("budgetCents",number(p,"budgetCents",100000000));batch.addProperty("createdAt",now());
+        String shotId=string(need,"shotId",100,false);
+        String instructions=string(p,"prompt",10000,shotId.isEmpty());
+        String prompt=instructions;
+        if(!shotId.isEmpty()){
+            var shot=ProductionScript.shot(project,shotId);
+            prompt=ProductionScript.shotPrompt(shot)+(instructions.isEmpty()?"":"\n补充要求："+instructions);
+            if(prompt.length()>10000)throw bad("完整分镜与补充提示词合计不能超过 10000 字符");
+            batch.addProperty("storyboardShotId",shotId);
+            batch.addProperty("storyboardHash",ProductionScript.storyboardHash(project));
+            batch.add("storyboardShot",shot.deepCopy());
+            batch.addProperty("promptSupplement",instructions);
+        }
+        batch.addProperty("prompt",prompt);
         var snapshot=new JsonObject();String modelId=string(p,"modelId",100,false);
-        if(!modelId.isEmpty()){var model=find(state,"models",modelId);if(!contains(model.getAsJsonArray("capabilities"),kind.equals("IMAGE")?"IMAGE_GENERATION":"VIDEO_GENERATION"))throw bad("模型不支持此候选类型");for(String key:List.of("id","name","provider","remoteModelId","protocol"))snapshot.addProperty(key,string(model,key,200,false));}
+        if (p.has("apiModel")) {
+            if (!p.get("apiModel").isJsonObject() || !modelId.isEmpty()
+                    || parameters.getAsJsonObject().has("localComfyTemplateId") || !kind.equals("VIDEO")) {
+                throw bad("API 视频批次须单独选择一个已登记的模型");
+            }
+            snapshot = MediaApiProfiles.snapshot(p.getAsJsonObject("apiModel"));
+            batch.addProperty("generationSource", MediaApiProfiles.PROVIDER);
+        }
+        else if(!modelId.isEmpty()){var model=find(state,"models",modelId);if(!contains(model.getAsJsonArray("capabilities"),kind.equals("IMAGE")?"IMAGE_GENERATION":"VIDEO_GENERATION"))throw bad("模型不支持此候选类型");for(String key:List.of("id","name","provider","remoteModelId","protocol"))snapshot.addProperty(key,string(model,key,200,false));}
         else{snapshot.addProperty("name",string(p,"externalModel",200,true));snapshot.addProperty("provider","MANUAL_IMPORT");}
         var references=new JsonArray();if(p.has("references")){if(!p.get("references").isJsonArray()||p.getAsJsonArray("references").size()>8)throw bad("参考图最多8张");for(var raw:p.getAsJsonArray("references")){var ref=raw.getAsJsonObject();var c=find(w,"candidates",string(ref,"candidateId",100,true));if(!"IMAGE".equals(c.get("mediaKind").getAsString())||"REJECTED".equals(c.get("status").getAsString()))throw bad("请选择未淘汰的图片参考");String role=string(ref,"role",30,true);if(!Set.of("FIRST_FRAME","LAST_FRAME","CHARACTER","STYLE","GENERAL").contains(role))throw bad("参考用途无效");var frozen=new JsonObject();frozen.add("candidateId",c.get("id").deepCopy());frozen.add("fileRef",c.get("fileRef").deepCopy());frozen.add("sha256",c.get("sha256").deepCopy());frozen.addProperty("role",role);references.add(frozen);}}batch.add("references",references);
         batch.add("modelSnapshot",snapshot);String source=string(p,"sourceBatchId",100,false);if(!source.isEmpty()){if(!find(w,"batches",source).get("needId").equals(need.get("id")))throw bad("来源批次不属于当前需求");batch.addProperty("sourceBatchId",source);}insert(w,"batches",batch,600);
@@ -63,6 +84,9 @@ public class VisualCandidateService {
         long spent=0;for(var item:w.getAsJsonArray("candidates")){var c=item.getAsJsonObject();if(c.get("batchId").equals(batch.get("id"))){if(c.get("assetId").equals(asset.get("id")))throw bad("素材已登记到此批次");spent+=c.get("costCents").getAsLong();}}
         long cost=number(p,"costCents",100000000);if(spent+cost>batch.get("budgetCents").getAsLong())throw bad("登记费用超过批次预算");
         var candidate=new JsonObject();candidate.addProperty("id",identifier(p,"id"));candidate.add("needId",batch.get("needId").deepCopy());candidate.add("batchId",batch.get("id").deepCopy());candidate.add("assetId",asset.get("id").deepCopy());candidate.addProperty("fileRef",ref);candidate.addProperty("sha256",file.getSha256());candidate.addProperty("mediaKind",kind);candidate.addProperty("seed",string(p,"seed",100,false));candidate.addProperty("costCents",cost);candidate.addProperty("note",string(p,"note",2000,false));candidate.addProperty("status","PENDING");candidate.addProperty("createdAt",now());
+        if (MediaApiProfiles.isApiBatch(batch) && new JsonPrimitive("RESERVED").equals(p.get("costBasis"))) {
+            candidate.addProperty("costBasis", "RESERVED");
+        }
         if(p.has("durationMs")){long duration=number(p,"durationMs",86400000);if(duration==0)throw bad("素材时长必须大于零");candidate.addProperty("durationMs",duration);}insert(w,"candidates",candidate,2000);
     }
 

@@ -50,6 +50,9 @@ public class MediaService {
         return record;
     }
     public MediaRecord find(String id){if(!id.matches("[a-zA-Z0-9_-]{1,64}"))throw new BusinessException(404,"素材不存在");var record=mapper.findFile(id);if(record==null)throw new BusinessException(404,"素材不存在");return record;}
+    void requireDatabaseStorage() {
+        if (!databaseStorage) throw new BusinessException(503, "API 生成需要启用作品数据库原件存储");
+    }
     /** 本机生成候选使用与手工上传相同的容量边界，不接受调用者提供路径。 */
     @Transactional
     public MediaRecord saveGeneratedVideo(byte[] bytes,String id)throws IOException{

@@ -1,0 +1,19 @@
+{
+  "media": {
+    "models": [
+      {
+        "id": "jimeng-video-pro-sp",
+        "name": "即梦视频 3.0 Pro SP",
+        "protocol": "VOLCENGINE_VISUAL_VIDEO",
+        "remoteModelId": "ti2v_v30_pro_jimeng",
+        "enabled": false,
+        "credentialRef": {
+          "accessKeyId": "VOLCENGINE_ACCESS_KEY_ID",
+          "secretAccessKey": "VOLCENGINE_SECRET_ACCESS_KEY"
+        },
+        "maxCentsPerSecond": 100,
+        "outputDomains": ["tos-cn-beijing.volces.com", "tos-cn-beijing.volces.cn"]
+      }
+    ]
+  }
+}

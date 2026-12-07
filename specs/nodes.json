@@ -670,8 +670,8 @@
           "estimatedDurationMs"
         ]
       },
-      "acceptanceCriteria": "逻辑完整，事实可追溯，个人经历真实",
-      "humanAction": "确认观点、事实与个人表达",
+      "acceptanceCriteria": "segments 按段内嵌编号、动作、说话人和台词正文与转场。事实可追溯，填写来源和预计毫秒时长。全片无对白时说明原因。",
+      "humanAction": "保存草稿后，核对正文、来源与时长，再标记完成",
       "reworkAction": "按问题定位修改段落并标记下游",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
       "implementationStatus": "DESIGNED"
@@ -703,8 +703,8 @@
           "previewRefs"
         ]
       },
-      "acceptanceCriteria": "自然可读，术语准确，时长可接受",
-      "humanAction": "试读或试听并判断表达",
+      "acceptanceCriteria": "spokenScript 按行写「说话人：台词」，文件引用及只有标题的稿件不通过。填写发音表、预计试读秒数和试听引用，全片无对白时说明原因。",
+      "humanAction": "保存草稿后，试读或试听台词并核对口语、读音和版本，再标记完成",
       "reworkAction": "修改文稿和发音，重新估时",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
       "implementationStatus": "DESIGNED"
@@ -739,8 +739,8 @@
           "hardShotTest"
         ]
       },
-      "acceptanceCriteria": "每镜有目的、声画、时长、来源方式；预演和难镜测试完成或明确不适用",
-      "humanAction": "通过 G03 确认脚本分镜和样片",
+      "acceptanceCriteria": "逐镜填写唯一镜号、动作、景别、正整数毫秒时长、对白、来源和接点。每句对白须对应 N23 行号、说话人与正文，全稿台词须分配到分镜。预演和难镜测试完成或注明不适用原因。",
+      "humanAction": "保存草稿后核对脚本、分镜和样片，标记完成后交 G03",
       "reworkAction": "调整难镜方案后再投入批量生成",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
       "implementationStatus": "DESIGNED"

@@ -12,6 +12,7 @@ package cn.creator.workbench.api;
  */
 import cn.creator.workbench.service.AgentRuntimeClient;
 import cn.creator.workbench.service.BusinessException;
+import cn.creator.workbench.service.WorkspaceService;
 import com.google.gson.JsonParser;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
@@ -19,14 +20,15 @@ import org.springframework.web.bind.annotation.*;
 /**
  * 语音控制器。路径前缀 /api/v1/speech。
  *
- * <p>只做长度校验与转发，不解析业务字段；参数含义由 Agent 运行时定义。</p>
+ * <p>配音请求先核对作品台词，再交给语音运行时。</p>
  */
 @RestController
 @RequestMapping(value="/api/v1/speech",produces=MediaType.APPLICATION_JSON_VALUE)
 public class SpeechController {
     private final AgentRuntimeClient runtime;
+    private final WorkspaceService workspace;
     /** 构造器：运行时客户端指向内部 Agent 运行时，而不是浏览器可直连的供应商地址。 */
-    public SpeechController(AgentRuntimeClient runtime){this.runtime=runtime;}
+    public SpeechController(AgentRuntimeClient runtime, WorkspaceService workspace){this.runtime=runtime;this.workspace=workspace;}
     /**
      * 语音合成请求。
      *
@@ -51,6 +53,7 @@ public class SpeechController {
         if(body.length()>28_000_000)throw new BusinessException(413,"上传文件过大");
         var request=JsonParser.parseString(body);
         if(!request.isJsonObject())throw new BusinessException(400,"请求必须为 JSON 对象");
+        workspace.checkVoiceRequest(request.getAsJsonObject());
         return ApiController.ok(runtime.voice(request.getAsJsonObject()));
     }
 }

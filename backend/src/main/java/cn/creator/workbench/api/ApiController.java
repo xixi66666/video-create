@@ -38,6 +38,8 @@ public class ApiController {
     public ApiController(WorkspaceService service,Validator validator){this.service=service;this.validator=validator;}
     /** 读取整份工作区快照（作品、节点、素材、绑定等）；首次访问会触发初始化。 */
     @GetMapping("/workspace") public String workspace(){return ok(service.load());}
+    @GetMapping("/projects/{projectId}/voice-script") public String voiceScript(@PathVariable("projectId") String projectId){return ok(service.voiceScript(projectId));}
+    @GetMapping("/projects/{projectId}/storyboard") public String storyboard(@PathVariable("projectId") String projectId){return ok(service.storyboard(projectId));}
     /** 读取节点目录（49 个活动节点、拍板门与能力定义），供前端渲染流程与前置校验。 */
     @GetMapping("/catalog") public String catalog(){return ok(service.catalog());}
     /** 健康检查：只反映进程存活、版本号与开关状态，不代表远端模型或媒体工具可用。 */

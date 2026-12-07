@@ -24,7 +24,7 @@ public class VisualGenerationController {
     private final VisualGenerationService service;
     /** 构造器。 */
     public VisualGenerationController(VisualGenerationService service){this.service=service;}
-    /** 就绪状态：远程媒体 Worker 是否已配置且可用。 */
+    /** 就绪状态包含 Worker 可用性与可公开的 API 模型能力。 */
     @GetMapping("/readiness") public String readiness(){return ApiController.ok(service.readiness());}
     /**
      * 按作品列出视觉生成任务。

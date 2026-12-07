@@ -24,7 +24,7 @@ class VisualGenerationControlRaceTest {
         when(mapper.find(ID)).thenReturn(job("QUEUED"),job("SUBMITTING"),job("CANCEL_REQUESTED"));
         when(mapper.state(eq(ID),eq("QUEUED"),eq("CANCELLED"),isNull(),anyString())).thenReturn(0);
         when(mapper.state(eq(ID),eq("SUBMITTING"),eq("CANCEL_REQUESTED"),isNull(),anyString())).thenReturn(1);
-        var service=new VisualGenerationService(mapper,null,null,null,mock(PlatformTransactionManager.class));
+        var service=new VisualGenerationService(mapper,null,null,null,null,mock(PlatformTransactionManager.class));
         var request=new JsonObject();request.addProperty("action","CANCEL");
         assertEquals("CANCEL_REQUESTED",service.control(ID,request).get("state").getAsString());
         verify(mapper).state(eq(ID),eq("SUBMITTING"),eq("CANCEL_REQUESTED"),isNull(),anyString());
@@ -37,7 +37,7 @@ class VisualGenerationControlRaceTest {
         when(mapper.find(ID)).thenReturn(job("CANCEL_REQUESTED"));
         when(mapper.state(eq(ID),eq("CANCEL_REQUESTED"),eq("CANCELLED"),isNull(),anyString())).thenReturn(1);
         var queued=job("QUEUED");queued.setPayload("{\"productionNodeId\":\"N27\",\"references\":[]}");
-        new VisualGenerationService(mapper,workspace,executor,null,mock(PlatformTransactionManager.class)).process(queued);
+        new VisualGenerationService(mapper,workspace,executor,null,null,mock(PlatformTransactionManager.class)).process(queued);
         verify(executor,never()).submit(any());
         verify(mapper).state(eq(ID),eq("CANCEL_REQUESTED"),eq("CANCELLED"),isNull(),anyString());
     }
@@ -49,7 +49,7 @@ class VisualGenerationControlRaceTest {
         when(mapper.state(eq(ID),anyString(),anyString(),nullable(String.class),anyString())).thenAnswer(call->state.compareAndSet(call.getArgument(1),call.getArgument(2))?1:0);
         var started=new CountDownLatch(1);var release=new CountDownLatch(1);
         when(executor.submit(any())).thenAnswer(call->{started.countDown();if(!release.await(5,TimeUnit.SECONDS))throw new AssertionError("提交未释放");return JsonParser.parseString("{\"id\":\""+ID+"\"}").getAsJsonObject();});
-        var service=new VisualGenerationService(mapper,workspace,executor,null,mock(PlatformTransactionManager.class));
+        var service=new VisualGenerationService(mapper,workspace,executor,null,null,mock(PlatformTransactionManager.class));
         var request=new JsonObject();request.addProperty("action","CANCEL");
         var threads=Executors.newFixedThreadPool(2);
         try {

@@ -46,6 +46,10 @@
                         "supportsSeed": {
                           "type": "boolean"
                         },
+                        "profiles": {
+                          "type": "array",
+                          "items": {"$ref": "media-worker.openapi.json#/components/schemas/MediaProfile"}
+                        },
                         "mediaKinds": {
                           "type": "array",
                           "items": {
@@ -398,6 +402,10 @@
           "seed": {
             "type": "integer"
           },
+          "supportsCancel": {
+            "description": "登记 API 模型的任务在本机排队时可取消。",
+            "type": "boolean"
+          },
           "maxCostCents": {
             "type": "integer",
             "minimum": 0
@@ -436,6 +444,10 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 2147483639
+          },
+          "authorizeProviderCall": {
+            "description": "选择登记 API 模型时必填，表示同意发送输入并可能计费。",
+            "type": "boolean"
           },
           "maxCostCents": {
             "type": "integer",

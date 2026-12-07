@@ -3,13 +3,15 @@ import {computed,ref,watch,onBeforeUnmount,onMounted} from 'vue'
 import {useRoute,useRouter,onBeforeRouteLeave} from 'vue-router'
 import {useWorkbench} from '../stores/workbench'
 import {blockingReasons,uid} from '../lib/domain'
-import {emptyVisualWorkbench,mediaKind,videoCoverageGaps,type VisualNeed,type VisualCandidate,type VisualPlacement,type MediaKind} from '../lib/visual-candidates'
+import {emptyVisualWorkbench,mediaKind,videoCoverageGaps,type VisualNeed,type VisualBatch,type VisualCandidate,type VisualPlacement,type MediaKind} from '../lib/visual-candidates'
+import {shotPerformance,type PerformanceEntry,type StoryboardShot} from '../lib/storyboard'
 import Icon from '../components/Icon.vue'
 import Dialog from '../components/Dialog.vue'
 import VisualPreview from '../components/VisualPreview.vue'
 import VisualGenerationPanel from '../components/VisualGenerationPanel.vue'
 import ComfyPanel from '../components/ComfyPanel.vue'
 import {comfyApi,type ComfyReadiness,type ComfyTemplate} from '../lib/comfy-api'
+import {usesMediaApi,visualApi,type MediaApiProfile,type VisualReadiness} from '../lib/visual-api'
 
 const store=useWorkbench(),route=useRoute(),router=useRouter()
 const projectId=ref(String(route.query.projectId??'')),needId=ref(String(route.query.need??route.query.shot??'')),search=ref('')
@@ -17,6 +19,31 @@ const project=computed(()=>store.state.projects.find(p=>p.id===projectId.value))
 const productionFilter=ref(['N27','N29'].includes(String(route.query.node))?String(route.query.node):'')
 const needs=computed(()=>workbench.value.needs.filter(n=>(n.title+n.description).includes(search.value)&&(!productionFilter.value||(productionFilter.value==='UNASSIGNED'?!n.productionNodeId:n.productionNodeId===productionFilter.value))))
 const need=computed(()=>needs.value.find(n=>n.id===needId.value)??needs.value[0])
+const storyboard=ref<StoryboardShot[]>([])
+const storyboardIssue=ref('')
+const batchShot=computed(()=>storyboard.value.find(shot=>shot.id===need.value?.shotId))
+function batchPerformance(value?:VisualBatch):PerformanceEntry[]{
+ const performance=value?.storyboardShot?.performance
+ return Array.isArray(performance)?performance.filter(entry=>entry&&typeof entry==='object') as PerformanceEntry[]:[]
+}
+function performanceSummary(value?:VisualBatch){
+ return batchPerformance(value).map(entry=>`${entry.actor||''}（${entry.cue||''}）→ ${entry.action||''}`).join('；')
+}
+watch(()=>[project.value?.id,project.value?.nodes.N24?.status,project.value?.nodes.N24?.revision],async([id],_,onCleanup)=>{
+ const controller=new AbortController()
+ onCleanup(()=>controller.abort())
+ storyboard.value=[];storyboardIssue.value=''
+ if(!id)return
+ try{
+  const response=await fetch(`/api/v1/projects/${encodeURIComponent(id)}/storyboard`,{signal:controller.signal})
+  const result=await response.json()
+  if(controller.signal.aborted)return
+  if(!response.ok)throw new Error(result.message||'分镜读取失败')
+  storyboard.value=result.data
+ }catch(error){
+  if(!controller.signal.aborted)storyboardIssue.value=error instanceof Error?error.message:'分镜读取失败'
+ }
+},{immediate:true})
 const batches=computed(()=>workbench.value.batches.filter(b=>b.needId===need.value?.id).slice().reverse())
 const batchId=ref(''),filter=ref('ALL'),compare=ref<string[]>([]),urls=ref<Record<string,string>>({}),durations=ref<Record<string,number>>({}),busy=ref(false)
 const localBatches=computed(()=>batches.value.filter(b=>b.parameters.localComfyTemplateId))
@@ -54,37 +81,73 @@ async function removeEmpty(){if(need.value&&window.confirm('删除这个尚无�
 const referenceId=ref(''),referenceRoleForBatch=ref('FIRST_FRAME')
 const referenceCandidates=computed(()=>workbench.value.candidates.filter(c=>c.mediaKind==='IMAGE'&&c.status!=='REJECTED'))
 const batchOpen=ref(false),batchKind=ref<MediaKind>('VIDEO'),prompt=ref(''),externalModel=ref(''),modelId=ref(''),parameters=ref('{}'),budget=ref(0),sourceBatchId=ref('')
-const localTemplates=ref<ComfyTemplate[]>([]),localTemplateId=ref(''),dialogueAssetId=ref(''),shotSeconds=ref<number|''>('')
+const localTemplates=ref<ComfyTemplate[]>([]),generationChoice=ref(''),dialogueAssetId=ref(''),shotSeconds=ref<number|''>('')
+const apiProfiles=ref<MediaApiProfile[]>([]),apiDuration=ref(5),apiAspect=ref('16:9')
+const localTemplateId=computed(()=>generationChoice.value.startsWith('api:')?'':generationChoice.value)
 const localTemplate=computed(()=>localTemplates.value.find(t=>t.id===localTemplateId.value))
+const apiProfileId=computed(()=>generationChoice.value.startsWith('api:')?generationChoice.value.slice(4):'')
+const apiProfile=computed(()=>apiProfiles.value.find(profile=>profile.id===apiProfileId.value))
+const apiEstimate=computed(()=>(apiProfile.value?.maxCentsPerSecond??0)*apiDuration.value)
+const eligibleReferences=computed(()=>{
+ const profile=apiProfile.value
+ if(!profile)return referenceCandidates.value
+ return referenceCandidates.value.filter(candidate=>{
+  const file=asset(candidate)
+  return file&&['image/png','image/jpeg'].includes(file.type)&&file.size<=profile.maxReferenceBytes
+ })
+})
 const dialogueAssets=computed(()=>store.state.assets.filter(a=>a.projectId===projectId.value&&['audio/wav','audio/x-wav','audio/mpeg','audio/flac'].includes(a.type)))
-async function loadLocalTemplates(){
+async function loadGenerationChoices(){
  if(store.connection!=='server')return
- try{localTemplates.value=(await comfyApi<ComfyReadiness>('/readiness')).templates}catch{localTemplates.value=[]}
+ const [local,remote]=await Promise.allSettled([comfyApi<ComfyReadiness>('/readiness'),visualApi<VisualReadiness>('/readiness')])
+ localTemplates.value=local.status==='fulfilled'?local.value.templates:[]
+ apiProfiles.value=remote.status==='fulfilled'?remote.value.profiles??[]:[]
 }
 const models=computed(()=>store.state.models.filter(m=>m.capabilities.includes(batchKind.value==='IMAGE'?'IMAGE_GENERATION':'VIDEO_GENERATION')))
-watch(batchKind,()=>{if(batchKind.value==='IMAGE'){referenceId.value='';localTemplateId.value=''}if(!models.value.some(m=>m.id===modelId.value))modelId.value=''})
+watch(batchKind,()=>{if(batchKind.value==='IMAGE'){referenceId.value='';generationChoice.value=''}if(!models.value.some(m=>m.id===modelId.value))modelId.value=''})
 watch(localTemplateId,()=>{if(localTemplateId.value&&!['CHARACTER','STYLE','GENERAL'].includes(referenceRoleForBatch.value))referenceRoleForBatch.value='CHARACTER'})
+watch(apiProfile,profile=>{
+ if(!profile)return
+ if(!profile.durationSeconds.includes(apiDuration.value))apiDuration.value=profile.durationSeconds[0]
+ if(!profile.aspectRatios.includes(apiAspect.value))apiAspect.value=profile.aspectRatios[0]
+ if(!eligibleReferences.value.some(candidate=>candidate.id===referenceId.value))referenceId.value=''
+})
 function newBatch(source=''){
  const old=workbench.value.batches.find(b=>b.id===source)
+ const fromApi=!!old&&usesMediaApi(old)
  const {localComfyTemplateId,dialogueAudioAssetId,shotDurationMs,...externalParameters}=old?.parameters??{}
- sourceBatchId.value=source;batchKind.value=old?.mediaKind??'VIDEO';prompt.value=old?.prompt??need.value?.description??''
+ sourceBatchId.value=source;batchKind.value=old?.mediaKind??'VIDEO';prompt.value=need.value?.shotId?(old?.promptSupplement??''):(old?.prompt??need.value?.description??'')
  externalModel.value=old?.modelSnapshot.name??'';modelId.value=models.value.some(m=>m.id===old?.modelSnapshot.id)?old!.modelSnapshot.id:''
- parameters.value=JSON.stringify(externalParameters,null,2);referenceId.value=old?.references?.[0]?.candidateId??''
+ parameters.value=JSON.stringify(fromApi?{}:externalParameters,null,2);referenceId.value=old?.references?.[0]?.candidateId??''
  referenceRoleForBatch.value=old?.references?.[0]?.role??'FIRST_FRAME';budget.value=(old?.budgetCents??0)/100
- localTemplateId.value=typeof localComfyTemplateId==='string'?localComfyTemplateId:''
+ generationChoice.value=fromApi?'api:'+old.modelSnapshot.id:typeof localComfyTemplateId==='string'?localComfyTemplateId:''
+ apiDuration.value=fromApi&&typeof externalParameters.durationSeconds==='number'?externalParameters.durationSeconds:5
+ apiAspect.value=fromApi&&typeof externalParameters.aspectRatio==='string'?externalParameters.aspectRatio:'16:9'
  dialogueAssetId.value=typeof dialogueAudioAssetId==='string'?dialogueAudioAssetId:''
  shotSeconds.value=typeof shotDurationMs==='number'?shotDurationMs/1000:''
- batchOpen.value=true;void loadLocalTemplates()
+ batchOpen.value=true;void loadGenerationChoices()
 }
 async function saveBatch(){
  if(!need.value)return
+ if(need.value.shotId&&!batchShot.value){store.toast(storyboardIssue.value||'请核对画面需求的分镜编号','error');return}
  const local=localTemplate.value
+ const api=apiProfile.value
  if(localTemplateId.value&&!local){store.toast('请选择已登记的本机模板','error');return}
+ if(apiProfileId.value&&!api){store.toast('该 API 模型暂不可用，请检查媒体 Worker','error');return}
+ if(api&&referenceId.value&&!eligibleReferences.value.some(candidate=>candidate.id===referenceId.value)){
+  store.toast('请选择大小符合要求的 PNG 或 JPEG 首帧','error');return
+ }
  let config:Record<string,unknown>
- try{config=local?{localComfyTemplateId:local.id,...(local.supportsAudioReference&&dialogueAssetId.value?{dialogueAudioAssetId:dialogueAssetId.value}:{}),...(shotSeconds.value!==''?{shotDurationMs:Math.round(shotSeconds.value*1000)}:{})}:JSON.parse(parameters.value)}
+ try{
+  if(local)config={localComfyTemplateId:local.id,...(local.supportsAudioReference&&dialogueAssetId.value?{dialogueAudioAssetId:dialogueAssetId.value}:{}),...(shotSeconds.value!==''?{shotDurationMs:Math.round(shotSeconds.value*1000)}:{})}
+  else if(api)config={durationSeconds:apiDuration.value,...(!referenceId.value?{aspectRatio:apiAspect.value}:{})}
+  else config=JSON.parse(parameters.value)
+ }
  catch{store.toast('参数必须为有效 JSON 对象','error');return}
  const id=uid('batch')
- if(await command('CREATE_VISUAL_BATCH',{id,needId:need.value.id,mediaKind:batchKind.value,prompt:prompt.value,externalModel:local?.name??externalModel.value,modelId:local?'':modelId.value,parameters:config,budgetCents:local?0:Math.round(budget.value*100),references:batchKind.value==='VIDEO'&&referenceId.value&&(!local||local.supportsImageReference)?[{candidateId:referenceId.value,role:referenceRoleForBatch.value}]:[],...(sourceBatchId.value?{sourceBatchId:sourceBatchId.value}:{})},'候选批次已保存')){
+ const modelFields=api?{apiModel:{id:api.id,name:api.name,protocol:api.protocol,remoteModelId:api.remoteModelId}}
+  :{externalModel:local?.name??externalModel.value,modelId:local?'':modelId.value}
+ if(await command('CREATE_VISUAL_BATCH',{id,needId:need.value.id,mediaKind:batchKind.value,prompt:prompt.value,...modelFields,parameters:config,budgetCents:local?0:Math.round(budget.value*100),references:batchKind.value==='VIDEO'&&referenceId.value&&(!local||local.supportsImageReference)?[{candidateId:referenceId.value,role:api?'FIRST_FRAME':referenceRoleForBatch.value}]:[],...(sourceBatchId.value?{sourceBatchId:sourceBatchId.value}:{})},'候选批次已保存')){
   batchId.value=id;if(local)localBatchId.value=id;batchOpen.value=false
  }
 }
@@ -131,7 +194,7 @@ onMounted(()=>window.addEventListener('beforeunload',unload));onBeforeUnmount(()
     <ComfyPanel v-if="need.productionNodeId&&localBatch" :key="project.id+localBatch.id" :project-id="project.id" :node-id="need.productionNodeId" :batch="localBatch" :reasons="localReasons"/>
     <VisualGenerationPanel v-if="!localBatches.length||remoteBatches.length" :key="project.id+need.id" :project-id="project.id" :need="need" :batches="remoteBatches"/><div class="candidate-filters"><label>批次<select v-model="batchId" aria-label="批次"><option value="">全部批次</option><option v-for="(b,i) in batches" :key="b.id" :value="b.id">第 {{batches.length-i}} 批 · {{b.mediaKind==='IMAGE'?'图片':'视频'}} · {{b.modelSnapshot.name}}</option></select></label><label>状态<select v-model="filter" aria-label="候选状态"><option value="ALL">全部候选</option><option value="PENDING">待选</option><option value="KEPT">已保留</option><option value="REJECTED">已淘汰</option><option value="USED">正在使用</option></select></label></div>
     <div v-if="compared.length" class="compare-panel"><div class="section-heading"><h3>候选对比 · {{compared.length}} / 2</h3><button class="text-link" @click="compare=[]">清空对比</button></div><div class="compare-grid"><article v-for="c in compared" :key="c.id"><VisualPreview :src="urls[c.id]??''" :kind="c.mediaKind" :label="asset(c)?.name??'候选'" @metadata="ms=>metadata(c.id,ms)"/><b>{{asset(c)?.name}}</b><p>{{c.mediaKind==='IMAGE'?'图片':'视频'}} · seed {{c.seed||'未记录'}}</p></article></div></div>
-    <div class="video-candidate-grid"><article v-for="c in candidates" :key="c.id" :class="['video-candidate',{adopted:used(c)}]" :data-candidate-id="c.id"><VisualPreview :src="urls[c.id]??''" :kind="c.mediaKind" :label="asset(c)?.name??'候选'" @metadata="ms=>metadata(c.id,ms)"/><div class="candidate-description"><div class="candidate-name"><h3>{{asset(c)?.name}}</h3><span class="badge neutral">{{used(c)?'已用 '+used(c)+' 处':statusNames[c.status]}}</span></div><p>{{c.mediaKind==='IMAGE'?'图片':'视频'}} · {{batch(c)?.modelSnapshot.name}} · seed {{c.seed||'未记录'}} · ¥{{money(c.costCents)}}</p><details><summary>提示词与生成记录</summary><p>{{batch(c)?.prompt}}</p><p v-for="ref in batch(c)?.references" :key="ref.candidateId">参考：{{workbench.candidates.find(x=>x.id===ref.candidateId)?asset(workbench.candidates.find(x=>x.id===ref.candidateId)!)?.name:ref.candidateId}} · {{referenceNames[ref.role]}}</p><pre>{{JSON.stringify(batch(c)?.parameters,null,2)}}</pre><p class="file-checksum">SHA-256 {{c.sha256}}</p><a v-if="urls[c.id]" class="text-link" :href="urls[c.id]" :download="asset(c)?.name">下载原件</a><button class="text-link" @click="newBatch(c.batchId)">沿用设置建立下一批</button></details><div class="video-candidate-actions"><button class="btn" :aria-pressed="compare.includes(c.id)" @click="toggleCompare(c.id)">{{compare.includes(c.id)?'移出对比':'加入对比'}}</button><button class="btn" :disabled="store.saving||!!used(c)" @click="status(c,c.status==='KEPT'?'PENDING':'KEPT')">{{c.status==='KEPT'?'取消保留':'保留'}}</button><button class="btn" :disabled="store.saving||!!used(c)" @click="status(c,c.status==='REJECTED'?'PENDING':'REJECTED')">{{c.status==='REJECTED'?'恢复候选':'淘汰'}}</button><button class="btn primary" :disabled="store.saving||c.status==='REJECTED'" @click="requestAdopt(c)">选择采用范围</button></div></div></article></div>
+<div class="video-candidate-grid"><article v-for="c in candidates" :key="c.id" :class="['video-candidate',{adopted:used(c)}]" :data-candidate-id="c.id"><VisualPreview :src="urls[c.id]??''" :kind="c.mediaKind" :label="asset(c)?.name??'候选'" @metadata="ms=>metadata(c.id,ms)"/><div class="candidate-description"><div class="candidate-name"><h3>{{asset(c)?.name}}</h3><span class="badge neutral">{{used(c)?'已用 '+used(c)+' 处':statusNames[c.status]}}</span></div><p>{{c.mediaKind==='IMAGE'?'图片':'视频'}} · {{batch(c)?.modelSnapshot.name}} · seed {{c.seed||'未记录'}} · {{c.costBasis==='RESERVED'?'预留 ':''}}¥{{money(c.costCents)}}<template v-if="c.costBasis==='RESERVED'">（待核账单）</template></p><p v-if="performanceSummary(batch(c))" class="candidate-performance">表演快照：{{performanceSummary(batch(c))}}</p><details><summary>提示词与生成记录</summary><p>{{batch(c)?.prompt}}</p><template v-if="batchPerformance(batch(c)).length"><p><b>建立批次时的分镜快照 {{batch(c)?.storyboardShot?.id}} · 表演要求</b></p><ol class="shot-performance"><li v-for="(entry,index) in batchPerformance(batch(c))" :key="index">人物：{{entry.actor}}；触发时机：{{entry.cue}}；可见动作：{{entry.action}}</li></ol></template><p v-for="ref in batch(c)?.references" :key="ref.candidateId">参考：{{workbench.candidates.find(x=>x.id===ref.candidateId)?asset(workbench.candidates.find(x=>x.id===ref.candidateId)!)?.name:ref.candidateId}} · {{referenceNames[ref.role]}}</p><pre>{{JSON.stringify(batch(c)?.parameters,null,2)}}</pre><p class="file-checksum">SHA-256 {{c.sha256}}</p><a v-if="urls[c.id]" class="text-link" :href="urls[c.id]" :download="asset(c)?.name">下载原件</a><button class="text-link" @click="newBatch(c.batchId)">沿用设置建立下一批</button></details><div class="video-candidate-actions"><button class="btn" :aria-pressed="compare.includes(c.id)" @click="toggleCompare(c.id)">{{compare.includes(c.id)?'移出对比':'加入对比'}}</button><button class="btn" :disabled="store.saving||!!used(c)" @click="status(c,c.status==='KEPT'?'PENDING':'KEPT')">{{c.status==='KEPT'?'取消保留':'保留'}}</button><button class="btn" :disabled="store.saving||!!used(c)" @click="status(c,c.status==='REJECTED'?'PENDING':'REJECTED')">{{c.status==='REJECTED'?'恢复候选':'淘汰'}}</button><button class="btn primary" :disabled="store.saving||c.status==='REJECTED'" @click="requestAdopt(c)">选择采用范围</button></div></div></article></div>
     <div v-if="!candidates.length" class="empty-state"><Icon name="Images" :size="36"/><h3>为这幅画面积累选择</h3><p>新建图片或视频批次，导入候选后进行比较。</p></div>
     <section v-if="needPlacements.length" class="placement-section"><h3>此需求的采用决定</h3><article v-for="p in needPlacements" :key="p.id" class="placement-row" :data-placement-id="p.id"><div class="placement-preview"><VisualPreview v-if="candidate(p)" :src="urls[p.candidateId]??''" :kind="candidate(p)!.mediaKind" :label="'采用片段 '+location(p)" :start-ms="p.sourceInMs" :end-ms="p.sourceOutMs"/></div><div><b>{{location(p)}}</b><p>{{candidate(p)?asset(candidate(p)!)?.name:''}}<span v-if="p.sourceInMs!==undefined"> · 取素材 {{seconds(p.sourceInMs)}}–{{seconds(p.sourceOutMs)}} 秒</span></p><p>{{p.reason}}</p><button class="text-link" @click="requestAdopt(candidate(p)!,p)">调整范围</button><button class="text-link danger-text" @click="requestRemove(p)">撤销采用</button></div></article></section>
     <details v-if="history.length" class="adoption-history"><summary>采用历史 · {{history.length}} 条</summary><article v-for="p in history" :key="p.id"><b>{{p.active?'使用中':p.supersededBy?'已替换':'已撤销'}} · {{location(p)}}</b><p>{{p.reason}}</p><p v-if="p.removeReason">撤销原因：{{p.removeReason}}</p></article></details>
@@ -140,11 +203,54 @@ onMounted(()=>window.addEventListener('beforeunload',unload));onBeforeUnmount(()
   <section v-if="activePlacements.length" class="project-plan"><div class="section-heading"><div><h2>作品画面采用方案</h2><p>已记录素材与区间，尚未渲染为新成片。</p></div><button class="btn" @click="exportPlan"><Icon name="Download"/>导出采用方案</button></div><div class="plan-scroll"><table><thead><tr><th>画面需求</th><th>采用位置 / 用途</th><th>素材范围</th><th>候选</th></tr></thead><tbody><tr v-for="p in activePlacements" :key="p.id"><td>{{workbench.needs.find(n=>n.id===p.needId)?.title}}</td><td>{{location(p)}}</td><td>{{p.sourceInMs===undefined?'图片':seconds(p.sourceInMs)+'–'+seconds(p.sourceOutMs)+' 秒'}}</td><td>{{candidate(p)?asset(candidate(p)!)?.name:''}}</td></tr></tbody></table></div></section>
   <details v-if="workbench.legacyAdoptions.length" class="adoption-history"><summary>旧版整段采用归档 · {{workbench.legacyAdoptions.length}} 条</summary><pre>{{JSON.stringify(workbench.legacyAdoptions,null,2)}}</pre></details>
  </template>
- <Dialog :open="needOpen" :title="editingNeed?'编辑画面需求':'新建画面需求'" @close="needOpen=false"><form class="form-stack" @submit.prevent="saveNeed"><label>画面需求名称<input v-model="title" required maxlength="120" placeholder="例如：第 12 秒的人物表情"></label><label>画面描述<textarea v-model="description" maxlength="10000" rows="3"/></label><label class="checkbox-label"><input v-model="stillShot" type="checkbox">有意静止（如标题卡）</label><label class="checkbox-label"><input v-model="hasRange" type="checkbox">已确定成片中的目标时间范围</label><div v-if="hasRange" class="form-row"><label>目标起点（秒）<input v-model.number="desiredStart" type="number" min="0" step="0.001" required></label><label>目标终点（秒）<input v-model.number="desiredEnd" type="number" min="0.001" step="0.001" required></label></div><label>所属制作任务<select v-model="productionNodeId" aria-label="所属制作任务"><option value="N27">主体内容 · N27</option><option value="N29">辅助画面 · N29</option></select></label><label>分镜编号（可选）<input v-model="shotId" maxlength="100" placeholder="不按分镜组织时留空"></label><div class="dialog-actions"><button class="btn primary" :disabled="store.saving">保存画面需求</button></div></form></Dialog>
- <Dialog :open="batchOpen" title="新建候选批次" @close="batchOpen=false"><form class="form-stack" @submit.prevent="saveBatch"><label>候选类型<select v-model="batchKind" aria-label="候选类型"><option value="VIDEO">视频片段</option><option value="IMAGE">图片 / 参考帧</option></select></label><label>提示词<textarea v-model="prompt" required maxlength="10000" rows="3"/></label><label v-if="batchKind==='VIDEO'&&(localTemplates.length||localTemplateId)">生成方式<select v-model="localTemplateId"><option value="">外部模型 / 手工导入</option><option v-for="t in localTemplates" :key="t.id" :value="t.id">{{t.name}}</option></select></label>
+ <Dialog :open="needOpen" :title="editingNeed?'编辑画面需求':'新建画面需求'" @close="needOpen=false"><form class="form-stack" @submit.prevent="saveNeed"><label>画面需求名称<input v-model="title" required maxlength="120" placeholder="例如：第 12 秒的人物表情"></label><label>画面描述<textarea v-model="description" maxlength="10000" rows="3"/></label><label class="checkbox-label"><input v-model="stillShot" type="checkbox">有意静止（如标题卡）</label><label class="checkbox-label"><input v-model="hasRange" type="checkbox">已确定成片中的目标时间范围</label><div v-if="hasRange" class="form-row"><label>目标起点（秒）<input v-model.number="desiredStart" type="number" min="0" step="0.001" required></label><label>目标终点（秒）<input v-model.number="desiredEnd" type="number" min="0.001" step="0.001" required></label></div><label>所属制作任务<select v-model="productionNodeId" aria-label="所属制作任务"><option value="N27">主体内容 · N27</option><option value="N29">辅助画面 · N29</option></select></label><label>分镜编号（可选）<input v-model="shotId" list="storyboard-shot-ids" maxlength="100" placeholder="不按分镜组织时留空"><datalist id="storyboard-shot-ids"><option v-for="shot in storyboard" :key="shot.id" :value="shot.id">{{shot.action}}</option></datalist></label><div class="dialog-actions"><button class="btn primary" :disabled="store.saving">保存画面需求</button></div></form></Dialog>
+ <Dialog :open="batchOpen" title="新建候选批次" @close="batchOpen=false"><form class="form-stack" @submit.prevent="saveBatch"><label>候选类型<select v-model="batchKind" aria-label="候选类型"><option value="VIDEO">视频片段</option><option value="IMAGE">图片 / 参考帧</option></select></label><template v-if="need?.shotId">
+ <p v-if="!batchShot" role="alert">{{storyboardIssue || '请在 N24 核对这个分镜编号。'}}</p>
+ <details v-else open><summary>{{batchShot.id}} · {{batchShot.durationMs/1000}} 秒 · {{batchShot.framing}}</summary>
+  <p>{{batchShot.action}}</p><p>来源 {{batchShot.source}}</p><p>接点 {{batchShot.transition}}</p>
+  <ul v-if="batchShot.dialogue?.length"><li v-for="line in batchShot.dialogue??[]" :key="line.line">{{line.speaker}}：{{line.text}}</li></ul>
+  <p v-else>本镜无对白</p><ol v-if="shotPerformance(batchShot).length" class="shot-performance" aria-label="分镜表演要求"><li v-for="(entry,index) in shotPerformance(batchShot)" :key="index">人物：{{entry.actor}}；触发时机：{{entry.cue}}；可见动作：{{entry.action}}</li></ol><p v-if="batchShot.prompt">{{batchShot.prompt}}</p>
+ </details>
+</template>
+ <label v-if="batchKind==='VIDEO'&&(localTemplates.length||apiProfiles.length||generationChoice)">
+  生成方式
+  <select v-model="generationChoice">
+   <option value="">外部模型 / 手工导入</option>
+   <option v-if="apiProfileId&&!apiProfile" :value="generationChoice">上批 API 模型暂不可用</option>
+   <option v-for="t in localTemplates" :key="t.id" :value="t.id">{{t.name}}</option>
+   <option v-for="profile in apiProfiles" :key="profile.id" :value="'api:'+profile.id">{{profile.name}}（云端 API）</option>
+  </select>
+ </label>
+ <label>{{need?.shotId?'补充提示词（可选）':'提示词'}}<textarea v-model="prompt" :required="!need?.shotId" :maxlength="apiProfile?.maxPromptChars??10000" rows="3"/></label>
  <label v-if="localTemplateId">片段目标（秒，可选）<input v-model.number="shotSeconds" type="number" min="0.001" step="0.001" placeholder="默认按画面需求的目标区间"><small>目标超过模板档位时，可拆分动作后分别抽卡。</small></label>
  <label v-if="localTemplate?.supportsAudioReference">已入库的台词音轨（可选）<select v-model="dialogueAssetId"><option value="">无台词参考</option><option v-for="a in dialogueAssets" :key="a.id" :value="a.id">{{a.name}}</option></select><small v-if="dialogueAssetId">请在提示词中写 &lt;Audio 1&gt; 并标明说话人和台词。生成后逐句核对口型。</small></label>
- <label v-if="!localTemplateId">登记的生成模型<select v-model="modelId" aria-label="登记的生成模型"><option value="">填写外部模型</option><option v-for="m in models" :key="m.id" :value="m.id">{{m.name}}</option></select></label><label v-if="!localTemplateId&&!modelId">外部模型名称与版本<input v-model="externalModel" required maxlength="200"></label><label v-if="batchKind==='VIDEO'&&(!localTemplateId||localTemplate?.supportsImageReference)">视频参考图（可选）<select v-model="referenceId" aria-label="视频参考图"><option value="">直接文生视频</option><option v-for="c in referenceCandidates" :key="c.id" :value="c.id">{{asset(c)?.name}}</option></select><small v-if="localTemplateId&&referenceId">在提示词中用 &lt;Picture 1&gt; 指明参考的角色或风格。</small></label><label v-if="referenceId&&(!localTemplateId||localTemplate?.supportsImageReference)">参考图用途<select v-model="referenceRoleForBatch" aria-label="参考图用途"><option v-if="!localTemplateId" value="FIRST_FRAME">首帧</option><option v-if="!localTemplateId" value="LAST_FRAME">尾帧</option><option value="CHARACTER">人物</option><option value="STYLE">风格</option></select></label><label v-if="!localTemplateId">生成参数（JSON）<textarea v-model="parameters" rows="3" spellcheck="false"/><small>仅记录生成选项，请勿填入密钥或认证头。</small></label><label v-if="!localTemplateId">批次登记费用上限（元）<input v-model.number="budget" type="number" min="0" step="0.01" required><small>约束人工登记费用，不代表供应商侧扣费上限。</small></label><div class="dialog-actions"><button class="btn primary" :disabled="store.saving">保存批次</button></div></form></Dialog>
+ <template v-if="!generationChoice">
+  <label>登记的生成模型<select v-model="modelId" aria-label="登记的生成模型"><option value="">填写外部模型</option><option v-for="m in models" :key="m.id" :value="m.id">{{m.name}}</option></select></label>
+  <label v-if="!modelId">外部模型名称与版本<input v-model="externalModel" required maxlength="200"></label>
+ </template>
+ <label v-if="batchKind==='VIDEO'&&(!localTemplateId||localTemplate?.supportsImageReference)">
+  {{apiProfile?'首帧参考图（可选）':'视频参考图（可选）'}}
+  <select v-model="referenceId" :aria-label="apiProfile?'首帧参考图':'视频参考图'">
+   <option value="">直接文生视频</option>
+   <option v-for="candidate in eligibleReferences" :key="candidate.id" :value="candidate.id">{{asset(candidate)?.name}}</option>
+  </select>
+  <small v-if="apiProfile">选用本作品已入库的 PNG 或 JPEG；画幅按首帧确定。</small>
+  <small v-else-if="localTemplateId&&referenceId">在提示词中用 &lt;Picture 1&gt; 指明参考的角色或风格。</small>
+ </label>
+ <label v-if="referenceId&&!apiProfileId&&(!localTemplateId||localTemplate?.supportsImageReference)">
+  参考图用途<select v-model="referenceRoleForBatch" aria-label="参考图用途"><option v-if="!localTemplateId" value="FIRST_FRAME">首帧</option><option v-if="!localTemplateId" value="LAST_FRAME">尾帧</option><option value="CHARACTER">人物</option><option value="STYLE">风格</option></select>
+ </label>
+ <template v-if="apiProfile">
+  <label>生成时长<select v-model="apiDuration"><option v-for="value in apiProfile.durationSeconds" :key="value" :value="value">{{value}} 秒</option></select></label>
+  <label v-if="!referenceId">画幅<select v-model="apiAspect"><option v-for="value in apiProfile.aspectRatios" :key="value" :value="value">{{value}}</option></select></label>
+ </template>
+ <label v-else-if="!generationChoice">生成参数（JSON）<textarea v-model="parameters" rows="3" spellcheck="false"/><small>仅记录生成选项，请勿填入密钥或认证头。</small></label>
+ <label v-if="!localTemplateId">
+  批次登记费用上限（元）<input v-model.number="budget" type="number" :min="apiEstimate/100" step="0.01" required>
+  <small v-if="apiProfile">当前模型一条预留 ¥{{money(apiEstimate)}}，实际扣费以供应商账单为准。</small>
+  <small v-else>约束人工登记费用。</small>
+ </label>
+ <div class="dialog-actions"><button class="btn primary" :disabled="store.saving">保存批次</button></div></form></Dialog>
  <Dialog :open="importOpen" title="导入画面候选" wide @close="()=>{if(!busy)importOpen=false}"><form class="form-stack" @submit.prevent="importFiles"><label>导入到批次<select v-model="importBatchId" :disabled="busy" aria-label="导入到批次"><option v-for="(b,i) in batches" :key="b.id" :value="b.id">第 {{batches.length-i}} 批 · {{b.mediaKind==='IMAGE'?'图片':'视频'}} · {{b.modelSnapshot.name}}</option></select></label><div class="form-row"><label>seed<input v-model="seed" aria-label="seed" maxlength="100" :disabled="busy"></label><label>每条候选登记费用（元）<input v-model.number="cost" type="number" min="0" step="0.01" required :disabled="busy"></label></div><label>备注<input v-model="note" maxlength="2000" :disabled="busy"></label><label>选择候选文件<input type="file" :accept="importBatch?.mediaKind==='IMAGE'?'.png,.jpg,.jpeg,.webp':'.mp4,.webm'" multiple :disabled="busy" @change="pickFiles"><small>单文件不超过 50MB；批量登记的 seed 和费用会应用于所选文件。</small></label><div v-if="results.length" class="import-results" role="status"><p v-for="(line,i) in results" :key="i">{{line}}</p></div><div class="dialog-actions"><button class="btn" type="button" :disabled="busy" @click="importOpen=false">关闭</button><button class="btn primary" :disabled="busy||store.saving||!files.length">{{busy?'正在导入…':'上传并登记候选'}}</button></div></form><details class="existing-assets"><summary>从本作品素材库登记</summary><label>候选素材<select v-model="libraryAssetId" aria-label="候选素材"><option value="">选择现有素材</option><option v-for="a in libraryAssets" :key="a.id" :value="a.id">{{a.name}}</option></select></label><button class="btn" :disabled="busy||store.saving||!libraryAssetId" @click="importExisting">登记现有素材</button></details></Dialog>
  <Dialog :open="adoptOpen" title="选择采用范围" wide @close="adoptOpen=false"><form v-if="adoption" class="form-stack" @submit.prevent="adopt"><VisualPreview :src="urls[adoption.id]??''" :kind="adoption.mediaKind" :label="'片段预览'" :start-ms="Math.round(sourceIn*1000)" :end-ms="sourceOut>sourceIn?Math.round(sourceOut*1000):undefined" @metadata="ms=>metadata(adoption!.id,ms)"/><label>采用用途<select v-model="purpose" aria-label="采用用途"><option value="TIMELINE">用于成片的一段画面</option><option value="REFERENCE">参考图 / 参考片段</option></select></label><label v-if="needPlacements.length">替换现有采用（可选）<select v-model="replacesId" aria-label="替换现有采用" @change="replacement"><option value="">新增采用，保留其他区间</option><option v-for="p in needPlacements" :key="p.id" :value="p.id">{{location(p)}}</option></select></label><template v-if="adoption.mediaKind==='VIDEO'"><label>素材总时长（秒）<input v-model.number="sourceDuration" type="number" min="0.001" step="0.001" required :readonly="!!adoption.durationMs"><small>浏览器读取；无法读取时请核对原件后填写。</small></label><div class="form-row"><label>素材入点（秒）<input v-model.number="sourceIn" type="number" min="0" step="0.001" required></label><label>素材出点（秒）<input v-model.number="sourceOut" type="number" min="0.001" step="0.001" required></label></div></template><template v-if="purpose==='TIMELINE'"><div class="form-row"><label>成片起点（秒）<input v-model.number="targetStart" type="number" min="0" step="0.001" required></label><label>成片终点（秒）<input v-model.number="targetEnd" type="number" min="0.001" step="0.001" required :readonly="adoption.mediaKind==='VIDEO'"></label></div><label>画面轨道<input v-model="trackId" required pattern="[A-Za-z0-9_-]+" maxlength="100" placeholder="V1"><small>视频按原速采用；同一轨道不可重叠。叠加画面可使用 V2 等其他轨道。</small></label></template><label v-else>参考用途<select v-model="referenceRole" aria-label="参考用途"><option v-for="(name,key) in referenceNames" :key="key" :value="key">{{name}}</option></select></label><label>采用原因<textarea v-model="reason" required maxlength="2000" rows="2"/></label><p class="small">这里只记录采用方案，不直接渲染成片，也不会完成制作步骤。所属制作任务及已交接使用此画面的剪辑步骤会需复查。</p><div class="dialog-actions"><button class="btn" type="button" @click="adoptOpen=false">取消</button><button class="btn primary" :disabled="store.saving">确认采用</button></div></form></Dialog>
  <Dialog :open="removeOpen" title="撤销这条采用决定" @close="removeOpen=false"><form class="form-stack" @submit.prevent="removePlacement"><p>撤销后保留原件和完整历史，相关使用步骤可能需要复查。</p><label>撤销原因<textarea v-model="removeReason" required maxlength="2000" rows="2"/></label><div class="dialog-actions"><button class="btn primary" :disabled="store.saving">确认撤销</button></div></form></Dialog>
@@ -152,5 +258,5 @@ onMounted(()=>window.addEventListener('beforeunload',unload));onBeforeUnmount(()
 
 <style scoped>
 .video-workbench{color:#293245}.candidate-context{display:grid;grid-template-columns:minmax(180px,1fr) minmax(160px,1fr) 1.5fr;gap:20px;align-items:end;margin-bottom:28px}.candidate-context label,.candidate-filters label,.existing-assets label{display:grid;gap:8px;font-size:13px}.video-workbench select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:7px;background:#fff;padding:10px;min-width:0;max-width:100%}.candidate-context p,.candidate-heading p{font-size:13px;line-height:1.7;color:#555d6c;margin:0}.candidate-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:28px}.shot-list h2{font-size:15px;margin:0 0 15px}.shot-list h2 span{font-size:12px;color:#555d6c;margin-left:6px}.shot-list>p{font-size:13px;color:#555d6c;line-height:1.7}.shot-row{display:block;width:100%;padding:14px;text-align:left;border:1px solid transparent;border-radius:8px;background:transparent;color:inherit;cursor:pointer;margin-bottom:6px;overflow-wrap:anywhere}.shot-row b{font-size:13px;font-weight:500}.shot-row small{display:block;font-size:12px;color:#555d6c;margin-top:7px}.shot-row.active{background:#eeedfc;border-color:#b7b3ed}.candidate-content{min-width:0}.candidate-heading{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:20px}.candidate-heading h2{font-size:22px;margin-bottom:7px;overflow-wrap:anywhere}.candidate-filters{display:flex;flex-wrap:wrap;gap:16px;margin:20px 0}.candidate-filters label{min-width:160px}.candidate-notice{padding:13px 16px;background:#f7f1e8;color:#754b22;border-radius:8px;font-size:13px;line-height:1.7}.video-candidate-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-bottom:26px}.video-candidate{border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden;min-width:0}.video-candidate.adopted{border-color:#69876e}.candidate-preview{background:#20242c;aspect-ratio:16/9;display:grid;place-items:center}.candidate-preview video,.compare-grid video{display:block;width:100%;height:100%;max-height:300px;object-fit:contain;background:#20242c}.preview-error{color:#f0f1f5;text-align:center;font-size:13px;padding:16px}.candidate-description{padding:17px}.candidate-name{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.candidate-name h3{font-size:14px;margin:0;overflow-wrap:anywhere}.candidate-name .badge{flex-shrink:0}.candidate-description p,.compare-grid p{font-size:13px;line-height:1.7;color:#555d6c;margin:10px 0;overflow-wrap:anywhere}.candidate-description summary,.adoption-history summary,.existing-assets summary{font-size:13px;cursor:pointer;line-height:1.7}.candidate-description pre,.adoption-history pre{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;background:#f7f8fa;padding:12px;border-radius:6px}.file-checksum{font-size:12px!important;word-break:break-all}.video-candidate-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:15px}.video-candidate-actions .btn{font-size:12px;padding:8px 10px}.video-candidate-actions .btn[aria-pressed=true]{background:#eeedfc;border-color:#6261da}.compare-panel{padding:18px;background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:22px}.compare-panel h3{font-size:15px}.compare-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.compare-grid article{min-width:0}.compare-grid video{aspect-ratio:16/9}.compare-grid b{display:block;font-size:13px;margin-top:10px;overflow-wrap:anywhere}.adoption-history{margin:20px 0}.adoption-history article{padding:15px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.7}.existing-assets{border-top:1px solid var(--line);margin-top:20px;padding-top:16px}.existing-assets label{margin:12px 0}.import-results{max-height:180px;overflow:auto;font-size:13px;line-height:1.7;overflow-wrap:anywhere}.shot-row:focus-visible{outline:2px solid #6261da;outline-offset:2px}@media(max-width:1100px){.candidate-layout{grid-template-columns:180px minmax(0,1fr)}.candidate-heading{flex-direction:column}.candidate-context{grid-template-columns:1fr 1fr}.candidate-context p{grid-column:1/-1}.video-candidate-grid{grid-template-columns:1fr}}@media(max-width:700px){.candidate-layout{grid-template-columns:1fr;gap:18px}.shot-list{display:flex;gap:8px;overflow:auto;padding-bottom:8px}.shot-list h2{align-self:center;flex-shrink:0;margin:0}.shot-row{min-width:150px;width:170px;flex-shrink:0}.candidate-context{grid-template-columns:1fr;gap:12px}.compare-grid{grid-template-columns:1fr}.candidate-heading .heading-actions{flex-direction:row;flex-wrap:wrap}.candidate-filters label{flex:1;min-width:130px}.candidate-name{flex-wrap:wrap}}
-.candidate-context input{font:inherit;padding:10px;border:1px solid var(--line);border-radius:7px;min-width:0}.consumer-options{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-height:190px;overflow:auto;margin-top:12px}.placement-section{margin:24px 0}.placement-section h3{font-size:16px}.placement-row{display:grid;grid-template-columns:200px 1fr;gap:18px;padding:18px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.7}.placement-row .text-link{margin-right:15px}.placement-preview{min-width:0}.project-plan{margin-top:32px;padding-top:24px;border-top:1px solid var(--line)}.project-plan h2{font-size:18px}.project-plan p{font-size:13px;color:#555d6c}.plan-scroll{overflow:auto}.project-plan table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}.project-plan th,.project-plan td{padding:12px;border-bottom:1px solid var(--line);min-width:110px;overflow-wrap:anywhere}.project-plan th{font-weight:500}.adoption-history pre{max-height:300px;overflow:auto}.compare-grid :deep(.visual-preview){height:auto;max-height:none}@media(max-width:700px){.placement-row{grid-template-columns:1fr}.consumer-options{grid-template-columns:1fr}.candidate-heading .heading-actions{display:flex}.project-plan .section-heading{align-items:flex-start;gap:12px}}
+.candidate-context input{font:inherit;padding:10px;border:1px solid var(--line);border-radius:7px;min-width:0}.consumer-options{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-height:190px;overflow:auto;margin-top:12px}.placement-section{margin:24px 0}.placement-section h3{font-size:16px}.placement-row{display:grid;grid-template-columns:200px 1fr;gap:18px;padding:18px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.7}.placement-row .text-link{margin-right:15px}.placement-preview{min-width:0}.project-plan{margin-top:32px;padding-top:24px;border-top:1px solid var(--line)}.project-plan h2{font-size:18px}.project-plan p{font-size:13px;color:#555d6c}.plan-scroll{overflow:auto}.project-plan table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}.project-plan th,.project-plan td{padding:12px;border-bottom:1px solid var(--line);min-width:110px;overflow-wrap:anywhere}.project-plan th{font-weight:500}.adoption-history pre{max-height:300px;overflow:auto}.compare-grid :deep(.visual-preview){height:auto;max-height:none}.shot-performance{margin:8px 0 0 18px;padding:0;font-size:12px;line-height:1.7}.shot-performance li{margin:4px 0}.candidate-performance{font-size:11px!important;line-height:1.7;color:#5d6473!important;background:#f4f5fa;border-radius:6px;padding:7px 9px;margin-top:6px!important}@media(max-width:700px){.placement-row{grid-template-columns:1fr}.consumer-options{grid-template-columns:1fr}.candidate-heading .heading-actions{display:flex}.project-plan .section-heading{align-items:flex-start;gap:12px}}
 </style>

@@ -1,10 +1,11 @@
 import type {Catalog,Project,WorkspaceState,Command} from './domain.ts'
 import {assertNoCredentials} from './model-parameters.ts'
+import type {StoryboardShot} from './storyboard.ts'
 
 export type MediaKind='IMAGE'|'VIDEO'
 export interface VisualNeed {motionIntent?:'ACTION'|'STILL';id:string;title:string;description:string;productionNodeId?:'N27'|'N29';shotId?:string;legacyBinding?:Record<string,unknown>;desiredStartMs?:number;desiredEndMs?:number;revision:number;createdAt:string;legacySelectedCandidateId?:string}
-export interface VisualBatch {id:string;needId:string;mediaKind:MediaKind;prompt:string;modelSnapshot:Record<string,string>;parameters:Record<string,unknown>;budgetCents:number;sourceBatchId?:string;references?:{candidateId:string;fileRef:string;sha256:string;role:string}[];createdAt:string}
-export interface VisualCandidate {id:string;needId:string;batchId:string;assetId:string;fileRef:string;sha256:string;mediaKind:MediaKind;durationMs?:number;seed:string;costCents:number;note:string;status:'PENDING'|'KEPT'|'REJECTED';createdAt:string}
+export interface VisualBatch {id:string;needId:string;mediaKind:MediaKind;prompt:string;modelSnapshot:Record<string,string>;generationSource?:'MEDIA_API';parameters:Record<string,unknown>;budgetCents:number;sourceBatchId?:string;promptSupplement?:string;storyboardShotId?:string;storyboardHash?:string;storyboardShot?:StoryboardShot;references?:{candidateId:string;fileRef:string;sha256:string;role:string}[];createdAt:string}
+export interface VisualCandidate {id:string;needId:string;batchId:string;assetId:string;fileRef:string;sha256:string;mediaKind:MediaKind;durationMs?:number;seed:string;costCents:number;costBasis?:'RESERVED';note:string;status:'PENDING'|'KEPT'|'REJECTED';createdAt:string}
 export interface VisualPlacement {id:string;needId:string;candidateId:string;purpose:'TIMELINE'|'REFERENCE';referenceRole?:string;trackId?:string;targetStartMs?:number;targetEndMs?:number;sourceInMs?:number;sourceOutMs?:number;sourceDurationMs?:number;reason:string;active:boolean;createdAt:string;replacesId?:string;supersededBy?:string;removedAt?:string;removeReason?:string}
 export interface VisualWorkbench {schemaVersion:3;revision:number;needs:VisualNeed[];batches:VisualBatch[];candidates:VisualCandidate[];placements:VisualPlacement[];uses:{nodeId:string;placementIds:string[]}[];legacyAdoptions:Record<string,any>[]}
 export const emptyVisualWorkbench=():VisualWorkbench=>({schemaVersion:3,revision:0,needs:[],batches:[],candidates:[],placements:[],uses:[],legacyAdoptions:[]})

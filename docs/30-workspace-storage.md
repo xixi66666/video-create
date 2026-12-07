@@ -10,6 +10,8 @@
 
 N12 的参考片分析在本机执行，源视频仅用于临时分析。任务和完成的报告分别保存在 `creator_reference_run` 和 `creator_reference_artifact`，选择的参考摘要写入该作品的工作区记录。详见 [参考视频分析](31-reference-video.md)。
 
+云端视频生成任务保存在 `visual_generation_job`，媒体 Worker 先在同一远端 MySQL 的 `creator_media_worker_job` 记录受理，再调用供应商。回收原件时，素材内容、候选和任务完成状态一同提交。备份时一并保存这两张任务表。 [即梦视频 API 接入](35-jimeng-video-api.md)
+
 ## 配置与启动
 
 Windows 启动脚本默认使用 `model.local` 中现有的 `voice.database` 连接信息和 Windows 凭据管理器中的凭据引用，工作区与声音库连接同一个 MySQL 数据库。`model.local` 不纳入 Git，文件只包含连接参数与凭据引用，不包含密码。连接也可由完整的 `CREATOR_DB_URL`、`CREATOR_DB_USER`、`CREATOR_DB_PASSWORD` 进程环境变量覆盖；只提供部分变量会启动失败。作品配音还需要通过 `voice.database` 或 `CREATOR_VOICE_DB_*` 配置同一远端数据库；若缺少该配置，配音接口会明确报错，不会退回本地文件。密码仅传给后端，不传给浏览器。数据库使用 TLS；目前无独立 CA 配置时只保证传输加密，不能验证服务端身份，正式部署应配置可信证书并验证主机名。

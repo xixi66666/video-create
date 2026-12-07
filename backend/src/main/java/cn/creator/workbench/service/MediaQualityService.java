@@ -122,6 +122,10 @@ public class MediaQualityService {
         return media.find(ref.substring(ref.lastIndexOf('/') + 1));
     }
 
+    void requireVideoProbe() {
+        run(ffprobe, List.of("-version"), Map.of(), null, 5);
+    }
+
     long videoDurationMs(byte[] bytes) throws IOException {
         Path input = Files.createTempFile("creator-video-", ".mp4");
         try {

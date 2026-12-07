@@ -34,6 +34,9 @@ const playerLabel = ref('')
 const projectId = ref(typeof route.query.projectId === 'string' ? route.query.projectId : '')
 const speaker = ref('旁白')
 const dubScript = ref('')
+const scriptHash = ref('')
+const scriptStatus = ref('')
+const loadingScript = ref(false)
 const dubJob = ref<Job|null>(null)
 const dubRuns = ref<DubRun[]>([])
 const dubPlayer = ref('')
@@ -145,15 +148,27 @@ async function removeCast(name:string) {
   if (!project.value) return
   await store.command({type:'SET_VOICE_CAST',payload:{projectId:project.value.id,cast:(project.value.voiceCast||[]).filter(v=>v.speaker!==name)}},'选角已移除')
 }
-function loadProjectScript() {
-  const node = project.value?.nodes.N23?.output || project.value?.nodes.N22?.output || ''
-  let content = node
+async function loadProjectScript() {
+  const id = project.value?.id
+  if (!id) return
+  loadingScript.value = true
+  scriptStatus.value = ''
+  dubScript.value = ''
+  scriptHash.value = ''
   try {
-    const parsed = JSON.parse(node)
-    if (typeof parsed.spokenScript === 'string') content = parsed.spokenScript
-    else { error.value = '作品脚本是结构化数据，但没有可直接读取的 spokenScript，请手动粘贴台词。'; return }
-  } catch { /* 普通文本脚本 */ }
-  dubScript.value = content
+    const response = await fetch(`/api/v1/projects/${encodeURIComponent(id)}/voice-script`)
+    const result = await response.json()
+    if (!response.ok) throw new Error(result.message || '读取作品脚本失败')
+    if (id !== projectId.value) return
+    const { lines, nodeId, outputHash } = result.data as { lines: {speaker:string;text:string}[]; nodeId:string; outputHash:string }
+    dubScript.value = lines.map(line => `${line.speaker}：${line.text}`).join('\n')
+    scriptHash.value = outputHash
+    scriptStatus.value = lines.length ? `已从 ${nodeId} 读取 ${lines.length} 句台词` : `${nodeId} 已确认全片无对白`
+  } catch (e) {
+    if (id === projectId.value) scriptStatus.value = e instanceof Error ? e.message : '读取作品脚本失败'
+  } finally {
+    loadingScript.value = false
+  }
 }
 async function refreshDubs() {
   if (!projectId.value) { dubRuns.value = []; return }
@@ -173,7 +188,7 @@ async function startDub() {
   if (!project.value || !dialogue.value.length || missingSpeakers.value.length) return
   error.value = ''
   try {
-    dubJob.value = await request({action:'dub_start',projectId:project.value.id,lines:dialogue.value,cast:project.value.voiceCast || []})
+    dubJob.value = await request({action:'dub_start',projectId:project.value.id,lines:dialogue.value,cast:project.value.voiceCast || [],...(scriptHash.value?{scriptHash:scriptHash.value}:{})})
     if (dubJob.value) await pollDub(dubJob.value.id)
   } catch (e) { error.value = e instanceof Error ? e.message : '配音任务启动失败' }
 }
@@ -199,6 +214,8 @@ async function saveDubForProduction() {
 }
 watch(projectId, () => {
   dubScript.value = ''
+  scriptHash.value = ''
+  scriptStatus.value = ''
   dubJob.value = null
   dubSource.value = undefined
   if (dubPlayer.value) URL.revokeObjectURL(dubPlayer.value)
@@ -281,8 +298,9 @@ onUnmounted(() => { alive=false; clearTimeout(timer); clearTimeout(dubTimer); if
           <div class="voice-section-head"><div><h2 id="dub-heading">作品自动配音</h2><p>按作品选角逐句生成配音，并保存完整音轨。</p></div></div>
           <p v-if="!project" class="voice-hint">请先在上方选择作品并为说话人保存选角。</p>
           <template v-else>
-            <div class="voice-subhead"><h3>配音台词</h3><button type="button" class="voice-link" @click="loadProjectScript">读取作品脚本</button></div>
-            <label class="voice-label">每行一句，格式为“说话人：台词”<textarea v-model="dubScript" rows="6" placeholder="旁白：夜色渐深。&#10;小明：我们出发吧。" :disabled="dubBusy"/></label>
+            <div class="voice-subhead"><h3>配音台词</h3><button type="button" class="voice-link" :disabled="dubBusy || loadingScript" @click="loadProjectScript">读取作品脚本</button></div>
+            <p v-if="scriptStatus" :class="scriptHash?'voice-hint':'voice-alert'" role="status">{{scriptStatus}}</p>
+            <label class="voice-label">每行一句，格式为“说话人：台词”<textarea v-model="dubScript" rows="6" placeholder="旁白：夜色渐深。&#10;小明：我们出发吧。" :disabled="dubBusy || loadingScript" @input="scriptHash='';scriptStatus=''"/></label>
             <p class="voice-hint">不写说话人时按“旁白”处理。请检查读取的文本；生成会调用 MiMo。</p>
             <p v-if="missingSpeakers.length" class="voice-alert" role="alert">尚未选角：{{ missingSpeakers.join('、') }}。请先在上方为这些说话人保存选角。</p>
             <div class="voice-create-actions"><span role="status" class="voice-hint">{{ dubJob?.message || `共 ${dialogue.length} 段台词` }}</span><button class="btn primary" :disabled="busy || dubBusy || !configured || !dialogue.length || !!missingSpeakers.length" @click="startDub">生成作品配音</button></div>

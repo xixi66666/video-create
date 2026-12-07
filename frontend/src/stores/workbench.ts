@@ -10,7 +10,7 @@ export const useWorkbench=defineStore('workbench',()=>{
   // 所有作品始终从服务端读取，连接失败时不切换至浏览器存储。
   const load=async()=>{
    try{
-    const response=await fetch('/api/v1/workspace',{signal:AbortSignal.timeout(10000)})
+    const response=await fetch('/api/v1/workspace',{signal:AbortSignal.timeout(30000)})
     if(!response.ok)throw new Error('工作区请求失败')
     const body=await response.json();state.value=migrateWorkspace(body.data);connection.value='server';ready.value=true;return true
    }catch{

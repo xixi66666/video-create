@@ -30,6 +30,63 @@ class VisualCandidateServiceTest {
     void batch(String id,String kind){command("CREATE_VISUAL_BATCH",json("{\"id\":\""+id+"\",\"needId\":\"n\",\"mediaKind\":\""+kind+"\",\"prompt\":\"测试画面\",\"externalModel\":\"fixture-v1\",\"parameters\":{},\"budgetCents\":100}"));}
     String asset(String id,String type,String owner)throws Exception{var record=media.save(new MockMultipartFile("file","fixture",type,new byte[]{26,69,-33,-93,1,2,3,4}));var asset=new JsonObject();asset.addProperty("id",id);asset.addProperty("name",id);asset.addProperty("type",type);asset.addProperty("size",8);asset.addProperty("fileRef","/api/v1/files/"+record.getId());asset.addProperty("sha256",record.getSha256());asset.addProperty("projectId",owner);var p=new JsonObject();p.add("asset",asset);command("ADD_ASSET",p);return record.getId();}
     JsonObject adopt(){return json("{\"id\":\"p1\",\"candidateId\":\"c\",\"purpose\":\"TIMELINE\",\"sourceInMs\":2400,\"sourceOutMs\":3600,\"targetStartMs\":12000,\"targetEndMs\":13200,\"trackId\":\"V1\",\"reason\":\"表情自然\"}");}
+    @Test void storyboardPerformanceIsValidatedAndCopiedIntoBatchPromptSnapshot() throws Exception {
+        completeStoryboardNodes();
+        command("CREATE_VISUAL_NEED",json("{\"id\":\"shotneed\",\"title\":\"洞底认师\",\"productionNodeId\":\"N27\",\"shotId\":\"S02\"}"));
+        command("CREATE_VISUAL_BATCH",json("{\"id\":\"shotbatch\",\"needId\":\"shotneed\",\"mediaKind\":\"VIDEO\",\"prompt\":\"洞底冷光\",\"externalModel\":\"fixture\",\"parameters\":{},\"budgetCents\":0}"));
+        var saved=project().getAsJsonObject("visualWorkbench").getAsJsonArray("batches").get(0).getAsJsonObject();
+        String prompt=saved.get("prompt").getAsString();
+        assertTrue(prompt.startsWith("洞底冷光"));
+        assertTrue(prompt.contains("动作：抱拳、低头，轻唤师父。"));
+        assertTrue(prompt.contains("景别：中景"));
+        assertTrue(prompt.contains("接点：接下一场"));
+        assertTrue(prompt.contains("人物表演（严格按以下顺序执行"));
+        assertTrue(prompt.contains("1. 人物：燕道士；触发时机：听到对方说完；可见动作：先看向来人停半拍，抱拳，低头后轻唤师父"));
+        var shot=saved.getAsJsonObject("storyboardShot");
+        assertEquals("S02",shot.get("id").getAsString());
+        assertEquals("抱拳、低头，轻唤师父。",shot.get("action").getAsString());
+        assertEquals("中景",shot.get("framing").getAsString());
+        assertEquals("洞底冷光。",shot.get("prompt").getAsString());
+        assertEquals(1,shot.getAsJsonArray("performance").size());
+        assertEquals("燕道士",shot.getAsJsonArray("performance").get(0).getAsJsonObject().get("actor").getAsString());
+        var plain=json("{\"action\":\"动作\",\"framing\":\"景别\",\"transition\":\"接点\"}");
+        assertEquals("动作：动作\n景别：景别\n接点：接点",ProductionScript.shotPrompt(plain));
+
+        var invalid=JsonParser.parseString(n24Text()).getAsJsonObject();
+        var entry=invalid.getAsJsonArray("shots").get(1).getAsJsonObject().getAsJsonArray("performance").get(0).getAsJsonObject();
+        entry.addProperty("actor",7);
+        var error=assertThrows(BusinessException.class,()->ProductionScript.validate(project(),"N24",invalid.toString()));
+        assertEquals(400,error.getStatus());
+        assertTrue(error.getMessage().contains("actor"));
+        entry.addProperty("actor","燕道士");entry.addProperty("cue"," ");
+        assertTrue(assertThrows(BusinessException.class,()->ProductionScript.validate(project(),"N24",invalid.toString())).getMessage().contains("cue"));
+    }
+
+    private void completeStoryboardNodes(){
+        var state=workspace.load();
+        var project=state.getAsJsonArray("projects").asList().stream().map(JsonElement::getAsJsonObject).filter(p->p.get("id").getAsString().equals(projectId)).findFirst().orElseThrow();
+        var nodes=project.getAsJsonObject("nodes");
+        completeNode(nodes,"N22","""
+            {"segments":[{"id":"S01","action":"洞底认师，人物先看后拜。","dialogue":[{"speaker":"燕道士","text":"师父。"}],"transition":"接下一镜。"}],"claims":[],"sourceRefs":["虚构隔离测试"],"estimatedDurationMs":2200}
+            """.strip());
+        completeNode(nodes,"N23","""
+            {"spokenScript":"燕道士：师父。","pronunciationGuide":[],"timingEstimate":1,"previewRefs":[]}
+            """.strip());
+        completeNode(nodes,"N24",n24Text());
+        long version=state.get("version").getAsLong();
+        state.addProperty("version",version+1);
+        assertEquals(1,mapper.updateWorkspace("local",state.toString(),version));
+    }
+    private static void completeNode(JsonObject nodes,String id,String output){
+        var node=nodes.getAsJsonObject(id);
+        node.addProperty("status","COMPLETED");node.addProperty("draft",output);node.addProperty("output",output);node.addProperty("revision",1);
+    }
+    private static String n24Text(){
+        return """
+            {"shots":[{"id":"S01","action":"眼神停半拍。","framing":"近景","durationMs":800,"source":"生成","transition":"切到抱拳","prompt":"洞底微光。","dialogue":[],"performance":[]},{"id":"S02","action":"抱拳、低头，轻唤师父。","framing":"中景","durationMs":1400,"source":"生成","transition":"接下一场","prompt":"洞底冷光。","dialogue":[{"line":1,"speaker":"燕道士","text":"师父。"}],"performance":[{"actor":"燕道士","cue":"听到对方说完","action":"先看向来人停半拍，抱拳，低头后轻唤师父"}]}],"assetNeeds":[],"styleGuideRef":"洞底冷光","animaticRef":"不适用：隔离测试","hardShotTest":"不适用：隔离测试"}
+            """.strip();
+    }
+
     @Test void masterUsesFineCutAndReportsMissingOrWithdrawnFootage() throws Exception {
         video();
         command("ADOPT_VISUAL_CANDIDATE",adopt());
