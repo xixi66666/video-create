@@ -3,7 +3,7 @@ import {computed,onMounted,onBeforeUnmount,ref,watch} from 'vue'
 import {useWorkbench} from '../stores/workbench'
 import {uid,blockingReasons} from '../lib/domain'
 import type {VisualNeed,VisualBatch} from '../lib/visual-candidates'
-import {usesMediaApi,visualApi,VisualApiError,type VisualReadiness} from '../lib/visual-api'
+import {usesMediaApi,usesCloudMediaApi,usesLtx,visualApi,VisualApiError,type VisualReadiness} from '../lib/visual-api'
 const props=defineProps<{projectId:string;need:VisualNeed;batches:VisualBatch[]}>()
 const store=useWorkbench()
 const ready=ref<VisualReadiness>({online:false,message:'正在检查执行端'})
@@ -15,16 +15,18 @@ const pending=ref<Submission>()
 const labels:Record<string,string>={QUEUED:'排队中',SUBMITTING:'正在提交',SUBMITTED:'已受理',RUNNING:'生成中',UNKNOWN:'受理情况未知',COLLECTION_FAILED:'原件回收失败',CANCEL_REQUESTED:'等待取消确认',CANCELLED:'已取消',FAILED:'失败',SUCCEEDED:'候选已入库'}
 const relevant=computed(()=>jobs.value.filter(j=>j.needId===props.need.id)),project=computed(()=>store.state.projects.find(p=>p.id===props.projectId)),reasons=computed(()=>{const node=store.catalog.nodes.find(n=>n.id===props.need.productionNodeId);return project.value&&node?blockingReasons(project.value,node,store.catalog):['请先将需求归类到主体内容或辅助画面']})
 const batch=computed(()=>props.batches.find(value=>value.id===batchId.value))
-const cloud=computed(()=>usesMediaApi(batch.value))
+const remote=computed(()=>usesMediaApi(batch.value))
+const cloud=computed(()=>usesCloudMediaApi(batch.value))
+const ltx=computed(()=>usesLtx(batch.value))
 const profile=computed(()=>{
  const model=batch.value?.modelSnapshot
- if(!model||!cloud.value)return
+ if(!model||!remote.value)return
  return ready.value.profiles?.find(item=>item.id===model.id&&item.protocol===model.protocol&&item.remoteModelId===model.remoteModelId)
 })
 const requiredCents=computed(()=>(profile.value?.maxCentsPerSecond??0)*Number(batch.value?.parameters.durationSeconds??0))
-const supportsSeed=computed(()=>cloud.value?profile.value?.supportsSeed:ready.value.supportsSeed)
+const supportsSeed=computed(()=>remote.value?profile.value?.supportsSeed:ready.value.supportsSeed)
 const canGenerate=computed(()=>!!batch.value&&ready.value.online&&!reasons.value.length&&!!props.need.productionNodeId&&
- (cloud.value?!!profile.value&&confirmed.value:ready.value.profiles===undefined))
+ (remote.value?!!profile.value&&confirmed.value:ready.value.profiles===undefined))
 let timer:ReturnType<typeof setInterval>,polling=false,disposed=false
 watch(()=>props.batches[0]?.id,()=>{if(!pending.value)batchId.value=props.batches[0]?.id??''})
 watch([batchId,requiredCents],()=>{if(!pending.value){confirmed.value=false;maxCost.value=requiredCents.value/100}})
@@ -59,10 +61,10 @@ async function generate(){
  busy.value=true
  error.value=''
  const request=pending.value??{
-  id:uid('draw'),projectId:props.projectId,batchId:batchId.value,count:cloud.value?1:count.value,
+  id:uid('draw'),projectId:props.projectId,batchId:batchId.value,count:remote.value?1:count.value,
   maxCostCents:Math.round(maxCost.value*100),expectedVersion:store.state.version,
   ...(supportsSeed.value&&seed.value!==''?{seedStart:Number(seed.value)}:{}),
-  ...(cloud.value?{authorizeProviderCall:true as const}:{}),
+  ...(remote.value?{authorizeProviderCall:true as const}:{}),
  }
  pending.value=request
  try{
@@ -102,18 +104,19 @@ onBeforeUnmount(()=>{disposed=true;clearInterval(timer)})
      <option v-for="value in batches" :key="value.id" :value="value.id">{{value.mediaKind==='IMAGE'?'图片':'视频'}} · {{value.modelSnapshot.name}}</option>
     </select>
    </label>
-   <label v-if="!cloud">候选数量<input v-model.number="count" type="number" min="1" max="8" required :disabled="busy||!!pending"></label>
+   <label v-if="!remote">候选数量<input v-model.number="count" type="number" min="1" max="8" required :disabled="busy||!!pending"></label>
    <label>每条费用预留（元）<input v-model.number="maxCost" type="number" :min="requiredCents/100" step="0.01" required :disabled="busy||!!pending"></label>
-   <label v-if="supportsSeed">{{cloud?'随机种子（可选）':'起始 seed（可选）'}}<input v-model="seed" type="number" min="0" max="2147483639" :disabled="busy||!!pending"></label>
-   <label v-if="cloud&&profile" class="generation-confirm">
+   <label v-if="supportsSeed">{{remote?'随机种子（可选）':'起始 seed（可选）'}}<input v-model="seed" type="number" min="0" max="2147483639" :disabled="busy||!!pending"></label>
+   <label v-if="remote&&profile" class="generation-confirm">
     <input v-model="confirmed" type="checkbox" :disabled="busy||!!pending">
-    我同意将提示词及所选首帧发送至云端生成 1 条视频，供应商可能扣费。
+    {{ltx?'我确认在已登记的本机/自托管 LTX 运行端执行 1 条视频，并人工检查动态画面。':'我同意将提示词及所选首帧发送至云端生成 1 条视频，供应商可能扣费。'}}
    </label>
-   <button class="btn primary" :disabled="busy||(!pending&&!canGenerate)">{{pending&&!busy?'核对这次提交':cloud?'提交云端生成':'生成候选'}}</button>
+   <button class="btn primary" :disabled="busy||(!pending&&!canGenerate)">{{pending&&!busy?'核对这次提交':cloud?'提交云端生成':ltx?'提交自托管 LTX':'生成候选'}}</button>
   </form>
   <p v-if="cloud&&profile">每条至少预留 ¥{{(requiredCents/100).toFixed(2)}}，实际扣费以供应商账单为准。提交后可查询进度。</p>
-  <p v-else-if="cloud&&ready.online" class="generation-message">此批次的 API 模型暂不可用，请核对配置或新建批次。</p>
-  <p v-else-if="!cloud&&ready.profiles?.length" class="generation-message">云端生成需要在新批次中选择已登记的 API 模型。</p>
+  <p v-else-if="ltx&&profile">本机/自托管 LTX 任务不产生云端费用；需运行端已通过权重、版本与可执行性检查。</p>
+  <p v-else-if="remote&&ready.online" class="generation-message">此批次的模型暂不可用，请核对配置或新建批次。</p>
+  <p v-else-if="!remote&&ready.profiles?.length" class="generation-message">远程或自托管生成需要在新批次中选择已登记的模型。</p>
   <p v-if="reasons.length" class="generation-message">{{reasons[0]}}</p>
   <p v-if="error" role="alert" class="generation-message">{{error}}</p>
   <details v-if="relevant.length" open>

@@ -1,0 +1,35 @@
+{
+  "checkedAt": "2026-12-08",
+  "huobao": {
+    "project": "chatfire-AI/huobao-drama",
+    "release": "v5.0.5",
+    "sourceCommit": "c624e5b91ea1645ad6fd8737e7167dec4c99d60e",
+    "packageVersion": "5.0.5",
+    "dockerImage": "huobao/huobao-drama:5.0.5",
+    "dockerDigest": "sha256:117fc49334921b7e04eda2064879eeb8dc1f2cea0a4bec866ebb7899859d0cbe",
+    "license": "CC BY-NC-SA 4.0",
+    "notes": "官方 compose 使用 latest；本集成固定 5.0.5 源码标签或同名镜像标签。"
+  },
+  "ltx": {
+    "project": "Lightricks/LTX-2",
+    "release": "v1.6.3",
+    "sourceCommit": "c3a7efb18256cba2d76cc32f5b47811d7c9ad642",
+    "packages": {
+      "ltx-core": "1.6.3",
+      "ltx-pipelines": "1.6.3",
+      "ltx-trainer": "1.6.3"
+    },
+    "codeLicense": "Apache-2.0",
+    "weightsLicense": "LTX-2.5 Community License（以官方模型卡为准）",
+    "notes": "权重不进入本项目仓库；运行端须自备兼容 CUDA 环境与已授权权重。AMD/DirectML 量化模板不等同于原版管线验收。"
+  },
+  "kitsu": {
+    "kitsuVersion": "1.0.83",
+    "zouVersion": "1.1.8",
+    "trialImage": "cgwire/cgwire:1.0.83-1.1.8-01",
+    "trialImageDigest": "sha256:704556ddafd20e5728ab622ca915cac7667b95e4d2bff6dab3a07e60faa3d62d",
+    "license": "AGPL-3.0",
+    "dependencies": ["PostgreSQL", "Redis", "FFmpeg"],
+    "notes": "cgwire/kitsu-docker 镜像带演示账号和邮件捕获，只能隔离联调；正式自托管按 Zou/Kitsu 官方部署文档，使用已安装的服务。"
+  }
+}

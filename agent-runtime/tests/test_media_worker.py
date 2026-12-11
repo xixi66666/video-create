@@ -169,6 +169,18 @@ def test_collection_rejects_output_host_outside_configuration(model):
         assert client.get(f"/v1/jobs/{JOB_ID}/outputs/main").status_code == 502
 
 
+def test_binary_input_route_is_idempotent_and_rejects_changed_content(tmp_path, monkeypatch):
+    monkeypatch.setenv("CREATOR_MEDIA_EXECUTOR_TOKEN", "fixture-worker-token")
+    worker = MediaWorker({}, {}, Ledger(), input_root=tmp_path / "inputs")
+    with TestClient(create_app(worker), headers={"Authorization": "Bearer fixture-worker-token"}) as client:
+        first = client.post("/v1/jobs/draw_fixture_0/inputs/ref_0", content=b"first")
+        assert first.status_code == 200
+        assert first.json()["sha256"] == hashlib.sha256(b"first").hexdigest()
+        assert client.post("/v1/jobs/draw_fixture_0/inputs/ref_0", content=b"first").status_code == 200
+        assert client.post("/v1/jobs/draw_fixture_0/inputs/ref_0", content=b"other").status_code == 409
+        assert client.post("/v1/jobs/draw_fixture_0/inputs/ref_0", content=b"").status_code == 422
+
+
 def test_example_can_be_enabled_but_live_worker_starts_closed(tmp_path, model, monkeypatch):
     example = Path(__file__).resolve().parents[2] / "examples/media-models.example.json"
     data = json.loads(example.read_text(encoding="utf-8"))

@@ -11,6 +11,17 @@ export interface PerformanceEntry {
  action:string
  [key:string]:unknown
 }
+export interface ProductionSpec {
+ keyShot?:boolean
+ purpose?:string
+ cameraPosition?:string
+ composition?:string
+ cameraMovement?:string
+ continuity?:string
+ startState?:string
+ endState?:string
+ [key:string]:unknown
+}
 export interface StoryboardShot {
  id:string
  action:string
@@ -21,6 +32,7 @@ export interface StoryboardShot {
  prompt?:string
  dialogue?:StoryboardDialogue[]
  performance?:PerformanceEntry[]
+ productionSpec?:ProductionSpec
  [key:string]:unknown
 }
 export interface StoryboardDocument {
@@ -148,7 +160,7 @@ export function uniqueShotId(shots:StoryboardShot[],base:string):string{
  throw new Error('无法生成唯一镜号')
 }
 
-/** 拆镜保留原 ID、表演和提示词；旧接点交给后镜，新镜不复制表演/提示/导出记录。 */
+/** 拆镜保留首镜原 ID、完整制作规格、表演和提示词；旧接点交给后镜，新镜从空制作要求开始。 */
 export function splitShot(shots:StoryboardShot[],index:number):ShotChange|undefined{
  const shot=shots[index]
  if(!shot)return undefined
@@ -220,4 +232,41 @@ export function shotPerformance(shot:StoryboardShot):PerformanceEntry[]{
 export function performanceInvalid(shot:StoryboardShot):boolean{
  if(!hasPerformanceField(shot))return false
  return !Array.isArray(shot.performance)||shot.performance.some(entry=>!entry||typeof entry!=='object'||Array.isArray(entry))
+}
+
+export const PRODUCTION_TEXT_FIELDS=['purpose','cameraPosition','composition','cameraMovement','continuity','startState','endState'] as const
+export const PRODUCTION_FIELD_LABELS:Record<string,string>={
+ purpose:'镜头任务',
+ cameraPosition:'机位与角度',
+ composition:'构图与取景',
+ cameraMovement:'运镜',
+ continuity:'连续性',
+ startState:'起始画面',
+ endState:'结束画面'
+}
+
+/** 仅在 productionSpec 为对象时返回原对象；类型不符时交给原文编辑处理。 */
+export function shotProductionSpec(shot:StoryboardShot):ProductionSpec|undefined{
+ const value=shot.productionSpec
+ return value&&typeof value==='object'&&!Array.isArray(value)?value as ProductionSpec:undefined
+}
+
+export function productionSpecError(shot:StoryboardShot):string{
+ if(!Object.prototype.hasOwnProperty.call(shot,'productionSpec'))return ''
+ const value=shot.productionSpec
+ if(!value||typeof value!=='object'||Array.isArray(value))return '本镜 productionSpec 须为对象，请先在「原文编辑（JSON）」修正；结构化表单不会覆盖原数据。'
+ if('keyShot' in value&&typeof (value as ProductionSpec).keyShot!=='boolean')return '本镜 productionSpec.keyShot 须为布尔值，请先在「原文编辑（JSON）」修正。'
+ for(const key of PRODUCTION_TEXT_FIELDS){
+  if(key in value&&typeof (value as Record<string,unknown>)[key]!=='string')return `本镜 ${PRODUCTION_FIELD_LABELS[key]}（productionSpec.${key}）须为字符串，请先在「原文编辑（JSON）」修正。`
+ }
+ return ''
+}
+
+export function isKeyShot(shot:StoryboardShot):boolean{
+ return shotProductionSpec(shot)?.keyShot===true
+}
+
+export function keyShotEndStateMissing(shot:StoryboardShot):boolean{
+ const spec=shotProductionSpec(shot)
+ return !!spec&&spec.keyShot===true&&readText(spec,'endState').trim()===''
 }

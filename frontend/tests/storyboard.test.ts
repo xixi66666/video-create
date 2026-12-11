@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {MAX_DURATION_MS,durationMs,insertShot,isValidDuration,isValidShotId,moveShot,parseSpokenLines,parseStoryboard,shotPerformance,shotTiming,splitShot,totalDurationMs,uniqueShotId,type StoryboardShot} from '../src/lib/storyboard.ts'
+import {MAX_DURATION_MS,durationMs,insertShot,isKeyShot,isValidDuration,isValidShotId,keyShotEndStateMissing,moveShot,parseSpokenLines,parseStoryboard,productionSpecError,shotPerformance,shotTiming,splitShot,totalDurationMs,uniqueShotId,type StoryboardShot} from '../src/lib/storyboard.ts'
 
 const legacyShots:StoryboardShot[]=[
  {id:'S01',action:'眼神停半拍',framing:'近景',durationMs:2000,source:'生成',transition:'切到抱拳',prompt:'旧提示',dialogue:[],performance:[{actor:'燕道士',cue:'听到对方说完',action:'先看向来人停半拍'}],startFrame:0,endFrame:48,visibleSpeaker:'燕道士'},
@@ -41,6 +41,45 @@ test('拆镜保持总时长、镜号唯一、旧接点给后镜，且新镜不�
  assert.equal((back as Record<string,unknown>).startFrame,undefined)
  assert.equal((back as Record<string,unknown>).exportedAt,undefined)
  assert.deepEqual(shotTiming(result!.shots).map(item=>[item.startMs,item.endMs]),[[0,1000],[1000,2000],[2000,5000]])
+})
+
+test('productionSpec 兼容缺省与空对象，关键镜结束画面和字段类型可提示',()=>{
+ const keyed={...legacyShots[1],productionSpec:{keyShot:true,purpose:'确认拜师',cameraPosition:'低机位',composition:'人物居中',cameraMovement:'固定',continuity:'右肩朝洞口',startState:'双手垂在身侧',endState:'抱拳停住',unknown:'保留'}}
+ assert.equal(productionSpecError(keyed),'')
+ assert.equal(isKeyShot(keyed),true)
+ assert.equal(keyShotEndStateMissing(keyed),false)
+ assert.equal(isKeyShot({...keyed,productionSpec:{keyShot:false,endState:''}}),false)
+ assert.equal(keyShotEndStateMissing({...keyed,productionSpec:{keyShot:true,endState:' '}}),true)
+ assert.equal(keyShotEndStateMissing({...keyed,productionSpec:{}}),false)
+ assert.equal(productionSpecError({...keyed,productionSpec:{}}),'')
+ assert.match(productionSpecError({...keyed,productionSpec:'bad'}),/须为对象/)
+ assert.match(productionSpecError({...keyed,productionSpec:{keyShot:'true'}}),/keyShot/)
+ assert.match(productionSpecError({...keyed,productionSpec:{cameraMovement:7}}),/cameraMovement/)
+})
+
+test('拆关键镜和普通镜都保留首镜完整制作规格，后镜从空规格开始',()=>{
+ const keySpec={keyShot:true,purpose:'确认拜师',cameraPosition:'低机位',continuity:'右肩朝洞口',endState:'抱拳停住',unknown:'保留'}
+ const keyed={...legacyShots[1],transition:'接下一场',productionSpec:keySpec}
+ const split=splitShot([keyed,legacyShots[0]],0)
+ assert.ok(split)
+ const [front,back]=split!.shots
+ assert.deepEqual(front.productionSpec,keySpec)
+ assert.equal(front.id,'S02')
+ assert.equal(front.durationMs,1500)
+ assert.equal(front.transition,'')
+ assert.equal(back.transition,'接下一场')
+ assert.equal(back.productionSpec,undefined)
+ assert.equal(totalDurationMs(split!.shots),5000)
+ const ordinarySpec={purpose:'普通镜头',endState:'门已打开',unknown:'普通字段'}
+ const ordinary={...legacyShots[1],id:'S03',productionSpec:ordinarySpec}
+ const ordinarySplit=splitShot([ordinary],0)
+ assert.ok(ordinarySplit)
+ const [ordinaryFront,ordinaryBack]=ordinarySplit!.shots
+ assert.deepEqual(ordinaryFront.productionSpec,ordinarySpec)
+ assert.equal(ordinaryFront.productionSpec?.keyShot,undefined)
+ assert.equal(ordinaryFront.productionSpec?.endState,'门已打开')
+ assert.equal(ordinaryBack.productionSpec,undefined)
+ assert.equal(totalDurationMs(ordinarySplit!.shots),3000)
 })
 
 test('小数、非整数或超 int32 时长按无效处理，拒绝拆镜且不改写原值',()=>{

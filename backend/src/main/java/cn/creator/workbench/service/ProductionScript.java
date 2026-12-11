@@ -11,6 +11,8 @@ final class ProductionScript {
     private static final Pattern SPOKEN_LINE = Pattern.compile("^([^：:]{1,100})[：:]\\s*(.+)$");
     private static final Pattern EPISODE_HEADING = Pattern.compile("^第\\s*[0-9一二三四五六七八九十百零]+\\s*集(?:[：:、 .\\-].*)?$");
     private static final Pattern POINTER = Pattern.compile("(?iu)^(?:(?:待补(?:充)?|待填写|占位(?:符)?|同上|tbd|todo|placeholder)[。.!！…\\s]*|(?:(?:请)?(?:详见|参见|见|参考)|see|refer to)\\s*[:：]?\\s*(?:附件|上文|下文|原稿|原文|脚本|正文|分镜|台词|[\\w./\\\\-]+\\.(?:json|txt|md|srt|docx?)|https?://).*|[\\w./\\\\-]+\\.(?:json|txt|md|srt|docx?)(?:\\s+.*)?|/api/v1/files/\\S+|https?://\\S+)$");
+    private static final List<String> PRODUCTION_TEXT_FIELDS = List.of("purpose", "cameraPosition", "composition", "cameraMovement", "continuity", "startState", "endState");
+    private static final String TRANSITION_NOTE = "接点（剪辑参考；本镜生成描述以该镜结束画面为止，不要求生成下一镜）：";
 
     private ProductionScript() {}
 
@@ -111,6 +113,7 @@ final class ProductionScript {
             positiveInt(shot.get("durationMs"), label + " durationMs");
             if (shot.has("prompt")) prose(shot, "prompt", label);
             performance(shot, label);
+            productionSpec(shot, label);
             for (var entry : array(shot, "dialogue", false)) {
                 var line = object(entry, label + "的对白");
                 int number = positiveInt(line.get("line"), label + "的 N23 台词行号");
@@ -149,6 +152,28 @@ final class ProductionScript {
         String text = value.getAsString().strip();
         if (text.isEmpty()) throw bad(label + "的 " + key + " 不能为空");
         return text;
+    }
+
+    /** productionSpec 可选；出现时只校验对象、布尔和字符串类型，关键镜须写具体结束画面。 */
+    private static void productionSpec(JsonObject shot, String label) {
+        var value = shot.get("productionSpec");
+        if (value == null) return;
+        if (!value.isJsonObject()) throw bad(label + " 的 productionSpec 须为对象");
+        var spec = value.getAsJsonObject();
+        var keyShot = spec.get("keyShot");
+        if (keyShot != null && (!keyShot.isJsonPrimitive() || !keyShot.getAsJsonPrimitive().isBoolean())) {
+            throw bad(label + " 的 productionSpec.keyShot 须为布尔值");
+        }
+        for (String key : PRODUCTION_TEXT_FIELDS) {
+            var field = spec.get(key);
+            if (field != null && !isString(field)) throw bad(label + " 的 productionSpec." + key + " 须为字符串");
+        }
+        if (keyShot != null && keyShot.getAsBoolean()) {
+            String endState = string(spec, "endState");
+            if (endState.isEmpty() || isPointer(endState)) {
+                throw bad(label + " 标记为关键镜，请在 productionSpec.endState 填写可用来判定选片的结束画面");
+            }
+        }
     }
 
     static JsonObject voiceScript(JsonObject project) {
@@ -200,9 +225,29 @@ final class ProductionScript {
     static String shotPrompt(JsonObject shot) {
         String prompt = string(shot, "prompt");
         var result = new StringBuilder(prompt.isEmpty() ? "" : prompt + "\n");
+        var specValue = shot.get("productionSpec");
+        var spec = specValue != null && specValue.isJsonObject() ? specValue.getAsJsonObject() : null;
+        boolean hasProductionText = false;
+        if (spec != null) {
+            hasProductionText |= appendProduction(result, spec, "purpose", "镜头任务");
+            hasProductionText |= appendProduction(result, spec, "cameraPosition", "机位与角度");
+            hasProductionText |= appendProduction(result, spec, "composition", "构图与取景");
+            hasProductionText |= appendProduction(result, spec, "cameraMovement", "运镜");
+            hasProductionText |= appendProduction(result, spec, "continuity", "连续性");
+            hasProductionText |= appendProduction(result, spec, "startState", "起始画面");
+        }
+        boolean hasNewProduction = hasProductionText || hasProduction(spec, "endState");
+        if (hasNewProduction) {
+            if (result.length() > 0 && result.charAt(result.length() - 1) != '\n') result.append("\n");
+            result.append("机位、动作顺序和结束画面以本镜制作要求为准。\n");
+        }
         result.append("动作：").append(string(shot, "action"))
-            .append("\n景别：").append(string(shot, "framing"))
-            .append("\n接点：").append(string(shot, "transition"));
+            .append("\n景别：").append(string(shot, "framing"));
+        if (hasNewProduction) {
+            result.append("\n").append(TRANSITION_NOTE).append(string(shot, "transition"));
+        } else {
+            result.append("\n接点：").append(string(shot, "transition"));
+        }
         var value = shot.get("performance");
         if (value != null && value.isJsonArray() && !value.getAsJsonArray().isEmpty()) {
             result.append("\n人物表演（严格按以下顺序执行；补充要求不得改变该顺序）：");
@@ -215,7 +260,21 @@ final class ProductionScript {
                     .append("；可见动作：").append(string(entry, "action"));
             }
         }
+        if (spec != null) appendProduction(result, spec, "endState", "结束画面");
         return result.toString();
+    }
+
+    private static boolean appendProduction(StringBuilder result, JsonObject spec, String key, String label) {
+        if (!hasProduction(spec, key)) return false;
+        if (result.length() > 0 && result.charAt(result.length() - 1) != '\n') result.append("\n");
+        result.append(label).append("：").append(spec.get(key).getAsString().strip());
+        return true;
+    }
+
+    private static boolean hasProduction(JsonObject spec, String key) {
+        if (spec == null) return false;
+        var value = spec.get(key);
+        return isString(value) && !value.getAsString().isBlank();
     }
 
     static String storyboardHash(JsonObject project) {

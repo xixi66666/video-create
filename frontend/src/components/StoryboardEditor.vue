@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,watch} from 'vue'
-import {MAX_DURATION_MS,dialogueInvalid,durationMs,insertShot,isValidDuration,moveShot,parseStoryboard,performanceInvalid,readText,removeShot,shotDialogue,shotLabel,shotPerformance,shotTiming,splitShot,totalDurationMs,type PerformanceEntry,type ShotChange,type SpokenLine,type StoryboardDialogue,type StoryboardDocument,type StoryboardShot} from '../lib/storyboard'
+import {MAX_DURATION_MS,PRODUCTION_FIELD_LABELS,PRODUCTION_TEXT_FIELDS,dialogueInvalid,durationMs,insertShot,isKeyShot,isValidDuration,keyShotEndStateMissing,moveShot,parseStoryboard,performanceInvalid,productionSpecError,readText,removeShot,shotDialogue,shotLabel,shotPerformance,shotProductionSpec,shotTiming,splitShot,totalDurationMs,type PerformanceEntry,type ProductionSpec,type ShotChange,type SpokenLine,type StoryboardDialogue,type StoryboardDocument,type StoryboardShot} from '../lib/storyboard'
 
 const props=withDefaults(defineProps<{modelValue:string;dialogueLines?:SpokenLine[]}>(),{dialogueLines:()=>[]})
 const emit=defineEmits<{(e:'update:modelValue',value:string):void;(e:'request-template'):void}>()
@@ -18,6 +18,12 @@ const previousShot=computed(()=>selectedIndex.value>0?shots.value[selectedIndex.
 const previousTiming=computed(()=>selectedIndex.value>0?timings.value[selectedIndex.value-1]:undefined)
 const nextShot=computed(()=>shots.value[selectedIndex.value+1])
 const nextTiming=computed(()=>timings.value[selectedIndex.value+1])
+const shotSpecFields=PRODUCTION_TEXT_FIELDS.filter(key=>key!=='startState'&&key!=='endState')
+const productionHints:Record<string,string>={purpose:'这一镜要推进的任务',cameraPosition:'机位、高度与角度',composition:'取景范围和画面重心',cameraMovement:'推拉摇移或明确固定',continuity:'视线、服饰、道具和光色'}
+const specError=computed(()=>selectedShot.value?productionSpecError(selectedShot.value):'')
+const productionSpec=computed(()=>selectedShot.value?shotProductionSpec(selectedShot.value):undefined)
+const keyShot=computed(()=>!!selectedShot.value&&isKeyShot(selectedShot.value))
+const endStateMissing=computed(()=>!!selectedShot.value&&keyShotEndStateMissing(selectedShot.value))
 
 function refresh(value:string){
  const result=parseStoryboard(value)
@@ -77,10 +83,11 @@ function splitSelected(){
  const duration=durationMs(shot)
  if(!isValidDuration(duration)||duration<2){notice.value=`当前镜头时长不足或无效，无法拆分。请先填写 1–${MAX_DURATION_MS} 的整数毫秒时长。`;return}
  const before=shotLabel(shot,selectedIndex.value)
+ const endState=readText(shotProductionSpec(shot)??{},'endState').trim()
  const change=splitShot(shots.value,selectedIndex.value)
  if(change){
   const after=shotLabel(change.shots[change.index],change.index)
-  if(applyChange(change))notice.value=`已将 ${before} 拆成 ${before} 与 ${after}，两镜合计 ${duration} 毫秒保持不变。`
+  if(applyChange(change))notice.value=`已将 ${before} 拆成 ${before} 与 ${after}，两镜合计 ${duration} 毫秒保持不变。${endState?'原结束画面保留在首镜，请核对它应放在哪一镜；如需移动，请在对应镜头的「表演」页明确编辑。':''}`
  }
 }
 function moveSelected(delta:number){
@@ -112,6 +119,32 @@ function setShotDuration(shot:StoryboardShot,event:Event){
  const value=raw===''?0:Number(raw)
  shot.durationMs=Number.isFinite(value)?value:0
  commit()
+}
+function ensureProductionSpec(shot:StoryboardShot):ProductionSpec|undefined{
+ const error=productionSpecError(shot)
+ if(error){notice.value=error;return undefined}
+ const existing=shotProductionSpec(shot)
+ if(existing)return existing
+ const created:ProductionSpec={}
+ shot.productionSpec=created
+ return created
+}
+function setKeyShot(shot:StoryboardShot,event:Event){
+ const spec=ensureProductionSpec(shot)
+ if(!spec)return
+ spec.keyShot=(event.target as HTMLInputElement).checked
+ commit()
+}
+function setProductionText(shot:StoryboardShot,key:string,event:Event){
+ const spec=ensureProductionSpec(shot)
+ if(!spec)return
+ spec[key]=(event.target as HTMLInputElement|HTMLTextAreaElement).value
+ commit()
+}
+function goToEndState(){
+ tab.value='performance'
+ notice.value=''
+ nextTick(()=>document.getElementById('storyboard-end-state')?.focus())
 }
 function hintFor(line:StoryboardDialogue){return props.dialogueLines.find(item=>item.line===Number(line.line))}
 function dialogueMismatch(line:StoryboardDialogue){
@@ -217,6 +250,17 @@ function removePerformance(index:number){
       <label class="full">接点<textarea :value="readText(selectedShot,'transition')" rows="2" @input="setShotText(selectedShot,'transition',$event)"></textarea><small>写清下一镜如何承接；拆镜时原接点会移到后一镜。</small></label>
       <label class="full">生成提示词（可选，完整保留）<textarea :value="readText(selectedShot,'prompt')" rows="3" @input="setShotText(selectedShot,'prompt',$event)"></textarea></label>
      </div>
+     <section class="production-spec">
+      <h4>镜头制作规格（可选）</h4>
+      <p v-if="specError" class="field-warning" role="alert">{{specError}}</p>
+      <template v-else>
+       <label class="checkbox-field"><input type="checkbox" :checked="keyShot" @change="setKeyShot(selectedShot,$event)">关键镜<small>重要决定、动作结果、首次揭示或关键反应；完成时必须填写可看见的结束画面。</small></label>
+       <div class="production-grid">
+        <label v-for="key in shotSpecFields" :key="key">{{PRODUCTION_FIELD_LABELS[key]}}<textarea :value="readText(productionSpec??{},key)" rows="2" @input="setProductionText(selectedShot,key,$event)"></textarea><small>{{productionHints[key]}}</small></label>
+       </div>
+       <p v-if="endStateMissing" class="field-warning" role="status">关键镜还没有结束画面。<button class="text-link" type="button" @click="goToEndState">去「表演」页补充</button>草稿仍可保存，正式完成 N24 前须补齐。</p>
+      </template>
+     </section>
      <section class="dialogue-editor">
       <h4>对白引用</h4>
       <p class="small muted">行号按 N23 已完成的台词顺序编号，跳过集标题。完成时会核对行号、说话人和原文。</p>
@@ -246,6 +290,17 @@ function removePerformance(index:number){
       <h4>镜头 {{shotLabel(selectedShot,selectedIndex)}} · 人物表演</h4>
       <p>把情绪写成镜头里看得见的动作。例如「燕道士」「听到对方说完」「先看向来人停半拍，抱拳，低头后轻唤师父」。无对白时，也可以按视线、动作或声响写触发时机。</p>
      </div>
+     <section class="production-states">
+      <h4>画面起止</h4>
+      <p v-if="specError" class="field-warning" role="alert">{{specError}}</p>
+      <template v-else>
+       <div class="state-grid">
+        <label>起始画面<textarea id="storyboard-start-state" :value="readText(productionSpec??{},'startState')" rows="2" @input="setProductionText(selectedShot,'startState',$event)"></textarea><small>本镜开始时观众先看见的画面。</small></label>
+        <label>结束画面<textarea id="storyboard-end-state" :value="readText(productionSpec??{},'endState')" rows="2" @input="setProductionText(selectedShot,'endState',$event)"></textarea><small>关键镜须写清选片时可看见的最终状态。</small></label>
+       </div>
+       <p v-if="endStateMissing" class="field-warning" role="status">当前是关键镜，结束画面仍为空；草稿可以保存，正式完成 N24 前须补齐。</p>
+      </template>
+     </section>
      <p v-if="performanceInvalid(selectedShot)" class="field-warning" role="alert">本镜 performance 不是有效数组，请先在「原文编辑」中修正。</p>
      <template v-else>
       <div v-for="(entry,index) in shotPerformance(selectedShot)" :key="index" class="performance-row">
@@ -305,6 +360,17 @@ function removePerformance(index:number){
 .shot-form input,.shot-form textarea,.performance-row input,.performance-row textarea,.dialogue-row input,.dialogue-row select{font-size:12px;min-width:0}
 .shot-form textarea,.performance-row textarea{resize:vertical}
 .field-warning{font-size:10px!important;color:#9a5b3f!important;line-height:1.7}
+.field-warning .text-link{font-size:10px;margin:0 4px}
+.production-spec,.production-states{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.production-spec h4,.production-states h4{font-size:12px;font-weight:600;margin:0 0 8px}
+.checkbox-field{display:flex!important;align-items:center;gap:8px;font-size:11px;font-weight:500;margin-bottom:10px}
+.checkbox-field input{flex:none}
+.checkbox-field small{font-size:9px;color:var(--muted);font-weight:400;line-height:1.6}
+.production-grid,.state-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
+.production-grid label,.state-grid label{display:grid;gap:6px;font-size:11px;font-weight:500;min-width:0}
+.production-grid textarea,.state-grid textarea{font-size:12px;min-width:0;resize:vertical}
+.production-grid small,.state-grid small{font-size:9px;color:var(--muted);line-height:1.6;font-weight:400}
+.production-states{margin-top:0;margin-bottom:14px;padding-top:0;border-top:0}
 .dialogue-editor{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
 .dialogue-editor h4,.performance-intro h4{font-size:12px;font-weight:600;margin:0 0 5px}
 .dialogue-row{display:grid;grid-template-columns:80px 130px minmax(120px,1fr) auto;gap:9px;align-items:end;padding:9px 0;border-bottom:1px dashed #e4e6ee;min-width:0}
@@ -325,6 +391,8 @@ function removePerformance(index:number){
 @media(max-width:700px){
  .storyboard-editor{padding:10px}
  .shot-form{grid-template-columns:1fr}
+ .production-grid,.state-grid{grid-template-columns:1fr}
+ .checkbox-field{align-items:flex-start}
  .dialogue-row{grid-template-columns:1fr 1fr}
  .dialogue-row label:nth-child(3){grid-column:1/-1}
  .performance-row{grid-template-columns:20px 1fr}

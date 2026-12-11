@@ -54,13 +54,25 @@
                     "profiles": {
                       "description": "已登记 API 模型。此字段出现时，批次必须明确选择其中的模型。",
                       "type": "array",
-                      "items": {"$ref": "#/components/schemas/MediaProfile"}
+                      "items": {
+                        "$ref": "#/components/schemas/MediaProfile"
+                      }
                     },
                     "referenceRoles": {
                       "type": "array",
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "missing": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "description": "Missing weights/runtime/package entries reported without pretending ready"
                     }
                   }
                 }
@@ -225,7 +237,8 @@
     },
     "/v1/jobs/{id}/inputs/{inputId}": {
       "post": {
-        "summary": "提交前上传参考图；相同ID相同内容幂等",
+        "summary": "Upload a binary reference input before job submission",
+        "description": "LTX ??????????????? 8MB JSON?? ID ?????????? 409?",
         "parameters": [
           {
             "in": "path",
@@ -259,10 +272,16 @@
         },
         "responses": {
           "200": {
-            "description": "已保存"
+            "description": "accepted"
           },
           "409": {
-            "description": "原件内容冲突"
+            "description": "input id already holds different content"
+          },
+          "413": {
+            "description": "payload larger than 50MB"
+          },
+          "401": {
+            "description": "authentication failed"
           }
         }
       }
@@ -301,7 +320,10 @@
                 }
               },
               "video/mp4": {
-                "schema": {"type": "string", "format": "binary"}
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -322,43 +344,155 @@
     "schemas": {
       "MediaProfile": {
         "type": "object",
-        "required": ["id", "name", "protocol", "remoteModelId", "mediaKind", "maxCount", "supportsSeed", "supportsCancel", "maxPromptChars", "maxReferenceBytes", "referenceRoles", "durationSeconds", "aspectRatios", "maxCentsPerSecond"],
+        "required": [
+          "id",
+          "name",
+          "protocol",
+          "remoteModelId",
+          "mediaKind",
+          "maxCount",
+          "supportsSeed",
+          "supportsCancel",
+          "maxPromptChars",
+          "maxReferenceBytes",
+          "referenceRoles",
+          "durationSeconds",
+          "aspectRatios",
+          "maxCentsPerSecond"
+        ],
         "properties": {
-          "id": {"type": "string"},
-          "name": {"type": "string"},
-          "protocol": {"type": "string"},
-          "remoteModelId": {"type": "string"},
-          "mediaKind": {"type": "string", "enum": ["VIDEO"]},
-          "maxCount": {"type": "integer", "minimum": 1, "maximum": 8},
-          "supportsSeed": {"type": "boolean"},
-          "supportsCancel": {"type": "boolean"},
-          "maxPromptChars": {"type": "integer", "minimum": 1},
-          "maxReferenceBytes": {"type": "integer", "minimum": 1, "maximum": 4700000},
-          "referenceRoles": {"type": "array", "items": {"type": "string"}},
-          "durationSeconds": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1}},
-          "aspectRatios": {"type": "array", "minItems": 1, "items": {"type": "string"}},
-          "maxCentsPerSecond": {"type": "integer", "minimum": 1}
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string",
+            "description": "MEDIA_API cloud protocol or LTX_PIPELINE self-hosted protocol"
+          },
+          "remoteModelId": {
+            "type": "string"
+          },
+          "mediaKind": {
+            "type": "string",
+            "enum": [
+              "VIDEO"
+            ]
+          },
+          "maxCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "supportsSeed": {
+            "type": "boolean"
+          },
+          "supportsCancel": {
+            "type": "boolean"
+          },
+          "maxPromptChars": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxReferenceBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4700000
+          },
+          "referenceRoles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "durationSeconds": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "aspectRatios": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "maxCentsPerSecond": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "LTX self-hosted is zero; cloud profiles must remain positive"
+          },
+          "pipelineModule": {
+            "type": "string"
+          },
+          "pipelineVersion": {
+            "type": "string"
+          },
+          "pipelineMode": {
+            "type": "string",
+            "enum": [
+              "TEXT_TO_VIDEO",
+              "IMAGE_TO_VIDEO",
+              "AUDIO_TO_VIDEO"
+            ]
+          },
+          "maxAudioReferenceBytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "resolutions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "frameRate": {
+            "type": "number"
+          },
+          "requiredModelFiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "readiness": {
+            "type": "string"
+          }
         }
       },
       "Reference": {
         "type": "object",
         "required": [
-          "candidateId",
           "sha256",
           "role"
         ],
         "oneOf": [
-          {"required": ["inputId"]},
-          {"required": ["dataBase64"], "properties": {"role": {"enum": ["FIRST_FRAME"]}}}
+          {
+            "required": [
+              "inputId"
+            ]
+          },
+          {
+            "required": [
+              "dataBase64"
+            ],
+            "properties": {
+              "role": {
+                "enum": [
+                  "FIRST_FRAME"
+                ]
+              }
+            }
+          }
         ],
         "properties": {
-          "candidateId": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,100}$"
-          },
           "inputId": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,100}$"
+            "description": "Binary input uploaded through /inputs; mutually exclusive with dataBase64 for LTX"
           },
           "dataBase64": {
             "description": "API 首帧的 PNG 或 JPEG 字节，仅用于本次 Worker 请求。",
@@ -376,7 +510,8 @@
               "FIRST_FRAME",
               "LAST_FRAME",
               "CHARACTER",
-              "STYLE"
+              "STYLE",
+              "AUDIO"
             ]
           }
         }
@@ -468,8 +603,23 @@
           "mediaType"
         ],
         "oneOf": [
-          {"required": ["sha256"]},
-          {"required": ["verification"], "properties": {"mediaType": {"enum": ["video/mp4"]}}}
+          {
+            "required": [
+              "sha256"
+            ]
+          },
+          {
+            "required": [
+              "verification"
+            ],
+            "properties": {
+              "mediaType": {
+                "enum": [
+                  "video/mp4"
+                ]
+              }
+            }
+          }
         ],
         "properties": {
           "id": {
@@ -501,7 +651,9 @@
           "verification": {
             "description": "登记的 API 模型由工作台测量时长并生成 SHA-256。",
             "type": "string",
-            "enum": ["WORKBENCH"]
+            "enum": [
+              "WORKBENCH"
+            ]
           }
         }
       },
@@ -532,9 +684,18 @@
             "nullable": true,
             "minimum": 0
           },
-          "estimatedCostCents": {"type": "integer", "minimum": 1},
-          "externalId": {"type": "string", "nullable": true},
-          "message": {"type": "string", "nullable": true},
+          "estimatedCostCents": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "externalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
           "outputs": {
             "type": "array",
             "minItems": 1,

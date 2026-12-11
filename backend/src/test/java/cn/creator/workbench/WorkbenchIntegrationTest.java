@@ -206,9 +206,19 @@ class WorkbenchIntegrationTest {
         save.addProperty("complete",true);
         assertEquals(200,command("SAVE_NODE",save,load().get("version").getAsLong()).statusCode());
         save.addProperty("complete",false);save.addProperty("nodeId","N24");
-        save.addProperty("text","""
-            {"shots":[{"id":"S01","action":"眼神停半拍。","framing":"近景","durationMs":800,"source":"生成","transition":"切到抱拳","prompt":"洞底微光。","dialogue":[],"performance":[]},{"id":"S02","action":"抱拳、低头，轻唤师父。","framing":"中景","durationMs":1400,"source":"生成","transition":"接下一场","prompt":"洞底冷光。","dialogue":[{"line":1,"speaker":"燕道士","text":"师父。"}],"performance":[{"actor":"燕道士","cue":"听到对方说完","action":"先看向来人停半拍，抱拳，低头后轻唤师父"}]}],"assetNeeds":[],"styleGuideRef":"洞底冷光","animaticRef":"不适用：隔离测试","hardShotTest":"不适用：隔离测试"}
-            """.strip());
+        String board="""
+            {"shots":[{"id":"S01","action":"眼神停半拍。","framing":"近景","durationMs":800,"source":"生成","transition":"切到抱拳","prompt":"洞底微光。","dialogue":[],"performance":[]},{"id":"S02","action":"抱拳、低头，轻唤师父。","framing":"中景","durationMs":1400,"source":"生成","transition":"接下一场","prompt":"洞底冷光。","dialogue":[{"line":1,"speaker":"燕道士","text":"师父。"}],"performance":[{"actor":"燕道士","cue":"听到对方说完","action":"先看向来人停半拍，抱拳，低头后轻唤师父"}],"productionSpec":{"keyShot":true,"purpose":"确认拜师","cameraPosition":"低机位略仰","composition":"人物居中","cameraMovement":"固定机位","continuity":"右肩朝洞口","startState":"双手垂在身侧","endState":"抱拳低头停住"}}],"assetNeeds":[],"styleGuideRef":"洞底冷光","animaticRef":"不适用：隔离测试","hardShotTest":"不适用：隔离测试"}
+            """.strip();
+        save.addProperty("text",board.replace(",\"endState\":\"抱拳低头停住\"",""));
+        assertEquals(200,command("SAVE_NODE",save,load().get("version").getAsLong()).statusCode());
+        save.addProperty("complete",true);
+        var missingEnd=command("SAVE_NODE",save,load().get("version").getAsLong());
+        assertEquals(400,missingEnd.statusCode(),missingEnd.body());
+        assertTrue(missingEnd.body().contains("N24 镜头 S02"));
+        assertTrue(missingEnd.body().contains("productionSpec.endState"));
+        assertTrue(missingEnd.body().contains("结束画面"));
+        save.addProperty("complete",false);
+        save.addProperty("text",board);
         assertEquals(200,command("SAVE_NODE",save,load().get("version").getAsLong()).statusCode());
         save.addProperty("complete",true);
         assertEquals(200,command("SAVE_NODE",save,load().get("version").getAsLong()).statusCode());
@@ -225,8 +235,19 @@ class WorkbenchIntegrationTest {
         assertTrue(prompt.startsWith("洞底冷光。"));
         assertTrue(prompt.contains("动作：抱拳、低头，轻唤师父。"));
         assertTrue(prompt.contains("景别：中景"));
-        assertTrue(prompt.contains("接点：接下一场"));
+        assertTrue(prompt.contains("接点（剪辑参考"));
         assertTrue(prompt.contains("1. 人物：燕道士；触发时机：听到对方说完；可见动作：先看向来人停半拍，抱拳，低头后轻唤师父"));
+        assertTrue(prompt.contains("镜头任务：确认拜师"));
+        assertTrue(prompt.contains("机位与角度：低机位略仰"));
+        assertTrue(prompt.contains("构图与取景：人物居中"));
+        assertTrue(prompt.contains("运镜：固定机位"));
+        assertTrue(prompt.contains("连续性：右肩朝洞口"));
+        assertTrue(prompt.contains("起始画面：双手垂在身侧"));
+        assertTrue(prompt.contains("结束画面：抱拳低头停住"));
+        assertTrue(prompt.contains("接点（剪辑参考；本镜生成描述以该镜结束画面为止，不要求生成下一镜）：接下一场"));
+        assertTrue(prompt.contains("机位、动作顺序和结束画面以本镜制作要求为准。"));
+        assertTrue(prompt.indexOf("起始画面：")<prompt.indexOf("1. 人物："));
+        assertTrue(prompt.indexOf("1. 人物：")<prompt.indexOf("结束画面："));
         assertTrue(prompt.contains("补充要求：补充洞底光影"));
         assertEquals("补充洞底光影",saved.get("promptSupplement").getAsString());
         var snapshot=saved.getAsJsonObject("storyboardShot");
@@ -236,6 +257,15 @@ class WorkbenchIntegrationTest {
         assertEquals("接下一场",snapshot.get("transition").getAsString());
         assertEquals("洞底冷光。",snapshot.get("prompt").getAsString());
         assertEquals("燕道士",snapshot.getAsJsonArray("performance").get(0).getAsJsonObject().get("actor").getAsString());
+        assertEquals("抱拳低头停住",snapshot.getAsJsonObject("productionSpec").get("endState").getAsString());
+        var changedState=load();
+        var n24=changedState.getAsJsonArray("projects").asList().stream().map(JsonElement::getAsJsonObject).filter(p->p.get("id").getAsString().equals(id)).findFirst().orElseThrow().getAsJsonObject("nodes").getAsJsonObject("N24");
+        String changed=n24.get("output").getAsString().replace("抱拳低头停住","新版收尾");
+        n24.addProperty("output",changed);n24.addProperty("draft",changed);
+        long changedVersion=changedState.get("version").getAsLong();changedState.addProperty("version",changedVersion+1);
+        assertEquals(1,mapper.updateWorkspace("local",changedState.toString(),changedVersion));
+        var historical=project(id).getAsJsonObject("visualWorkbench").getAsJsonArray("batches").get(0).getAsJsonObject().getAsJsonObject("storyboardShot").getAsJsonObject("productionSpec");
+        assertEquals("抱拳低头停住",historical.get("endState").getAsString());
     }
     JsonObject gate(String id){for(var item:workspace.catalog().getAsJsonArray("gates")){var g=item.getAsJsonObject();if(g.get("id").getAsString().equals(id))return g;}throw new AssertionError("gate missing");}
     static String fingerprint(JsonObject project,JsonObject gate,String platform){

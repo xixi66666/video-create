@@ -1,0 +1,40 @@
+{
+  "media": {
+  "_comment": "示例清单，不含权重。只由有资质的运行端按 Lightricks 授权提供实际文件。",
+  "version": "1.6.3",
+  "models": [
+    {
+      "id": "ltx2-distilled-local",
+      "name": "LTX-2 1.6.3 Distilled (self-hosted)",
+      "enabled": false,
+      "protocol": "LTX_PIPELINE",
+      "remoteModelId": "ltx_pipelines.distilled",
+      "pipeline": {
+        "module": "ltx_pipelines.distilled",
+        "version": "1.6.3",
+        "mode": "TEXT_TO_VIDEO",
+        "frameRate": 24,
+        "resolutions": [
+          { "width": 576, "height": 1024, "aspectRatio": "9:16" },
+          { "width": 1024, "height": 576, "aspectRatio": "16:9" }
+        ],
+        "durations": [5],
+        "quantization": "",
+        "offload": "none"
+      },
+      "pythonExecutable": "D:/LTX-2/.venv/Scripts/python.exe",
+      "resourceDir": "D:/LTX-2",
+      "workDir": "D:/LTX-2-work",
+      "modelFiles": {
+        "transformerPath": "D:/models/ltx-2/transformer.safetensors",
+        "textEncoderPath": "D:/models/ltx-2/text-encoder.safetensors",
+        "videoVaePath": "D:/models/ltx-2/video-vae.safetensors",
+        "audioVaePath": "D:/models/ltx-2/audio-vae.safetensors",
+        "durationHeadPath": "D:/models/ltx-2/duration-head.safetensors",
+        "spatialUpsamplerPath": "D:/models/ltx-2/spatial-upsampler.safetensors"
+      },
+      "maxCentsPerSecond": 0
+    }
+  ]
+  }
+}

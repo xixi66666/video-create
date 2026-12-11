@@ -69,11 +69,19 @@ public class VisualCandidateService {
                 throw bad("API 视频批次须单独选择一个已登记的模型");
             }
             snapshot = MediaApiProfiles.snapshot(p.getAsJsonObject("apiModel"));
-            batch.addProperty("generationSource", MediaApiProfiles.PROVIDER);
+            batch.addProperty("generationSource", snapshot.get("provider").getAsString());
         }
         else if(!modelId.isEmpty()){var model=find(state,"models",modelId);if(!contains(model.getAsJsonArray("capabilities"),kind.equals("IMAGE")?"IMAGE_GENERATION":"VIDEO_GENERATION"))throw bad("模型不支持此候选类型");for(String key:List.of("id","name","provider","remoteModelId","protocol"))snapshot.addProperty(key,string(model,key,200,false));}
         else{snapshot.addProperty("name",string(p,"externalModel",200,true));snapshot.addProperty("provider","MANUAL_IMPORT");}
         var references=new JsonArray();if(p.has("references")){if(!p.get("references").isJsonArray()||p.getAsJsonArray("references").size()>8)throw bad("参考图最多8张");for(var raw:p.getAsJsonArray("references")){var ref=raw.getAsJsonObject();var c=find(w,"candidates",string(ref,"candidateId",100,true));if(!"IMAGE".equals(c.get("mediaKind").getAsString())||"REJECTED".equals(c.get("status").getAsString()))throw bad("请选择未淘汰的图片参考");String role=string(ref,"role",30,true);if(!Set.of("FIRST_FRAME","LAST_FRAME","CHARACTER","STYLE","GENERAL").contains(role))throw bad("参考用途无效");var frozen=new JsonObject();frozen.add("candidateId",c.get("id").deepCopy());frozen.add("fileRef",c.get("fileRef").deepCopy());frozen.add("sha256",c.get("sha256").deepCopy());frozen.addProperty("role",role);references.add(frozen);}}batch.add("references",references);
+        String audioAssetId=string(p,"audioAssetId",100,false);
+        if(!audioAssetId.isEmpty()){
+            var asset=find(state,"assets",audioAssetId);
+            if(!project.get("id").equals(asset.get("projectId"))||!Set.of("audio/wav","audio/x-wav","audio/mpeg","audio/flac").contains(string(asset,"type",120,true)))throw bad("音频参考必须是本作品已入库的音轨");
+            String ref=string(asset,"fileRef",150,true);if(!ref.matches("/api/v1/files/[A-Za-z0-9_-]+"))throw bad("音频参考原件引用无效");
+            var audio=new JsonObject();audio.add("assetId",asset.get("id").deepCopy());audio.addProperty("fileRef",ref);audio.addProperty("sha256",string(asset,"sha256",64,true));audio.addProperty("role","AUDIO");
+            batch.add("audioReference",audio);
+        }
         batch.add("modelSnapshot",snapshot);String source=string(p,"sourceBatchId",100,false);if(!source.isEmpty()){if(!find(w,"batches",source).get("needId").equals(need.get("id")))throw bad("来源批次不属于当前需求");batch.addProperty("sourceBatchId",source);}insert(w,"batches",batch,600);
     }
 

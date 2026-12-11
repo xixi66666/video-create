@@ -35,6 +35,7 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 // 【读法提示】本类把工作区当成一份可变 JSON 文档：命令进来 → load 快照 → 就地改 → 整体写回。
@@ -407,6 +408,27 @@ public class WorkspaceService {
         // 与所有写命令相同的 CAS 收尾。
         if(mapper.updateWorkspace("local",state.toString(),version)!=1)throw new BusinessException(409,"保存冲突，请刷新后重试。");
         return state;
+    }
+    /**
+     * 更新作品内的外部制作工具绑定/审片回传记录。
+     *
+     * <p>只允许服务端集成层调用：仍使用同一把工作区锁与 version CAS，客户端可传入读取时的
+     * expectedVersion 以拒绝过期写入；传 -1 表示服务端内部读回（例如 Kitsu 评论轮询）。</p>
+     */
+    @Transactional
+    public JsonObject updateProductionTools(String projectId,long expectedVersion,Consumer<JsonObject> mutation){
+        return withWorkspaceLock(()->{
+            var state=load();long version=state.get("version").getAsLong();
+            if(expectedVersion>=0&&expectedVersion!=version)throw new BusinessException(409,"工作区已在其他窗口更新，请刷新后重试。");
+            var project=find(state.getAsJsonArray("projects"),projectId);
+            if(project==null)throw new BusinessException(404,"作品不存在");
+            var tools=ensureObject(project,"productionTools");
+            mutation.accept(tools);
+            tools.addProperty("updatedAt",now());
+            state.addProperty("version",version+1);
+            if(mapper.updateWorkspace("local",state.toString(),version)!=1)throw new BusinessException(409,"保存冲突，请刷新后重试。");
+            return state;
+        });
     }
     /**
      * 执行一条工作区命令（唯一写入口）。

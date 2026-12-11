@@ -5,6 +5,12 @@ export interface MediaApiProfile {
   name:string
   protocol:string
   remoteModelId:string
+  provider?:'MEDIA_API'|'SELF_HOSTED_LTX'
+  pipelineModule?:string
+  pipelineVersion?:string
+  pipelineMode?:string
+  frameRate?:number
+  readiness?:string
   mediaKind:MediaKind
   maxCount:number
   supportsSeed:boolean
@@ -25,7 +31,15 @@ export interface VisualReadiness {
 }
 
 export function usesMediaApi(batch?:VisualBatch) {
+  return batch?.generationSource === 'MEDIA_API' || batch?.generationSource === 'SELF_HOSTED_LTX'
+}
+
+export function usesCloudMediaApi(batch?:VisualBatch) {
   return batch?.generationSource === 'MEDIA_API'
+}
+
+export function usesLtx(batch?:VisualBatch) {
+  return batch?.generationSource === 'SELF_HOSTED_LTX'
 }
 
 export class VisualApiError extends Error {

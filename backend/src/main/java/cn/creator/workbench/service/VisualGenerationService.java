@@ -59,15 +59,29 @@ public class VisualGenerationService {
         if (batch.getAsJsonObject("parameters").has("localComfyTemplateId")) throw bad("本机模板批次请使用本机镜头抽卡");
         String kind = text(batch, "mediaKind");
         boolean apiBatch = MediaApiProfiles.isApiBatch(batch);
-        if (!apiBatch && ready.has("profiles")) throw bad("当前执行端需要在新批次中选择已登记的 API 模型");
+        boolean cloudBatch = MediaApiProfiles.isCloudBatch(batch);
+        if (!apiBatch && ready.has("profiles")) throw bad("当前执行端需要在新批次中选择已登记的模型");
         var profile = apiBatch ? MediaApiProfiles.require(ready, batch) : ready;
-        if (apiBatch && !authorized) throw bad("请确认提示词和首帧参考将发送至云端并可能计费");
+        if (MediaApiProfiles.isLtxBatch(batch) && !MediaApiProfiles.LTX_PROTOCOL.equals(text(profile, "protocol"))) {
+            throw bad("自托管批次必须绑定 LTX 官方管线档案");
+        }
+        if (MediaApiProfiles.isCloudBatch(batch) && MediaApiProfiles.LTX_PROTOCOL.equals(text(profile, "protocol"))) {
+            throw bad("云端批次不能绑定自托管 LTX 档案；请重建批次");
+        }
+        if (apiBatch && !authorized) {
+            throw bad(cloudBatch ? "请确认提示词和首帧参考将发送至云端并可能计费"
+                    : "请确认将使用已登记的本机/自托管 LTX 运行端");
+        }
         if (!ready.has("mediaKinds") || !ready.getAsJsonArray("mediaKinds").contains(new JsonPrimitive(kind))) {
             throw bad("执行端不支持此素材类型");
         }
         if (seed != null && !new JsonPrimitive(true).equals(profile.get("supportsSeed"))) throw bad("此执行端不支持指定 seed");
         var batchReferences = batch.has("references") ? batch.getAsJsonArray("references") : new JsonArray();
-        long apiReferenceLimit = apiBatch ? MediaApiProfiles.validate(profile, batch, batchReferences, count, ceiling) : 0;
+        var audioReference = batch.has("audioReference") && batch.get("audioReference").isJsonObject()
+                ? batch.getAsJsonObject("audioReference").deepCopy() : null;
+        var validationReferences = batchReferences.deepCopy();
+        if (audioReference != null) validationReferences.add(audioReference);
+        long apiReferenceLimit = apiBatch ? MediaApiProfiles.validate(profile, batch, validationReferences, count, ceiling) : 0;
         long reserved=0;for(var item:w.getAsJsonArray("candidates")){var c=item.getAsJsonObject();if(batch.get("id").equals(c.get("batchId")))reserved+=c.get("costCents").getAsLong();}for(var job:jobs.list(projectId))if(job.getBatchId().equals(batchId)&&!job.getState().equals("SUCCEEDED")&&!(Set.of("FAILED","CANCELLED").contains(job.getState())&&job.getSubmittedAt()==null))reserved+=JsonParser.parseString(job.getPayload()).getAsJsonObject().get("maxCostCents").getAsLong();if(reserved+ceiling*count>batch.get("budgetCents").getAsLong())throw bad("已登记费用与待执行预留超过批次预算");
         var references = new JsonArray();
         for (var raw : batchReferences) {
@@ -80,6 +94,19 @@ public class VisualGenerationService {
             media.verify(file);
             if (!file.getSha256().equals(text(ref, "sha256"))) throw bad("参考原件校验值不匹配");
             references.add(ref.deepCopy());
+        }
+        if (audioReference != null) {
+            if (!apiBatch || !MediaApiProfiles.LTX_PROTOCOL.equals(text(profile, "protocol"))) {
+                throw bad("只有登记为 LTX 自托管模式的批次可以使用音频驱动");
+            }
+            var file = media.find(fileId(text(audioReference, "fileRef")));
+            if (!Set.of("audio/wav", "audio/x-wav", "audio/mpeg", "audio/flac").contains(file.getMediaType())
+                    || file.getByteSize() > 50L * 1024 * 1024) {
+                throw bad("音频驱动参考须为不超过 50MB 的 WAV/MP3/FLAC 音轨");
+            }
+            media.verify(file);
+            if (!file.getSha256().equals(text(audioReference, "sha256"))) throw bad("音频参考原件校验值不匹配");
+            references.add(audioReference);
         }
         if (apiBatch) {
             media.requireDatabaseStorage();
@@ -101,8 +128,8 @@ public class VisualGenerationService {
             var job=require(id);String next;
             if(action.equals("CANCEL")){
                 if(Set.of("SUCCEEDED","FAILED","CANCELLED","CANCEL_REQUESTED").contains(job.getState()))return summary(job);
-                if (!"QUEUED".equals(job.getState()) && MediaApiProfiles.isApiJob(payload(job))) {
-                    throw new BusinessException(409, "此 API 无法撤销已提交的生成任务，可继续查询原任务");
+                if (!"QUEUED".equals(job.getState()) && MediaApiProfiles.isCloudJob(payload(job))) {
+                    throw new BusinessException(409, "云端 API 无法撤销已提交的生成任务，可继续查询原任务");
                 }
                 next=job.getState().equals("QUEUED")?"CANCELLED":"CANCEL_REQUESTED";
             }else if(action.equals("RECOVER")){
@@ -120,10 +147,12 @@ public class VisualGenerationService {
     public void dispatch(){if(!executor.configured()||!dispatching.compareAndSet(false,true))return;try{for(var job:jobs.pending())process(job);}finally{dispatching.set(false);}}
     void process(VisualJobRecord job){
         boolean apiJob = false;
+        boolean ltxJob = false;
         boolean sent = false;
         try{
             var payload = payload(job);
             apiJob = MediaApiProfiles.isApiJob(payload);
+            ltxJob = MediaApiProfiles.isLtxJob(payload);
             if(job.getState().equals("QUEUED")){
                 // 正式执行前再次检查项目状态、制作依赖与 G03，后台不会跨过人工拍板。
                 var project=find(workspace.load(),"projects",job.getProjectId());
@@ -134,12 +163,21 @@ public class VisualGenerationService {
                 }
                 var references=payload.getAsJsonArray("references");
                 if (apiJob) {
-                    // 首帧只在这一条内部请求传输，任务快照仍只保留素材引用和哈希。
                     int limit = payload.remove("apiReferenceLimit").getAsInt();
+                    int index = 0;
                     for (var raw : references) {
                         var ref = raw.getAsJsonObject();
-                        ref.addProperty("dataBase64", Base64.getEncoder().encodeToString(referenceBytes(ref, limit)));
-                        ref.remove("fileRef");
+                        if (ltxJob) {
+                            // LTX 使用 Worker 的二进制 input 协议，避免把 50MB 音频塞进 8MB JSON。
+                            int referenceLimit = "AUDIO".equals(text(ref, "role")) ? 50 * 1024 * 1024 : limit;
+                            String inputId = ltxInputId(ref, index++);
+                            executor.uploadInput(job.getId(), inputId, referenceBytes(ref, referenceLimit));
+                            ref.remove("fileRef");
+                            ref.addProperty("inputId", inputId);
+                        } else {
+                            ref.addProperty("dataBase64", Base64.getEncoder().encodeToString(referenceBytes(ref, limit)));
+                            ref.remove("fileRef");
+                        }
                     }
                     var options = payload.getAsJsonObject("parameters");
                     options.addProperty("durationSeconds", options.get("durationSeconds").getAsInt());
@@ -193,6 +231,15 @@ public class VisualGenerationService {
             }
         }
     }
+    private static String ltxInputId(JsonObject ref, int index) {
+        for (String key : List.of("candidateId", "assetId")) {
+            var value = ref.get(key);
+            if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()
+                    && value.getAsString().matches("[A-Za-z0-9_-]{1,100}")) return value.getAsString();
+        }
+        return "ref_" + index;
+    }
+
     private byte[] referenceBytes(JsonObject ref, int limit) throws IOException {
         var file = media.find(fileId(text(ref, "fileRef")));
         if (file.getByteSize() > limit || !file.getSha256().equals(text(ref, "sha256"))) {
@@ -326,7 +373,7 @@ public class VisualGenerationService {
     }
     private boolean change(VisualJobRecord job,String state,String error){if(error!=null&&error.length()>500)error=error.substring(0,500);if(jobs.state(job.getId(),job.getState(),state,error,now())==1){job.setState(state);job.setError(error);return true;}return false;}
     private VisualJobRecord require(String id){if(!id.matches("draw_[A-Za-z0-9_-]{8,85}"))throw bad("任务编号无效");var job=jobs.find(id);if(job==null)throw new BusinessException(404,"生成任务不存在");return job;}
-    private static JsonObject summary(VisualJobRecord job){var d=new JsonObject();d.addProperty("id",job.getId());d.addProperty("projectId",job.getProjectId());d.addProperty("needId",job.getNeedId());d.addProperty("batchId",job.getBatchId());d.addProperty("state",job.getState());d.addProperty("createdAt",job.getCreatedAt());if(job.getError()!=null)d.addProperty("error",job.getError());var p=payload(job);d.addProperty("maxCostCents",p.get("maxCostCents").getAsLong());if(p.has("seed"))d.add("seed",p.get("seed"));if (MediaApiProfiles.isApiJob(p)) d.addProperty("supportsCancel", "QUEUED".equals(job.getState()));return d;}
+    private static JsonObject summary(VisualJobRecord job){var d=new JsonObject();d.addProperty("id",job.getId());d.addProperty("projectId",job.getProjectId());d.addProperty("needId",job.getNeedId());d.addProperty("batchId",job.getBatchId());d.addProperty("state",job.getState());d.addProperty("createdAt",job.getCreatedAt());if(job.getError()!=null)d.addProperty("error",job.getError());var p=payload(job);d.addProperty("maxCostCents",p.get("maxCostCents").getAsLong());if(p.has("seed"))d.add("seed",p.get("seed"));if (MediaApiProfiles.isCloudJob(p)) d.addProperty("supportsCancel", "QUEUED".equals(job.getState()));else if (MediaApiProfiles.isLtxBatch(p.getAsJsonObject("batch"))) d.addProperty("supportsCancel", Set.of("QUEUED","SUBMITTED","RUNNING").contains(job.getState()));return d;}
     private static JsonObject find(JsonObject parent,String key,String id){for(var raw:parent.getAsJsonArray(key)){var x=raw.getAsJsonObject();if(id.equals(x.get("id").getAsString()))return x;}throw bad("对应的"+key+"记录不存在");}
     private static String text(JsonObject p,String key){var v=p.get(key);if(v==null||!v.isJsonPrimitive()||!v.getAsJsonPrimitive().isString()||v.getAsString().isBlank()||v.getAsString().length()>10000)throw bad(key+"无效");return v.getAsString();}
     private static long number(JsonObject p,String key,long max){try{var v=p.get(key);if(v==null||!v.isJsonPrimitive()||!v.getAsJsonPrimitive().isNumber())throw bad(key+"须为整数");long n=v.getAsBigDecimal().longValueExact();if(n<0||n>max)throw bad(key+"超出范围");return n;}catch(ArithmeticException e){throw bad(key+"须为整数");}}

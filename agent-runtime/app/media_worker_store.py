@@ -40,6 +40,15 @@ class MediaWorkerStore:
             )
             db.commit()
 
+    def cancelled(self, job_id):
+        with connect() as db, db.cursor() as cursor:
+            cursor.execute(
+                """UPDATE creator_media_worker_job SET state='CANCELLED'
+                   WHERE id=%s AND state IN ('SUBMITTING', 'RUNNING')""",
+                (job_id,),
+            )
+            db.commit()
+
     def failed(self, job_id, state, message):
         with connect() as db, db.cursor() as cursor:
             cursor.execute(

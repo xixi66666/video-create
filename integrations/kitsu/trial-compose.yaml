@@ -1,0 +1,18 @@
+# 仅用于隔离联调，不得作为正式自托管。
+# 该官方试用镜像包含演示账号与邮件捕获服务，生产环境必须按 Zou/Kitsu 官方部署文档
+# 安装 PostgreSQL、Redis、FFmpeg，并使用独立凭据与持久化。
+services:
+  kitsu-trial:
+    image: cgwire/cgwire:1.0.83-1.1.8-01
+    container_name: creator-kitsu-trial
+    init: true
+    ports:
+      - "127.0.0.1:8012:80"
+      - "127.0.0.1:1080:1080"
+    environment:
+      # 由部署环境注入；不要写入仓库或浏览器。
+      SECRET_KEY: "${KITSU_SECRET_KEY:-}"
+    volumes:
+      - "./data/postgres:/var/lib/postgresql"
+      - "./data/previews:/opt/zou/previews"
+    restart: "no"

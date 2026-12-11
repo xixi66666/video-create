@@ -39,9 +39,20 @@ class VisualCandidateServiceTest {
         assertTrue(prompt.startsWith("洞底冷光"));
         assertTrue(prompt.contains("动作：抱拳、低头，轻唤师父。"));
         assertTrue(prompt.contains("景别：中景"));
-        assertTrue(prompt.contains("接点：接下一场"));
+        assertTrue(prompt.contains("接点（剪辑参考"));
         assertTrue(prompt.contains("人物表演（严格按以下顺序执行"));
         assertTrue(prompt.contains("1. 人物：燕道士；触发时机：听到对方说完；可见动作：先看向来人停半拍，抱拳，低头后轻唤师父"));
+        assertTrue(prompt.contains("镜头任务：确认拜师"));
+        assertTrue(prompt.contains("机位与角度：洞穴低机位略仰"));
+        assertTrue(prompt.contains("构图与取景：人物居中，留出洞口微光"));
+        assertTrue(prompt.contains("运镜：固定机位，不推拉"));
+        assertTrue(prompt.contains("连续性：保持右肩朝洞口，袖口破损位置不变"));
+        assertTrue(prompt.contains("起始画面：燕道士双手垂在身侧，视线落在来人脸上"));
+        assertTrue(prompt.contains("结束画面：双手抱拳停在胸前，低头，嘴唇合拢"));
+        assertTrue(prompt.contains("接点（剪辑参考；本镜生成描述以该镜结束画面为止，不要求生成下一镜）：接下一场"));
+        assertTrue(prompt.contains("机位、动作顺序和结束画面以本镜制作要求为准。"));
+        assertTrue(prompt.indexOf("起始画面：")<prompt.indexOf("动作："));
+        assertTrue(prompt.indexOf("1. 人物：")<prompt.indexOf("结束画面："));
         var shot=saved.getAsJsonObject("storyboardShot");
         assertEquals("S02",shot.get("id").getAsString());
         assertEquals("抱拳、低头，轻唤师父。",shot.get("action").getAsString());
@@ -49,8 +60,17 @@ class VisualCandidateServiceTest {
         assertEquals("洞底冷光。",shot.get("prompt").getAsString());
         assertEquals(1,shot.getAsJsonArray("performance").size());
         assertEquals("燕道士",shot.getAsJsonArray("performance").get(0).getAsJsonObject().get("actor").getAsString());
+        var savedSpec=shot.getAsJsonObject("productionSpec");
+        assertTrue(savedSpec.get("keyShot").getAsBoolean());
+        assertEquals("双手抱拳停在胸前，低头，嘴唇合拢",savedSpec.get("endState").getAsString());
+        command("CREATE_VISUAL_NEED",json("{\"id\":\"shotneed29\",\"title\":\"辅助镜头\",\"productionNodeId\":\"N29\",\"shotId\":\"S02\"}"));
+        command("CREATE_VISUAL_BATCH",json("{\"id\":\"shotbatch29\",\"needId\":\"shotneed29\",\"mediaKind\":\"VIDEO\",\"prompt\":\"辅助冷光\",\"externalModel\":\"fixture\",\"parameters\":{},\"budgetCents\":0}"));
+        var saved29=project().getAsJsonObject("visualWorkbench").getAsJsonArray("batches").asList().stream().map(JsonElement::getAsJsonObject).filter(item->item.get("id").getAsString().equals("shotbatch29")).findFirst().orElseThrow();
+        assertTrue(saved29.get("prompt").getAsString().contains("结束画面：双手抱拳停在胸前，低头，嘴唇合拢"));
         var plain=json("{\"action\":\"动作\",\"framing\":\"景别\",\"transition\":\"接点\"}");
         assertEquals("动作：动作\n景别：景别\n接点：接点",ProductionScript.shotPrompt(plain));
+        var prompted=json("{\"prompt\":\"旧提示\",\"action\":\"动作\",\"framing\":\"景别\",\"transition\":\"接点\"}");
+        assertEquals("旧提示\n动作：动作\n景别：景别\n接点：接点",ProductionScript.shotPrompt(prompted));
 
         var invalid=JsonParser.parseString(n24Text()).getAsJsonObject();
         var entry=invalid.getAsJsonArray("shots").get(1).getAsJsonObject().getAsJsonArray("performance").get(0).getAsJsonObject();
@@ -60,6 +80,42 @@ class VisualCandidateServiceTest {
         assertTrue(error.getMessage().contains("actor"));
         entry.addProperty("actor","燕道士");entry.addProperty("cue"," ");
         assertTrue(assertThrows(BusinessException.class,()->ProductionScript.validate(project(),"N24",invalid.toString())).getMessage().contains("cue"));
+    }
+
+    @Test void productionSpecTypeErrorsAndKeyShotEndStateAreReportedByShotAndField() {
+        completeStoryboardNodes();
+        var body=json(n24Text());
+        var shot=body.getAsJsonArray("shots").get(1).getAsJsonObject();
+        var spec=shot.getAsJsonObject("productionSpec");
+        spec.addProperty("endState"," ");
+        var error=assertThrows(BusinessException.class,()->ProductionScript.validate(project(),"N24",body.toString()));
+        assertEquals(400,error.getStatus());
+        assertTrue(error.getMessage().contains("N24 镜头 S02"));
+        assertTrue(error.getMessage().contains("productionSpec.endState"));
+        spec.addProperty("endState","手停在胸前");
+        assertDoesNotThrow(()->{ProductionScript.validate(project(),"N24",body.toString());});
+        spec.addProperty("keyShot","true");
+        error=assertThrows(BusinessException.class,()->ProductionScript.validate(project(),"N24",body.toString()));
+        assertTrue(error.getMessage().contains("productionSpec.keyShot"));
+        spec.addProperty("keyShot",true);
+        spec.addProperty("cameraMovement",7);
+        error=assertThrows(BusinessException.class,()->ProductionScript.validate(project(),"N24",body.toString()));
+        assertTrue(error.getMessage().contains("N24 镜头 S02"));
+        assertTrue(error.getMessage().contains("productionSpec.cameraMovement"));
+        spec.addProperty("cameraMovement","固定");
+        shot.addProperty("productionSpec","bad");
+        error=assertThrows(BusinessException.class,()->ProductionScript.validate(project(),"N24",body.toString()));
+        assertTrue(error.getMessage().contains("N24 镜头 S02"));
+        assertTrue(error.getMessage().contains("productionSpec"));
+        spec=json("{\"keyShot\":false,\"purpose\":\"\",\"endState\":\" \"}");
+        shot.add("productionSpec",spec);
+        assertDoesNotThrow(()->{ProductionScript.validate(project(),"N24",body.toString());});
+        shot.add("productionSpec",new JsonObject());
+        assertDoesNotThrow(()->{ProductionScript.validate(project(),"N24",body.toString());});
+        spec=json("{\"keyShot\":true,\"endState\":\"待补\"}");
+        shot.add("productionSpec",spec);
+        error=assertThrows(BusinessException.class,()->ProductionScript.validate(project(),"N24",body.toString()));
+        assertTrue(error.getMessage().contains("productionSpec.endState"));
     }
 
     private void completeStoryboardNodes(){
@@ -83,7 +139,7 @@ class VisualCandidateServiceTest {
     }
     private static String n24Text(){
         return """
-            {"shots":[{"id":"S01","action":"眼神停半拍。","framing":"近景","durationMs":800,"source":"生成","transition":"切到抱拳","prompt":"洞底微光。","dialogue":[],"performance":[]},{"id":"S02","action":"抱拳、低头，轻唤师父。","framing":"中景","durationMs":1400,"source":"生成","transition":"接下一场","prompt":"洞底冷光。","dialogue":[{"line":1,"speaker":"燕道士","text":"师父。"}],"performance":[{"actor":"燕道士","cue":"听到对方说完","action":"先看向来人停半拍，抱拳，低头后轻唤师父"}]}],"assetNeeds":[],"styleGuideRef":"洞底冷光","animaticRef":"不适用：隔离测试","hardShotTest":"不适用：隔离测试"}
+            {"shots":[{"id":"S01","action":"眼神停半拍。","framing":"近景","durationMs":800,"source":"生成","transition":"切到抱拳","prompt":"洞底微光。","dialogue":[],"performance":[]},{"id":"S02","action":"抱拳、低头，轻唤师父。","framing":"中景","durationMs":1400,"source":"生成","transition":"接下一场","prompt":"洞底冷光。","dialogue":[{"line":1,"speaker":"燕道士","text":"师父。"}],"performance":[{"actor":"燕道士","cue":"听到对方说完","action":"先看向来人停半拍，抱拳，低头后轻唤师父"}],"productionSpec":{"keyShot":true,"purpose":"确认拜师","cameraPosition":"洞穴低机位略仰","composition":"人物居中，留出洞口微光","cameraMovement":"固定机位，不推拉","continuity":"保持右肩朝洞口，袖口破损位置不变","startState":"燕道士双手垂在身侧，视线落在来人脸上","endState":"双手抱拳停在胸前，低头，嘴唇合拢"}}],"assetNeeds":[],"styleGuideRef":"洞底冷光","animaticRef":"不适用：隔离测试","hardShotTest":"不适用：隔离测试"}
             """.strip();
     }
 
