@@ -1,4 +1,4 @@
-﻿# 用 Codex（GPT-6.2）产出设计稿，供 DSH 实现。
+﻿# 用 Codex 只读生成设计稿，供 DSH 实现。
 # 只读运行：Codex 不得改文件；产物落在 .handoff/<slug>/ 下。
 # 用法：
 #   pwsh -File scripts/agents/codex-design.ps1 -Brief "要实现什么" -Slug "my-task"
@@ -7,9 +7,9 @@ param(
     [string]$Brief,
     [string]$BriefFile,
     [string]$Slug,
-    [string]$Model = 'gpt-6.2-sol',
+    [string]$Model = 'gpt-6.3-astra',
     [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
-    [string]$Codex = 'C:\Users\WINDOWS\AppData\Local\OpenAI\Codex\bin\45e749ac65b97f3a\codex.exe',
+    [string]$Codex = (Get-Command codex.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1 -ExpandProperty Source),
     [int]$TimeoutSeconds = 900
 )
 

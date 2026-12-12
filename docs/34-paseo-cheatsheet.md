@@ -30,9 +30,9 @@ daemon（后台服务，默认 127.0.0.1:6767）
 | daemon 日志 | `C:\Users\WINDOWS\.paseo\daemon.log` |
 | 项目 | `video` → `D:\Code\Java_Code\video` |
 | 工作区 | `设计台`（local 隔离） |
-| Codex | 0.173.0-alpha.4.1，8 个模型，最高 `gpt-6.2-sol` |
+| Codex | 模型目录按当前 CLI 与账号检查，见下方命令 |
 | OpenCode | 1.18.16，44 个模型（`opencode-go/*`） |
-| 已存 profile | `GPT-6.2-Sol`（设计）、`DeepSeek V4.1 Flash 1017`（实现） |
+| 已存 profile | `GPT-6.3-Astra`（设计）、`DeepSeek V4.1 Flash 1017`（实现） |
 | 代理 | `HTTPS_PROXY`/`HTTP_PROXY`=`http://127.0.0.1:33210`，`NO_PROXY`=本地，`NODE_USE_ENV_PROXY`=1 |
 
 Codex 的二进制路径写在 `config.json` 的 `agents.providers.codex.command`。该路径带版本哈希，**Codex App 升级后会失效**，表现为模型数从 8 掉回 5。
@@ -64,7 +64,7 @@ paseo project ls
 paseo workspace ls
 paseo workspace create --isolation local --path <目录> --project <id> --title <名字>
 
-paseo run --provider codex/gpt-6.2-sol --no-wait "<任务>"
+paseo run --provider codex/gpt-6.3-astra --no-wait "<任务>"
 paseo ls -a                           # 含后台与已归档
 paseo inspect <id>                    # 详情
 paseo wait <id>                       # 等它空闲
