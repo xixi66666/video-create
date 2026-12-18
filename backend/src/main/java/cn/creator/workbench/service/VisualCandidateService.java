@@ -22,6 +22,7 @@ public class VisualCandidateService {
             case "REMOVE_EMPTY_VISUAL_NEED" -> {var need=find(w,"needs",string(p,"needId",100,true));if(has(w,"batches","needId",need.get("id"))||has(w,"placements","needId",need.get("id")))throw bad("已有批次或采用历史的需求不能删除");w.getAsJsonArray("needs").remove(need);yield Set.of();}
             case "CREATE_VISUAL_BATCH" -> {createBatch(state,project,w,p);yield Set.of();}
             case "SAVE_VISUAL_CHARACTER" -> {saveCharacter(w,p);yield Set.of();}
+            case "IMPORT_PROFILE_CHARACTER" -> {importProfileCharacter(state,project,w,p);yield Set.of();}
             case "IMPORT_VISUAL_CANDIDATE" -> {importCandidate(state,project,w,p);yield Set.of();}
             case "SET_VISUAL_CANDIDATE_STATUS" -> {var candidate=find(w,"candidates",string(p,"candidateId",100,true));String status=string(p,"status",20,true);if(!Set.of("PENDING","KEPT","REJECTED").contains(status))throw bad("候选状态无效");if(status.equals("REJECTED")&&hasActive(w,"candidateId",candidate.get("id")))throw bad("正在使用的候选不能淘汰，请先撤销或替换采用");candidate.addProperty("status",status);yield Set.of();}
             case "ADOPT_VISUAL_CANDIDATE" -> adopt(w,p);
@@ -95,6 +96,7 @@ public class VisualCandidateService {
                 if(local?!Set.of("CHARACTER","STYLE","GENERAL").contains(role):!Set.of("FIRST_FRAME","LAST_FRAME","CHARACTER","STYLE","GENERAL").contains(role))throw bad("参考用途无效");
                 var frozen=new JsonObject();
                 JsonObject referenceSnapshot=null;
+                if(!local&&hasProfileOrigin(c))throw bad("来自角色档案的候选仅支持本机角色视图引用");
                 if(local){
                     Set<String> seen=new HashSet<>();for(var previous:references)seen.add(previous.getAsJsonObject().get("candidateId").getAsString());
                     if(!seen.add(c.get("id").getAsString()))throw bad("参考候选不能重复");
@@ -108,9 +110,12 @@ public class VisualCandidateService {
                         var character=findCharacter(w,characterId);
                         JsonElement chosen=character.has("views")&&character.get("views").isJsonObject()?character.getAsJsonObject("views").get(view):null;
                         if(chosen==null||!chosen.isJsonPrimitive()||!chosen.getAsJsonPrimitive().isString()||!c.get("id").getAsString().equals(chosen.getAsString()))throw bad("所选图片不是该角色对应视图");
+                        CharacterProfileService.requireProfileReference(state,w,project.get("id").getAsString(),character,view,c,mapper,"");
                         frozen.addProperty("characterId",characterId);
                         frozen.addProperty("view",view);
                         referenceSnapshot=characterSnapshot(character);
+                    }else if(hasProfileOrigin(c)){
+                        throw bad("来自角色档案的候选须通过角色库视图引用，不能直接使用候选编号");
                     }
                 }
                 frozen.add("candidateId",c.get("id").deepCopy());
@@ -177,6 +182,235 @@ public class VisualCandidateService {
         value.addProperty("active",true);value.addProperty("createdAt",now());insert(w,"placements",value,2000);if(replaced!=null){replaced.addProperty("active",false);replaced.add("supersededBy",value.get("id").deepCopy());}candidate.addProperty("status","KEPT");return changed(w,need);
     }
 
+    private void importProfileCharacter(JsonObject state,JsonObject project,JsonObject w,JsonObject p){
+        String projectId=project.get("id").getAsString();
+        String profileId=string(p,"profileId",100,true);
+        if(!profileId.matches("[A-Za-z0-9_-]+"))throw bad("人物档案编号无效");
+        long profileRevision=validProfileRevision(p.get("profileRevision"));
+        var profile=CharacterProfileService.requireProfile(state,profileId,profileRevision,"");
+        var views=CharacterProfileService.requireAuthorizedProfileViews(state,profile,mapper,"");
+        String name=CharacterProfileService.importProfileName(profile);
+        String description=CharacterProfileService.importProfileDescription(profile);
+        if(!w.has("characters")||!w.get("characters").isJsonArray())w.add("characters",new JsonArray());
+        JsonArray characters=w.getAsJsonArray("characters");
+        JsonObject existing=null;
+        for(var item:characters){
+            if(!item.isJsonObject())throw bad("角色记录格式异常");
+            var character=item.getAsJsonObject();
+            String boundProfileId=optionalStoredText(character,"profileId");
+            if(profileId.equals(boundProfileId)){
+                if(existing!=null)throw new BusinessException(409,"作品内存在重复的导入角色记录，请先核对");
+                existing=character;
+            }else if(profileId.equals(optionalStoredText(character,"id"))&&boundProfileId.isEmpty()){
+                throw new BusinessException(409,"角色编号与现有作品角色冲突，无法导入该人物档案");
+            }
+        }
+        if(existing!=null){
+            long existingRevision=storedProfileRevision(existing);
+            if(existingRevision>profileRevision)throw new BusinessException(409,"作品已导入更高版本 v"+existingRevision+"，不能用旧版 v"+profileRevision+" 覆盖");
+            if(existingRevision==profileRevision&&CharacterProfileService.profileCharacterMatches(state,w,projectId,existing,views))return;
+        }
+        for(var item:characters){
+            if(!item.isJsonObject())continue;
+            var character=item.getAsJsonObject();
+            if(character==existing)continue;
+            if(name.equals(optionalStoredText(character,"name")))throw bad("同一作品内角色名称不能重复");
+        }
+        var assetsValue=state.get("assets");
+        if(assetsValue==null||!assetsValue.isJsonArray())throw new BusinessException(409,"素材数据异常，请刷新后重试");
+        var sourceAssets=new ArrayList<JsonObject>();
+        var sourceFiles=new ArrayList<cn.creator.workbench.persistence.MediaRecord>();
+        for(var entry:views.entrySet()){
+            var sourceAsset=CharacterProfileService.findAsset(assetsValue.getAsJsonArray(),entry.getValue());
+            sourceAssets.add(sourceAsset);
+            sourceFiles.add(CharacterProfileService.requireImportablePortrait(state,sourceAsset,mapper));
+        }
+        var importBatch=ensureProfileImportBatch(w);
+        var newViews=new JsonObject();
+        int index=0;
+        for(var entry:views.entrySet()){
+            String view=entry.getKey(),sourceAssetId=entry.getValue();
+            var sourceAsset=sourceAssets.get(index);
+            var sourceFile=sourceFiles.get(index);
+            index++;
+            var localAsset=ensureLocalProfileAsset(state,projectId,sourceAsset,mapper);
+            var localFile=CharacterProfileService.requireImportablePortrait(state,localAsset,mapper);
+            if(!localFile.getSha256().equals(sourceFile.getSha256())
+                    ||!CharacterProfileService.assetText(localAsset,"fileRef",150).equals(CharacterProfileService.assetText(sourceAsset,"fileRef",150))){
+                throw new BusinessException(409,"肖像素材已替换，请重新导入");
+            }
+            CharacterProfileService.requireSamePortraitSource(state,sourceAsset,localAsset,"视图「"+viewLabel(view)+"」");
+            String candidateId=uniqueCandidateId(w);
+            var candidate=new JsonObject();
+            candidate.addProperty("id",candidateId);
+            candidate.add("needId",importBatch.get("needId").deepCopy());
+            candidate.add("batchId",importBatch.get("id").deepCopy());
+            candidate.add("assetId",localAsset.get("id").deepCopy());
+            candidate.addProperty("fileRef",CharacterProfileService.assetText(localAsset,"fileRef",150));
+            candidate.addProperty("sha256",localFile.getSha256());
+            candidate.addProperty("mediaKind","IMAGE");
+            candidate.addProperty("seed","");
+            candidate.addProperty("costCents",0);
+            candidate.addProperty("note","从个人角色档案 "+profileId+" v"+profileRevision+" 导入的"+viewLabel(view)+"视图");
+            candidate.addProperty("status","PENDING");
+            candidate.addProperty("createdAt",now());
+            var origin=new JsonObject();
+            origin.addProperty("profileId",profileId);
+            origin.addProperty("profileRevision",profileRevision);
+            origin.addProperty("profileAssetId",sourceAssetId);
+            origin.addProperty("view",view);
+            candidate.add("profileOrigin",origin);
+            validateCandidate(candidate,"IMAGE");
+            insert(w,"candidates",candidate,2000);
+            newViews.addProperty(view,candidateId);
+        }
+        if(existing==null){
+            var character=new JsonObject();
+            character.addProperty("id",profileId);
+            character.addProperty("name",name);
+            character.addProperty("description",description);
+            character.add("views",newViews);
+            character.addProperty("revision",0);
+            character.addProperty("updatedAt",now());
+            character.addProperty("profileId",profileId);
+            character.addProperty("profileRevision",profileRevision);
+            characters.add(character);
+        }else{
+            long revision=existing.has("revision")&&existing.get("revision").isJsonPrimitive()&&existing.get("revision").getAsJsonPrimitive().isNumber()?existing.get("revision").getAsLong():0;
+            existing.addProperty("name",name);
+            existing.addProperty("description",description);
+            existing.add("views",newViews);
+            existing.addProperty("revision",revision+1);
+            existing.addProperty("updatedAt",now());
+            existing.addProperty("profileId",profileId);
+            existing.addProperty("profileRevision",profileRevision);
+        }
+    }
+
+    private JsonObject ensureLocalProfileAsset(JsonObject state,String projectId,JsonObject source,WorkspaceMapper mapper){
+        var assetsValue=state.get("assets");
+        if(assetsValue==null||!assetsValue.isJsonArray())throw new BusinessException(409,"素材数据异常，请刷新后重试");
+        String sourceFileRef=CharacterProfileService.assetText(source,"fileRef",150);
+        if(projectId.equals(CharacterProfileService.assetText(source,"projectId",90)))return source;
+        var existing=findProjectAssetByFileRef(assetsValue.getAsJsonArray(),projectId,sourceFileRef);
+        if(existing!=null)return existing;
+        var payload=new JsonObject();
+        payload.addProperty("assetId",CharacterProfileService.assetText(source,"id",100));
+        payload.addProperty("projectId",projectId);
+        AssetLibrary.apply(state,"REUSE_ASSET",payload,mapper);
+        var reused=findProjectAssetByFileRef(state.getAsJsonArray("assets"),projectId,sourceFileRef);
+        if(reused==null)throw new BusinessException(409,"肖像素材复用失败，请重新导入");
+        return reused;
+    }
+
+    private static JsonObject findProjectAssetByFileRef(JsonArray assets,String projectId,String fileRef){
+        JsonObject found=null;
+        for(var raw:assets){
+            if(raw==null||!raw.isJsonObject())continue;
+            var asset=raw.getAsJsonObject();
+            if(!projectId.equals(CharacterProfileService.assetText(asset,"projectId",90)))continue;
+            if(!fileRef.equals(CharacterProfileService.assetText(asset,"fileRef",150)))continue;
+            if(found!=null)throw new BusinessException(409,"目标作品存在重复原件素材，请先核对");
+            found=asset;
+        }
+        return found;
+    }
+
+    private JsonObject ensureProfileImportBatch(JsonObject w){
+        JsonObject need=null;
+        for(var raw:w.getAsJsonArray("needs")){
+            if(raw!=null&&raw.isJsonObject()&&isTrue(raw.getAsJsonObject().get("profileImport"))){need=raw.getAsJsonObject();break;}
+        }
+        if(need==null){
+            need=new JsonObject();
+            need.addProperty("id",uniqueWorkbenchId(w,"needs","profile_import_need"));
+            need.addProperty("title","角色档案导入（非生成任务）");
+            need.addProperty("description","从个人角色档案导入的肖像视图候选；不是生成任务，不自动完成节点。");
+            need.addProperty("productionNodeId","N27");
+            need.addProperty("revision",0);
+            need.addProperty("createdAt",now());
+            need.addProperty("profileImport",true);
+            insert(w,"needs",need,300);
+        }
+        String needId=need.get("id").getAsString();
+        JsonObject batch=null;
+        for(var raw:w.getAsJsonArray("batches")){
+            if(raw==null||!raw.isJsonObject())continue;
+            var item=raw.getAsJsonObject();
+            if(isTrue(item.get("profileImport"))&&item.has("needId")&&needId.equals(string(item,"needId",100,false))){batch=item;break;}
+        }
+        if(batch==null){
+            batch=new JsonObject();
+            batch.addProperty("id",uniqueWorkbenchId(w,"batches","profile_import_batch"));
+            batch.add("needId",new JsonPrimitive(needId));
+            batch.addProperty("mediaKind","IMAGE");
+            batch.addProperty("prompt","个人角色档案肖像视图导入");
+            var snapshot=new JsonObject();snapshot.addProperty("name","个人角色档案导入");snapshot.addProperty("provider","PROFILE_IMPORT");
+            batch.add("modelSnapshot",snapshot);
+            batch.add("parameters",new JsonObject());
+            batch.addProperty("budgetCents",0);
+            batch.add("references",new JsonArray());
+            batch.addProperty("createdAt",now());
+            batch.addProperty("profileImport",true);
+            insert(w,"batches",batch,600);
+        }
+        return batch;
+    }
+
+    private static String uniqueWorkbenchId(JsonObject w,String list,String base){
+        Set<String> ids=new HashSet<>();
+        for(var raw:w.getAsJsonArray(list))if(raw!=null&&raw.isJsonObject()){var item=raw.getAsJsonObject();if(item.has("id")&&item.get("id").isJsonPrimitive())ids.add(item.get("id").getAsString());}
+        if(!ids.contains(base))return base;
+        for(int i=2;i<10000;i++){String next=base+"_"+i;if(!ids.contains(next))return next;}
+        return base+"_"+UUID.randomUUID().toString().replace("-","");
+    }
+
+    private static String uniqueCandidateId(JsonObject w){
+        Set<String> ids=new HashSet<>();
+        for(var raw:w.getAsJsonArray("candidates"))if(raw!=null&&raw.isJsonObject())ids.add(raw.getAsJsonObject().get("id").getAsString());
+        String id;
+        do{id="candidate_"+UUID.randomUUID().toString().replace("-","");}while(!ids.add(id));
+        return id;
+    }
+
+    private static long validProfileRevision(JsonElement value){
+        if(value==null||value.isJsonNull()||!value.isJsonPrimitive()||!value.getAsJsonPrimitive().isNumber())throw bad("人物档案版本须为有效整数");
+        try{long revision=value.getAsBigDecimal().longValueExact();if(revision<1||revision>1000000000L)throw new ArithmeticException();return revision;}
+        catch(ArithmeticException e){throw bad("人物档案版本须为有效整数");}
+    }
+
+    private static long storedProfileRevision(JsonObject character){
+        var value=character.get("profileRevision");
+        if(value==null||!value.isJsonPrimitive()||!value.getAsJsonPrimitive().isNumber())throw new BusinessException(409,"导入记录缺少有效的来源档案版本，请重新导入");
+        try{long revision=value.getAsBigDecimal().longValueExact();if(revision<1||revision>1000000000L)throw new ArithmeticException();return revision;}
+        catch(ArithmeticException e){throw new BusinessException(409,"导入记录缺少有效的来源档案版本，请重新导入");}
+    }
+
+    private static String optionalStoredText(JsonObject obj,String key){
+        var value=obj.get(key);
+        if(value==null||value.isJsonNull()||!value.isJsonPrimitive()||!value.getAsJsonPrimitive().isString())return "";
+        return value.getAsString().trim();
+    }
+
+    private static String viewLabel(String view){
+        return switch(view){
+            case "front"->"正面";
+            case "side"->"侧面";
+            case "fullBody"->"全身";
+            case "expression"->"表情";
+            case "costume"->"服装";
+            default->view;
+        };
+    }
+
+    private static boolean hasProfileOrigin(JsonObject candidate){
+        return candidate!=null&&candidate.has("profileOrigin")&&!candidate.get("profileOrigin").isJsonNull();
+    }
+
+    private static boolean isTrue(JsonElement value){
+        return value!=null&&value.isJsonPrimitive()&&value.getAsJsonPrimitive().isBoolean()&&value.getAsBoolean();
+    }
+
     private void saveCharacter(JsonObject w,JsonObject p){
         String id=identifier(p,"id");
         String name=string(p,"name",80,true);
@@ -223,6 +457,12 @@ public class VisualCandidateService {
         snapshot.addProperty("name",string(character,"name",80,true));
         snapshot.addProperty("description",string(character,"description",2000,false));
         snapshot.add("revision",character.has("revision")?character.get("revision").deepCopy():new JsonPrimitive(0));
+        if(character.has("profileId")&&!character.get("profileId").isJsonNull()){
+            snapshot.addProperty("profileId",string(character,"profileId",100,true));
+            var profileRevision=character.get("profileRevision");
+            if(profileRevision==null||!profileRevision.isJsonPrimitive()||!profileRevision.getAsJsonPrimitive().isNumber())throw bad("角色档案版本数据异常");
+            try{long revision=profileRevision.getAsBigDecimal().longValueExact();if(revision<1)throw new ArithmeticException();snapshot.addProperty("profileRevision",revision);}catch(ArithmeticException e){throw bad("角色档案版本数据异常");}
+        }
         return snapshot;
     }
     private void validateCandidate(JsonObject candidate,String kind){
@@ -234,6 +474,7 @@ public class VisualCandidateService {
         if(file.getByteSize()<=0||file.getByteSize()>50L*1024*1024)throw bad("候选原件大小超过限制");
         if(!file.getSha256().equals(sha))throw bad("候选原件校验值不匹配");
         if("IMAGE".equals(kind)?!Set.of("image/png","image/jpeg","image/webp").contains(file.getMediaType()):!Set.of("video/mp4","video/webm").contains(file.getMediaType()))throw bad("候选原件类型无效");
+        media.verify(file);
     }
     private static void addVideoDuration(JsonObject frozen,JsonObject candidate){
         if(!candidate.has("durationMs")||candidate.get("durationMs").isJsonNull())return;
@@ -263,6 +504,7 @@ public class VisualCandidateService {
             var candidate=find(w,"candidates",id);
             if(!"VIDEO".equals(candidate.get("mediaKind").getAsString())||"REJECTED".equals(candidate.get("status").getAsString()))throw bad("请选择本作品未淘汰的视频候选");
             validateCandidate(candidate,"VIDEO");
+            if(hasProfileOrigin(candidate))throw bad("来自角色档案的候选须通过角色库视图引用");
             var frozen=new JsonObject();
             frozen.addProperty("candidateId",id);frozen.add("fileRef",candidate.get("fileRef").deepCopy());frozen.add("sha256",candidate.get("sha256").deepCopy());addVideoDuration(frozen,candidate);
             result.add(frozen);
@@ -317,6 +559,7 @@ public class VisualCandidateService {
                     var candidate=find(w,"candidates",id);
                     if(!"IMAGE".equals(candidate.get("mediaKind").getAsString())||"REJECTED".equals(candidate.get("status").getAsString()))throw bad("请选择本作品未淘汰的图片候选");
                     validateCandidate(candidate,"IMAGE");
+                    if(hasProfileOrigin(candidate))throw bad("来自角色档案的候选须通过角色库视图引用，不能直接作为图片引导");
                     frozen.addProperty("kind","IMAGE");frozen.addProperty("frameIndex",frameIndex);frozen.addProperty("candidateId",id);frozen.add("fileRef",candidate.get("fileRef").deepCopy());frozen.add("sha256",candidate.get("sha256").deepCopy());
                     length=1;
                 }
@@ -328,6 +571,7 @@ public class VisualCandidateService {
                     var candidate=find(w,"candidates",id);
                     if(!"VIDEO".equals(candidate.get("mediaKind").getAsString())||"REJECTED".equals(candidate.get("status").getAsString()))throw bad("请选择本作品未淘汰的视频候选");
                     validateCandidate(candidate,"VIDEO");
+                    if(hasProfileOrigin(candidate))throw bad("来自角色档案的候选须通过角色库视图引用");
                     frozen.addProperty("kind","TAIL");frozen.addProperty("frameIndex",frameIndex);frozen.addProperty("clipFrames",clipFrames);frozen.addProperty("candidateId",id);frozen.add("fileRef",candidate.get("fileRef").deepCopy());frozen.add("sha256",candidate.get("sha256").deepCopy());addVideoDuration(frozen,candidate);
                     length=clipFrames;
                 }

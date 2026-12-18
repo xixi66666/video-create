@@ -5,6 +5,7 @@ import Icon from './Icon.vue'
 import Dialog from './Dialog.vue'
 import AssetMetadataDialog from './AssetMetadataDialog.vue'
 import AssetReuseDialog from './AssetReuseDialog.vue'
+import CharacterLibrary from './CharacterLibrary.vue'
 import {assetMetadata,assetTypeKind,collectAssetTags,filterLibraryFolders,groupAssetsByProject,reuseBlockedReason,rightsStatusBadge,rightsStatusNames,RIGHTS_STATUSES,type AssetFilters,type AssetMetadataPayload,type AssetTypeFilter,type AssetTypeKind,type ReuseAssetPayload,type RightsFilter} from '../lib/asset-library'
 import type {Asset} from '../lib/domain'
 
@@ -87,6 +88,8 @@ defineExpose({openUpload})
 </script>
 <template>
 <div class="asset-library">
+ <CharacterLibrary/>
+ <div class="asset-section-divider" role="separator"><span>素材文件与跨作品复用</span></div>
  <input type="file" ref="assetInput" hidden @change="upload">
  <div class="info-strip"><Icon name="HardDrive"/><span>{{serverReady?'素材原件与元数据保存在远端 MySQL 数据库':'远端数据库未连接，不能上传或修改素材；不会改用浏览器本地存储'}}。请保存来源与使用授权，并单独备份数据库。</span><label class="asset-project-link">上传时关联作品<select v-model="libraryProjectId" :disabled="!serverReady"><option value="">不关联</option><option v-for="p in store.actualProjects" :key="p.id" :value="p.id">{{p.title}}</option></select></label></div>
  <div class="asset-toolbar">
@@ -134,6 +137,8 @@ defineExpose({openUpload})
 </div>
 </template>
 <style scoped>
+.asset-section-divider{display:flex;align-items:center;gap:12px;margin:2px 0 18px;color:#7c8575;font-size:11px;font-weight:500;letter-spacing:.02em}
+.asset-section-divider::before,.asset-section-divider::after{content:'';height:1px;background:var(--line);flex:1}
 .asset-toolbar{display:flex;flex-direction:column;gap:10px;margin-bottom:10px}
 .asset-toolbar-main{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .asset-toolbar-main .inline-search{flex:1 1 220px;width:auto;min-width:180px}

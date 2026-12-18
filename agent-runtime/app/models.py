@@ -14,6 +14,42 @@ class ModelConfigurationError(ValueError):
     """由本项目生成、可安全返回的固定配置错误。"""
 
 
+def fixture_n23_fields():
+    """N23 测试模式的可识别模拟数据；仅用于验证字段结构与链路，不代表真实角色判断。"""
+    spoken = (
+        "第1集：FIXTURE 测试试读\n"
+        "测试角色甲：这是 FIXTURE 测试模型模拟的第一句台词，不代表真实内容。\n"
+        "测试角色乙：这是 FIXTURE 测试模型模拟的第二句台词，不是真人配音。\n"
+        "测试角色甲：这是 FIXTURE 测试模型模拟的第三句台词，仅用于验证链路。"
+    )
+    return {
+        "spokenScript": spoken,
+        "pronunciationGuide": [],
+        "timingEstimate": 12,
+        "previewRefs": [],
+        "characterNeeds": [
+            {
+                "speaker": "测试角色甲",
+                "ageGroup": "FIXTURE测试模拟：青年（非真实判断）",
+                "voiceTraits": ["FIXTURE测试模拟：清亮（非真实听感）"],
+                "faceShape": "FIXTURE测试模拟：圆脸（非真实判断）",
+                "appearance": "FIXTURE测试模拟：仅用于验证字段结构，非真实人物描述。",
+                "evidence": "这是 FIXTURE 测试模型模拟的第一句台词",
+                "uncertainties": ["FIXTURE测试模型模拟：未做真实选角、听感或外貌判断。"],
+            },
+            {
+                "speaker": "测试角色乙",
+                "ageGroup": "",
+                "voiceTraits": [],
+                "faceShape": "",
+                "appearance": "",
+                "evidence": "不是真人配音",
+                "uncertainties": ["FIXTURE测试模型模拟：该角色信息未知，字段留空。"],
+            },
+        ],
+    }
+
+
 class FixtureModel(BaseChatModel):
     role: str
     node: dict
@@ -78,10 +114,18 @@ class FixtureModel(BaseChatModel):
                 tool, args = "submit_opinion", {"analysis": "测试会诊意见，仅验证协作链路。",
                     "sources": [], "uncertainties": ["测试模型，未核验事实。"]}
             elif "submit_candidate" in self.names and "submit_candidate" not in used:
+                required_fields = self.node["output"]["requiredFields"]
+                fields = {k: "测试占位：请由创作者补充真实材料" for k in required_fields}
+                uncertainties = ["未调用真实模型；未进行资料检索或媒体制作。"]
+                if self.node.get("id") == "N23":
+                    fields.update(fixture_n23_fields())
+                    for k in required_fields:
+                        fields.setdefault(k, "测试占位：请由创作者补充真实材料")
+                    uncertainties = [*uncertainties, "characterNeeds 为 FIXTURE 测试模型模拟数据，不代表真实角色判断。"]
                 tool, args = "submit_candidate", {
-                    "fields": {k: "测试占位：请由创作者补充真实材料" for k in self.node["output"]["requiredFields"]},
+                    "fields": fields,
                     "body": f"【测试模型产物，不可直接发布】\n{self.node['name']} · 第 {self.attempt + 1} 版\n此内容仅验证真实委派、工具调用、评审和返工链路。",
-                    "sources": [], "uncertainties": ["未调用真实模型；未进行资料检索或媒体制作。"]}
+                    "sources": [], "uncertainties": uncertainties}
                 if self.consultation_comparison:
                     args["consultation_comparison"] = {"summary": "测试会诊意见，仅验证对照链路。", "differences": []}
         message = AIMessage(content="测试步骤已结束", tool_calls=[{"name": tool, "args": args, "id": f"fixture-{len(messages)}"}] if tool else [])

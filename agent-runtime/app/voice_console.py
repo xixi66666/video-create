@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException
-from . import local_voice_config, voice_database, voice_dubbing
+from . import character_sources, commons_portraits, local_voice_config, voice_database, voice_dubbing
 
 ROOT = Path(__file__).resolve().parents[2]
 LIBRARY = Path(os.getenv("VOICELIB_HOME") or ROOT / ".voice-data").expanduser().resolve()
@@ -107,7 +107,49 @@ def python_command():
     return str(python) if python.is_file() else sys.executable
 
 
-def start_job(role_id, args, upload=None):
+def parse_blocked_voice_pairs(data):
+    if "blockedVoicePairs" not in data:
+        return set()
+    raw = data.get("blockedVoicePairs")
+    if not isinstance(raw, list) or len(raw) > 1000:
+        raise HTTPException(400, "禁用声音名单（blockedVoicePairs）格式无效，须为 {roleId, version} 对象数组")
+    pairs = set()
+    for item in raw:
+        if not isinstance(item, dict) or set(item) != {"roleId", "version"}:
+            raise HTTPException(400, "禁用声音名单（blockedVoicePairs）格式无效，须为 {roleId, version} 对象数组")
+        role_id, version = item.get("roleId"), item.get("version")
+        if (not isinstance(role_id, str) or not role_id or len(role_id) > 64
+                or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in role_id)
+                or not isinstance(version, str) or not version or len(version) > 100
+                or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in version)):
+            raise HTTPException(400, "禁用声音名单（blockedVoicePairs）格式无效，须为 {roleId, version} 对象数组")
+        pairs.add((role_id, version))
+    return pairs
+
+
+def voice_pair_blocked(role_id, version, blocked_pairs):
+    return isinstance(role_id, str) and isinstance(version, str) and (role_id, version) in (blocked_pairs or set())
+
+
+def _child_env(library, args):
+    env = dict(os.environ, VOICELIB_HOME=str(library), PYTHONIOENCODING="utf-8")
+    for key in ("CREATOR_VOICE_DB_HOST", "CREATOR_VOICE_DB_PORT", "CREATOR_VOICE_DB_USER",
+                "CREATOR_VOICE_DB_PASSWORD", "CREATOR_VOICE_DB_NAME", "CREATOR_RUNTIME_TOKEN"):
+        env.pop(key, None)
+    keep_mimo = args[0] == "speak"
+    for key in list(env):
+        upper = key.upper()
+        if ("API_KEY" in upper or "APIKEY" in upper or "SECRET" in upper or "TOKEN" in upper
+                or "PASSWORD" in upper or "PASSWD" in upper or "ACCESS_KEY" in upper
+                or upper.endswith("_KEY")):
+            if keep_mimo and upper == "MIMO_API_KEY":
+                continue
+            env.pop(key, None)
+    return env
+
+
+def start_job(role_id, args, upload=None, download=None, require_remote=False, provenance=None,
+              blocked_voice_pairs=None):
     role_path(role_id)
     with LOCK:
         if any(j["status"] in ("queued", "running") for j in JOBS.values()):
@@ -119,6 +161,8 @@ def start_job(role_id, args, upload=None):
         JOBS[job_id].update(status="running", message="正在处理，请稍候")
         try:
             remote = voice_database.enabled()
+            if require_remote and not remote:
+                raise ValueError("未配置远端声音数据库，无法保存角色")
             if remote and args[0] == "select":
                 voice_database.select(role_id, int(args[2]), args[4])
                 JOBS[job_id].update(status="done", message="处理完成")
@@ -132,23 +176,39 @@ def start_job(role_id, args, upload=None):
                     role = voice_database.materialize(role_id, temporary_library)
                     output = role / "samples" / (uuid.uuid4().hex + ".wav")
                     cmd[cmd.index("--out") + 1] = str(output)
-                if upload is not None:
+                payload = download() if download is not None else upload
+                if payload is not None:
                     source = Path(tmp) / "upload.media"
-                    source.write_bytes(upload)
+                    source.write_bytes(payload)
                     cmd = [str(source) if arg == "__UPLOAD__" else arg for arg in cmd]
-                env = dict(os.environ, VOICELIB_HOME=str(temporary_library if remote else LIBRARY), PYTHONIOENCODING="utf-8")
-                for key in ("CREATOR_VOICE_DB_HOST", "CREATOR_VOICE_DB_PORT", "CREATOR_VOICE_DB_USER",
-                            "CREATOR_VOICE_DB_PASSWORD", "CREATOR_VOICE_DB_NAME", "CREATOR_RUNTIME_TOKEN"):
-                    env.pop(key, None)
-                if args[0] != "speak":
-                    env.pop("MIMO_API_KEY", None)
+                if provenance is not None and (not isinstance(payload, (bytes, bytearray)) or not payload):
+                    raise ValueError("缺少授权素材原件，无法保存来源记录")
+                if args[0] == "speak" and blocked_voice_pairs:
+                    card_path = (role / "character.json") if remote else (LIBRARY / role_id / "character.json")
+                    try:
+                        card = json.loads(card_path.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        raise ValueError("角色参考音频不存在或数据无效") from None
+                    if not isinstance(card, dict) or voice_pair_blocked(role_id, card.get("version"), blocked_voice_pairs):
+                        raise ValueError("该声音角色版本已被禁用或授权已撤销，请重新选角")
+                env = _child_env(temporary_library if remote else LIBRARY, args)
                 result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                                         errors="replace", timeout=7200, env=env)
                 if result.returncode:
                     message = (result.stderr or result.stdout).strip().splitlines()
                     raise ValueError(message[-1][:350] if message else "任务失败，请检查本机配音环境")
                 if remote and args[0] == "extract":
-                    voice_database.import_role(temporary_library / role_id)
+                    if provenance is not None:
+                        character_sources.apply_manifest_provenance(temporary_library / role_id, provenance, payload)
+                        try:
+                            voice_database.import_role(temporary_library / role_id)
+                        except HTTPException as exc:
+                            detail = exc.detail if isinstance(exc.detail, str) else "声音角色入库失败，请检查远端数据库后重试"
+                            raise ValueError(detail[:350]) from None
+                        except Exception:
+                            raise ValueError("声音角色入库失败，请检查远端数据库后重试") from None
+                    else:
+                        voice_database.import_role(temporary_library / role_id)
                 if remote and args[0] == "speak":
                     voice_database.save_sample(role_id, output.name, output.read_bytes())
             JOBS[job_id].update(status="done", message="处理完成")
@@ -159,11 +219,62 @@ def start_job(role_id, args, upload=None):
     return JOBS[job_id]
 
 
+def character_extract(data):
+    role_id = data.get("role", "")
+    role_path(role_id)
+    rights_note = character_sources.validate_authorization(data.get("rightsNote"), data.get("voiceAllowed"))
+    start, seconds = character_sources.validate_extract_times(data)
+    if not voice_database.enabled():
+        raise HTTPException(503, "未配置远端声音数据库，素材库角色必须保存到数据库")
+    if any(item["id"] == role_id for item in roles()):
+        raise HTTPException(409, "角色 ID 已存在，请更换")
+    source = data.get("source", "")
+    character_sources.check_extract_source(source)
+    provenance = character_sources.build_provenance(source, rights_note)
+    args = ["extract", role_id, "__UPLOAD__"]
+    if start is not None:
+        args += ["--start", str(start)]
+    if seconds is not None:
+        args += ["--seconds", str(seconds)]
+    if data.get("clean"):
+        args.append("--clean")
+    return start_job(role_id, args, download=lambda: character_sources.download_media(source),
+                     require_remote=True, provenance=provenance)
+
+
+def character_search(data):
+    provider = data.get("provider")
+    if provider is None:
+        try:
+            return character_sources.search_characters(data.get("query"), data.get("kind"), data.get("confirmed"))
+        except character_sources.CharacterSourceError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
+    if provider == "commons":
+        try:
+            return commons_portraits.search_portraits(data.get("query"), data.get("kind"), data.get("confirmed"))
+        except commons_portraits.CommonsPortraitError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
+    raise HTTPException(400, "不支持的素材搜索提供方")
+
+
 def action(data):
     local_voice_config.load()
     action_name = data.get("action")
+    blocked_pairs = parse_blocked_voice_pairs(data)
     if action_name in {"dub_list", "dub_audio", "dub_start", "dub_auto_start"} and os.getenv("CREATOR_WORKSPACE_REMOTE_REQUIRED") == "true" and not voice_database.enabled():
         raise HTTPException(503, "未配置作品配音的远端数据库，无法读取或保存音轨")
+    if action_name == "character_search":
+        return character_search(data)
+    if action_name == "character_extract":
+        try:
+            return character_extract(data)
+        except character_sources.CharacterSourceError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
+    if action_name == "portrait_fetch":
+        try:
+            return commons_portraits.fetch_portrait(data.get("pageId"), data.get("confirmed"))
+        except commons_portraits.CommonsPortraitError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
     role_id = data.get("role", "")
     if action_name == "list":
         return {"roles": roles(), "mimoConfigured": bool(os.getenv("MIMO_API_KEY")),
@@ -184,7 +295,13 @@ def action(data):
     if action_name in {"dub_start", "dub_auto_start"}:
         if not os.getenv("MIMO_API_KEY"):
             raise HTTPException(503, "未配置 MiMo 凭据")
-        available = roles()
+        available = [item for item in roles()
+                     if not voice_pair_blocked(item.get("id"), item.get("version"), blocked_pairs)]
+        if blocked_pairs and not any(item.get("id") and item.get("selected") and item.get("version")
+                                     for item in available):
+            raise HTTPException(409, "声音库无可用声音（没有可用的已定档声音角色），无法自动配音"
+                                if action_name == "dub_auto_start"
+                                else "声音库无可用声音（没有可用的已定档声音角色），无法配音")
         if action_name == "dub_auto_start":
             parsed = data.get("lines") if data.get("lines") is not None else voice_dubbing.parse_script(data.get("script"))
             if not isinstance(parsed, list) or any(not isinstance(line, dict) or not isinstance(line.get('speaker'), str) or not isinstance(line.get('text'), str) for line in parsed):
@@ -198,6 +315,13 @@ def action(data):
             existing.update({entry.get("speaker"): entry for entry in supplied if isinstance(entry, dict)})
             cast = voice_dubbing.auto_cast(parsed, available, list(existing.values()))
             data = {**data, "lines": parsed, "cast": cast}
+        else:
+            cast_items = data.get("cast")
+            if isinstance(cast_items, list) and any(
+                    isinstance(entry, dict)
+                    and voice_pair_blocked(entry.get("roleId"), entry.get("version"), blocked_pairs)
+                    for entry in cast_items):
+                raise HTTPException(409, "选角包含已禁用或已撤销授权的角色版本，请重新选角")
         project_id, lines = voice_dubbing.prepare(data, available)
         with LOCK:
             if any(j["status"] in ("queued", "running") for j in JOBS.values()):
@@ -294,17 +418,26 @@ def action(data):
         role = role_path(role_id)
         if voice_database.enabled():
             with voice_database.connect() as db:
-                if not voice_database.get_record(db, role_id)["selected_candidate"]:
+                record = voice_database.get_record(db, role_id)
+                if not record["selected_candidate"]:
                     raise HTTPException(400, "请先选定角色参考音频")
+                if voice_pair_blocked(role_id, record.get("version"), blocked_pairs):
+                    raise HTTPException(409, "该声音角色版本已被禁用或授权已撤销，请重新选角")
             output = Path("placeholder.wav")
         else:
-            if not (role / "character.json").is_file():
+            card_path = role / "character.json"
+            if not card_path.is_file():
                 raise HTTPException(400, "请先选定角色参考音频")
+            if blocked_pairs:
+                card = read_json(card_path)
+                if not isinstance(card, dict) or voice_pair_blocked(role_id, card.get("version"), blocked_pairs):
+                    raise HTTPException(409, "该声音角色版本已被禁用或授权已撤销，请重新选角")
             samples = role / "samples"
             samples.mkdir(exist_ok=True)
             output = samples / (uuid.uuid4().hex + ".wav")
         style = data.get("style", "")
         if not isinstance(style, str) or len(style) > 500:
             raise HTTPException(400, "语气要求不能超过 500 字")
-        return start_job(role_id, ["speak", role_id, "--text", text, "--style", style, "--out", str(output)])
+        return start_job(role_id, ["speak", role_id, "--text", text, "--style", style, "--out", str(output)],
+                         blocked_voice_pairs=blocked_pairs)
     raise HTTPException(400, "不支持的操作")

@@ -197,11 +197,20 @@ public class AgentRunService {
             JsonObject candidate=null;for(var a:remote.getAsJsonArray("artifacts")){var item=a.getAsJsonObject();if(item.get("kind").getAsString().equals("CANDIDATE"))candidate=item.getAsJsonObject("content");}
             if(candidate==null)throw new BusinessException(409,"没有可采纳产物");
             String candidateBody=candidate.get("body").getAsString();
-            String draft=candidateBody+"\n\n"+new GsonBuilder().setPrettyPrinting().create().toJson(candidate);
+            var pretty=new GsonBuilder().setPrettyPrinting().create();
+            // N23 草稿必须直接是 ProductionScript 可解析的顶层制作稿 JSON；旧节点与旧候选仍保留正文加候选信封。
+            boolean n23FieldsDraft="N23".equals(record.getNodeId())&&candidate.has("fields")&&candidate.get("fields").isJsonObject();
+            String draft=n23FieldsDraft?pretty.toJson(candidate.getAsJsonObject("fields")):candidateBody+"\n\n"+pretty.toJson(candidate);
             var provenance=new JsonObject();provenance.addProperty("runId",record.getId());
             boolean fixture="FIXTURE".equals(JsonParser.parseString(record.getPayload()).getAsJsonObject().get("mode").getAsString());
             provenance.addProperty("fixture",fixture);
-            if(fixture)provenance.addProperty("fixtureBody",candidateBody);
+            if(n23FieldsDraft){
+                // 原正文仍保留在运行历史和溯源；纯字段草稿不再拼接正文，测试保护的比对文本改为该草稿本身。
+                provenance.addProperty("candidateBody",candidateBody);
+                if(fixture)provenance.addProperty("fixtureBody",draft);
+            }else if(fixture){
+                provenance.addProperty("fixtureBody",candidateBody);
+            }
             if(candidate.has("version")&&candidate.get("version").isJsonPrimitive()&&candidate.getAsJsonPrimitive("version").isNumber())provenance.add("candidateVersion",candidate.get("version"));
             if(candidate.has("sha256")&&candidate.get("sha256").isJsonPrimitive()&&candidate.getAsJsonPrimitive("sha256").isString())provenance.add("candidateHash",candidate.get("sha256"));
             provenance.add("uncertainties",candidate.has("uncertainties")&&candidate.get("uncertainties").isJsonArray()?candidate.getAsJsonArray("uncertainties").deepCopy():new JsonArray());

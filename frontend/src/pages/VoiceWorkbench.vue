@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useWorkbench } from '../stores/workbench'
 import Icon from '../components/Icon.vue'
+import SmartCasting from '../components/SmartCasting.vue'
 
 type Clip = {start:number;end:number}
 type Voice = {id:string;name:string;version:string|null;selected:number|null;clips:Clip[];samples:{file:string}[]}
@@ -44,8 +45,12 @@ const dubPlayerLabel = ref('')
 const dubSource = ref<{projectId:string;source:string;expectedScript:string;file:File}>()
 const savingDub = ref(false)
 const savedDub = computed(() => store.state.assets.find(asset => asset.projectId === dubSource.value?.projectId && asset.source === dubSource.value?.source))
+const loadedScript = ref<{projectId:string;nodeId:string;outputHash:string;text:string}|null>(null)
+const mimoSection = ref<HTMLElement|null>(null)
 let timer: ReturnType<typeof setTimeout> | undefined
 let dubTimer: ReturnType<typeof setTimeout> | undefined
+let scriptSeq = 0
+let listenSeq = 0
 let alive = true
 const current = computed(() => voices.value.find(v => v.id === selectedId.value))
 const project = computed(() => store.state.projects.find(p => p.id === projectId.value))
@@ -128,14 +133,48 @@ async function extract() {
   } catch (e) { error.value = e instanceof Error ? e.message : '素材读取失败' }
 }
 async function listen(kind:string,name:string|number,label:string) {
-  if (!current.value) return
+  const role = current.value
+  if (!role) return
+  const seq = ++listenSeq
   try {
-    const result = await request({action:'audio',role:current.value.id,kind,name})
+    const result = await request({action:'audio',role:role.id,kind,name})
+    if (seq !== listenSeq || current.value?.id !== role.id) return
     const bytes = Uint8Array.from(atob(result.audioBase64), c => c.charCodeAt(0))
     if (player.value) URL.revokeObjectURL(player.value)
     player.value = URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}))
     playerLabel.value = label
-  } catch (e) { error.value = e instanceof Error ? e.message : '读取音频失败' }
+  } catch (e) { if (seq === listenSeq && current.value?.id === role.id) error.value = e instanceof Error ? e.message : '读取音频失败' }
+}
+function selectVoiceForCasting(roleId:string) {
+  const role = voices.value.find(item => item.id === roleId)
+  if (!role) { error.value = '角色库中未找到该声音角色，请刷新角色库后重试'; return undefined }
+  selectedId.value = role.id
+  roleName.value = role.name
+  error.value = ''
+  return role
+}
+async function previewVoiceFromCasting(roleId:string) {
+  const role = selectVoiceForCasting(roleId)
+  if (!role) return
+  if (role.samples?.length) { const file = role.samples[0].file; await listen('sample', file, file); return }
+  if (role.clips?.length) { await listen('original', 1, '原声'); return }
+  store.toast('该角色暂无试听样本或参考片段，可在左侧角色详情查看','error')
+}
+function openMimoFromCasting(payload:{roleId:string;roleName:string;text:string;speaker:string}) {
+  const role = selectVoiceForCasting(payload.roleId)
+  if (!role) return
+  if (payload.text) text.value = payload.text
+  void nextTick(() => {
+    mimoSection.value?.scrollIntoView({behavior:'smooth',block:'center'})
+    const field = mimoSection.value?.querySelector('textarea')
+    if (field instanceof HTMLTextAreaElement) field.focus({preventScroll:true})
+  })
+  store.toast('已选用角色并预填首句台词，请手动点击生成试听（不会自动合成）')
+}
+function onScriptInput() {
+  scriptHash.value = ''
+  scriptStatus.value = ''
+  loadedScript.value = null
 }
 async function cast() {
   const role = current.value
@@ -149,25 +188,30 @@ async function removeCast(name:string) {
   await store.command({type:'SET_VOICE_CAST',payload:{projectId:project.value.id,cast:(project.value.voiceCast||[]).filter(v=>v.speaker!==name)}},'选角已移除')
 }
 async function loadProjectScript() {
-  const id = project.value?.id
+  const id = project.value?.id || projectId.value
   if (!id) return
+  const seq = ++scriptSeq
   loadingScript.value = true
   scriptStatus.value = ''
   dubScript.value = ''
   scriptHash.value = ''
+  loadedScript.value = null
   try {
     const response = await fetch(`/api/v1/projects/${encodeURIComponent(id)}/voice-script`)
     const result = await response.json()
     if (!response.ok) throw new Error(result.message || '读取作品脚本失败')
-    if (id !== projectId.value) return
-    const { lines, nodeId, outputHash } = result.data as { lines: {speaker:string;text:string}[]; nodeId:string; outputHash:string }
-    dubScript.value = lines.map(line => `${line.speaker}：${line.text}`).join('\n')
-    scriptHash.value = outputHash
-    scriptStatus.value = lines.length ? `已从 ${nodeId} 读取 ${lines.length} 句台词` : `${nodeId} 已确认全片无对白`
+    if (seq !== scriptSeq || id !== projectId.value) return
+    const data = result.data as { lines: {speaker:string;text:string}[]; nodeId:string; outputHash:string }
+    const lines = Array.isArray(data.lines) ? data.lines : []
+    const text = lines.map(line => `${line.speaker}：${line.text}`).join('\n')
+    dubScript.value = text
+    scriptHash.value = data.outputHash
+    loadedScript.value = {projectId:id,nodeId:data.nodeId,outputHash:data.outputHash,text}
+    scriptStatus.value = lines.length ? `已从 ${data.nodeId} 读取 ${lines.length} 句台词` : `${data.nodeId} 已确认全片无对白`
   } catch (e) {
-    if (id === projectId.value) scriptStatus.value = e instanceof Error ? e.message : '读取作品脚本失败'
+    if (seq === scriptSeq && id === projectId.value) scriptStatus.value = e instanceof Error ? e.message : '读取作品脚本失败'
   } finally {
-    loadingScript.value = false
+    if (seq === scriptSeq && id === projectId.value) loadingScript.value = false
   }
 }
 async function refreshDubs() {
@@ -213,6 +257,10 @@ async function saveDubForProduction() {
   finally { savingDub.value = false }
 }
 watch(projectId, () => {
+  scriptSeq++
+  loadingScript.value = false
+  loadedScript.value = null
+  listenSeq++
   dubScript.value = ''
   scriptHash.value = ''
   scriptStatus.value = ''
@@ -225,7 +273,7 @@ watch(projectId, () => {
 })
 function time(value:number) { return `${Math.floor(value/60)}:${String(Math.floor(value%60)).padStart(2,'0')}` }
 onMounted(() => { void refresh(); void refreshDubs() })
-onUnmounted(() => { alive=false; clearTimeout(timer); clearTimeout(dubTimer); if(player.value) URL.revokeObjectURL(player.value); if(dubPlayer.value) URL.revokeObjectURL(dubPlayer.value) })
+onUnmounted(() => { alive=false; scriptSeq++; listenSeq++; clearTimeout(timer); clearTimeout(dubTimer); if(player.value) URL.revokeObjectURL(player.value); if(dubPlayer.value) URL.revokeObjectURL(dubPlayer.value) })
 </script>
 
 <template>
@@ -282,7 +330,7 @@ onUnmounted(() => { alive=false; clearTimeout(timer); clearTimeout(dubTimer); if
           </div>
           <div class="voice-create-actions"><label class="voice-check"><input v-model="clean" type="checkbox">素材已是干声，跳过 BGM 分离</label><button class="btn primary" :disabled="busy" @click="extract"><Icon name="Sparkles" :size="16"/>提取声音</button></div>
         </section>
-        <section class="voice-create">
+        <section ref="mimoSection" class="voice-create">
           <div class="voice-section-head"><div><h2>用台词试听</h2><p>选择已定档的角色，调用 MiMo 生成语音。</p></div><span class="voice-tag">{{ configured ? 'MiMo 已配置' : 'MiMo 待配置' }}</span></div>
           <label class="voice-label">试听台词<textarea v-model="text" rows="3" placeholder="输入台词。长文请用空行分段，每段最多 40 个字符。"/></label>
           <label class="voice-label">语气与读法<input v-model="style" placeholder="例如：自然、平静地朗读"></label>
@@ -292,15 +340,16 @@ onUnmounted(() => { alive=false; clearTimeout(timer); clearTimeout(dubTimer); if
           <div class="voice-section-head"><div><h2>为作品选角</h2><p>将声音分配给作品中的旁白或角色。</p></div></div>
           <div class="voice-form-grid"><label class="voice-label">作品<select v-model="projectId"><option value="">选择作品</option><option v-for="p in store.state.projects" :key="p.id" :value="p.id">{{ p.title }}</option></select></label><label class="voice-label">说话人<input v-model="speaker" placeholder="例如：旁白"></label></div>
           <div class="voice-create-actions"><span class="voice-hint">{{ current?.selected ? '当前角色：'+current.name : '先选择已定档的声音角色' }}</span><button class="btn primary" :disabled="!project || !current?.selected || store.saving" @click="cast">保存选角</button></div>
-          <div v-if="project?.voiceCast?.length" class="voice-cast-list"><div v-for="item in project.voiceCast" :key="item.speaker"><span><strong>{{ item.speaker }}</strong> · {{ voices.find(v => v.id === item.roleId)?.name ?? item.name }} <small>v{{ item.version }}</small></span><button class="voice-link" @click="removeCast(item.speaker)">移除</button></div></div>
+          <div v-if="project?.voiceCast?.length" class="voice-cast-list"><div v-for="item in project.voiceCast" :key="item.speaker"><span><strong>{{ item.speaker }}</strong> · {{ voices.find(v => v.id === item.roleId)?.name ?? item.name }} <small>v{{ item.version }}</small><small v-if="item.profileId"> · 档案 v{{ item.profileRevision }}</small></span><button class="voice-link" @click="removeCast(item.speaker)">移除</button></div></div>
         </section>
+        <SmartCasting :project-id="projectId" :script-text="dubScript" :loaded-script="loadedScript" :voices="voices" :loading-script="loadingScript" :script-status="scriptStatus" @load-script="loadProjectScript" @preview="previewVoiceFromCasting" @mimo="openMimoFromCasting"/>
         <section class="voice-create" aria-labelledby="dub-heading">
           <div class="voice-section-head"><div><h2 id="dub-heading">作品自动配音</h2><p>按作品选角逐句生成配音，并保存完整音轨。</p></div></div>
           <p v-if="!project" class="voice-hint">请先在上方选择作品并为说话人保存选角。</p>
           <template v-else>
             <div class="voice-subhead"><h3>配音台词</h3><button type="button" class="voice-link" :disabled="dubBusy || loadingScript" @click="loadProjectScript">读取作品脚本</button></div>
             <p v-if="scriptStatus" :class="scriptHash?'voice-hint':'voice-alert'" role="status">{{scriptStatus}}</p>
-            <label class="voice-label">每行一句，格式为“说话人：台词”<textarea v-model="dubScript" rows="6" placeholder="旁白：夜色渐深。&#10;小明：我们出发吧。" :disabled="dubBusy || loadingScript" @input="scriptHash='';scriptStatus=''"/></label>
+            <label class="voice-label">每行一句，格式为“说话人：台词”<textarea v-model="dubScript" rows="6" placeholder="旁白：夜色渐深。&#10;小明：我们出发吧。" :disabled="dubBusy || loadingScript" @input="onScriptInput"/></label>
             <p class="voice-hint">不写说话人时按“旁白”处理。请检查读取的文本；生成会调用 MiMo。</p>
             <p v-if="missingSpeakers.length" class="voice-alert" role="alert">尚未选角：{{ missingSpeakers.join('、') }}。请先在上方为这些说话人保存选角。</p>
             <div class="voice-create-actions"><span role="status" class="voice-hint">{{ dubJob?.message || `共 ${dialogue.length} 段台词` }}</span><button class="btn primary" :disabled="busy || dubBusy || !configured || !dialogue.length || !!missingSpeakers.length" @click="startDub">生成作品配音</button></div>

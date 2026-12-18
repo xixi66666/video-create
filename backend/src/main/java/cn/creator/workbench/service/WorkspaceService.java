@@ -183,9 +183,21 @@ public class WorkspaceService {
     @Transactional
     public void checkVoiceRequest(JsonObject request){
         String action=ProductionScript.string(request,"action");
-        if(!Set.of("dub_start","dub_auto_start").contains(action))return;
-        var project=projectById(required(request,"projectId",90));
+        boolean speak="speak".equals(action);
+        if(!speak&&!Set.of("dub_start","dub_auto_start").contains(action))return;
+        var state=load();
+        // 清除客户端伪造的同名字段，确保合成运行端只收到服务端计算的受管待过滤声音配对名单。
+        request.remove("blockedVoicePairs");
+        if(speak){
+            request.add("blockedVoicePairs",CharacterProfileService.blockedVoicePairs(state,""));
+            return;
+        }
+        request.add("blockedVoicePairs",CharacterProfileService.blockedVoicePairs(state,"配音待处理："));
+        var project=find(state.getAsJsonArray("projects"),required(request,"projectId",90));
+        if(project==null)throw new BusinessException(404,"作品不存在");
         ProductionScript.checkDub(project,request);
+        // 正式合成前复核已保存选角与本次请求里绑定角色档案的条目，授权撤销或档案更新后明确拒绝。
+        CharacterProfileService.checkVoiceRequest(state,project,request);
     }
 
     private JsonObject projectById(String id){
@@ -476,7 +488,7 @@ public class WorkspaceService {
         // 用字符串 switch 而不是枚举：命令集合随前端演进，未知类型统一落到 default 报 400，便于灰度。
         switch(command.type()){
             // 视觉类命令整组交给 VisualCandidateService，它返回受影响的节点 id，用于做失效传播。
-            case "CREATE_VISUAL_NEED", "UPDATE_VISUAL_NEED", "REMOVE_EMPTY_VISUAL_NEED", "CREATE_VISUAL_BATCH", "SAVE_VISUAL_CHARACTER", "IMPORT_VISUAL_CANDIDATE", "SET_VISUAL_CANDIDATE_STATUS", "ADOPT_VISUAL_CANDIDATE", "REMOVE_VISUAL_PLACEMENT", "USE_VISUAL_PLAN" -> {
+            case "CREATE_VISUAL_NEED", "UPDATE_VISUAL_NEED", "REMOVE_EMPTY_VISUAL_NEED", "CREATE_VISUAL_BATCH", "SAVE_VISUAL_CHARACTER", "IMPORT_PROFILE_CHARACTER", "IMPORT_VISUAL_CANDIDATE", "SET_VISUAL_CANDIDATE_STATUS", "ADOPT_VISUAL_CANDIDATE", "REMOVE_VISUAL_PLACEMENT", "USE_VISUAL_PLAN" -> {
                 var project=project(state,p);
                 // 返回的是「本次改动到的节点」，而不是全部节点，避免无谓地把所有完成状态打成待复核。
                 for(String nodeId:visualCandidates.execute(state,project,command.type(),p,catalog)){
@@ -497,32 +509,26 @@ public class WorkspaceService {
             case "RUN_WORKFLOW_STEP" -> {var project=project(state,p);workflowEngine.runStep(state,project,p);touched=project;}
             // 更新作品元信息：标题、简介、预算、平台（不含节点与拍板）。
             case "UPDATE_PROJECT" -> updateProject(state,p);
-            // 设置配音选角：说话人 ↔ 角色 ↔ 音色版本，变化时让 N28 的完成状态失效。
+            // 设置配音选角：说话人 ↔ 角色 ↔ 音色版本，可选绑定个人素材库角色档案，变化时让 N28 的完成状态失效。
             case "SET_VOICE_CAST" -> {
-                var project=project(state,p);var cast=p.getAsJsonArray("cast");
+                var project=project(state,p);
+                var castElement=p.get("cast");
                 // 上限 50 条：一部作品的主要角色不会超过这个量级，超出直接拒绝。
-                if(cast==null||cast.size()>50)throw bad("选角列表无效");
-                // 说话人去重：同一说话人不能同时绑定两个角色，否则配音时无法确定用哪个音色。
-                var speakers=new HashSet<String>();
-                for(var item:cast){
-                    if(!item.isJsonObject())throw bad("选角信息无效");
-                    var voice=item.getAsJsonObject();
-                    // 角色编号、名称、版本都是必填；版本用于区分同一音色的不同代次。
-                    String speaker=required(voice,"speaker",100),roleId=required(voice,"roleId",32);
-                    required(voice,"name",100);required(voice,"version",30);
-                    // 角色 id 名称规则：小写字母开头，允许数字与下划线，长度 3—32，与前端表单约束一致。
-                    if(!roleId.matches("[a-z][a-z0-9_]{2,31}")||!speakers.add(speaker))throw bad("角色编号无效或说话人重复");
-                }
+                if(castElement==null||!castElement.isJsonArray()||castElement.getAsJsonArray().size()>50)throw bad("选角列表无效");
+                // 结构化校验、角色编号/说话人去重、角色档案绑定与受管声音核对统一由角色档案服务完成并返回规范化列表。
                 var previous=project.getAsJsonArray("voiceCast");
+                var cast=CharacterProfileService.voiceCast(state,castElement.getAsJsonArray(),previous);
                 // 只有内容真的变化才写回并失效 N28，避免前端重复提交相同选角推进版本。
                 if(previous==null||!previous.equals(cast)){
-                    project.add("voiceCast",cast.deepCopy());
+                    project.add("voiceCast",cast);
                     var node=project.getAsJsonObject("nodes").getAsJsonObject("N28");
                     // 选角变化会改变配音输入，已完成的 N28 需要重新确认。
                     if(node.get("status").getAsString().equals("COMPLETED"))node.addProperty("status","NEEDS_REVALIDATION");
                     invalidate(project,"N28");
                 }
             }
+            // 保存个人素材库角色档案：新增 revision=0，更新按当前 revision 乐观锁递增，跨作品共享。
+            case "SAVE_CHARACTER_PROFILE" -> CharacterProfileService.save(state,p,mapper);
             // 项目状态：ACTIVE/PAUSED/ABANDONED，非 ACTIVE 时多数写命令会被拒绝。
             case "SET_PROJECT_STATUS" -> setProjectStatus(state,p);
             // 保存节点草稿或产物（最核心的节点写路径，含完成校验）。

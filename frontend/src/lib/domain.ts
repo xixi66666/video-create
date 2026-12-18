@@ -2,6 +2,7 @@ import {applyVisualCommand,visualCommands,migrateVisualWorkbench,type VisualWork
 import {validateModelParameters} from './model-parameters.ts'
 import {workflowBlockers} from './workflows.ts'
 import type {WorkflowDefinition,WorkflowResult} from './workflows.ts'
+import {applySaveCharacterProfile,MAX_CHARACTER_REVISION,PROFILE_ID_PATTERN} from './character-library.ts'
 export type NodeStatus='NOT_STARTED'|'DRAFT'|'COMPLETED'|'SKIPPED'|'NEEDS_REVALIDATION'
 export interface TemplateOverride {mode?:string;skipReasonRequired?:boolean;responsibility?:string;recommendedCapabilities?:string[]}
 export type ReviewRisk='STANDARD'|'HIGH'
@@ -12,13 +13,16 @@ export interface NodeDefinition {id:string;name:string;stage:string;responsibili
 export interface AgentDraftReview {runId:string;fixture:boolean;uncertainties:string[];candidateVersion?:number;candidateHash?:string;fixtureBody?:string;reviewedAt?:string;reviewedTextSha256?:string;reviewedByHuman?:boolean;localReviewedText?:string}
 export interface NodeState {scriptReview?:{textSha256:string;reviewedAt:string};mediaReviews?:Record<string,import('./media-review').ReviewRecord>;acceptedMediaAssetId?:string;status:NodeStatus;draft:string;output:string;revision:number;dependencies:Record<string,number>;workflowDependencies?:Record<string,number>;updatedAt?:string;skipReason?:string;visualInputRevision?:number;agentDraftReview?:AgentDraftReview}
 export interface Approval {id:string;gateId?:string;platform?:string;scope?:string;fingerprint:string;at:string;decision:'APPROVED'|'REJECTED'}
-export interface Project {referenceVideo?:{runId:string;fileName:string};voiceCast?:{speaker:string;roleId:string;name:string;version:string}[];visualWorkbench?:VisualWorkbench;videoWorkbench?:{shots:Record<string,any>[];batches:Record<string,any>[];candidates:Record<string,any>[];adoptions:Record<string,any>[]};workflow?:WorkflowDefinition;workflowResults?:Record<string,WorkflowResult>;workflowHistory?:Record<string,WorkflowResult[]>;id:string;title:string;brief:string;template:string;platforms:string[];budget:number;sample:boolean;poster:string;createdAt:string;status?:'ACTIVE'|'PAUSED'|'ABANDONED';updatedAt?:string;nodes:Record<string,NodeState>;archivedNodes?:Record<string,NodeState>;archivedNodeBindings?:Record<string,Record<string,string>>;approvals:Record<string,Approval>;bindings:Record<string,string>;nodeBindings:Record<string,Record<string,string>>}
+export interface VoiceCastEntry {speaker:string;roleId:string;name:string;version:string;profileId?:string;profileRevision?:number}
+export interface Project {referenceVideo?:{runId:string;fileName:string};voiceCast?:VoiceCastEntry[];visualWorkbench?:VisualWorkbench;videoWorkbench?:{shots:Record<string,any>[];batches:Record<string,any>[];candidates:Record<string,any>[];adoptions:Record<string,any>[]};workflow?:WorkflowDefinition;workflowResults?:Record<string,WorkflowResult>;workflowHistory?:Record<string,WorkflowResult[]>;id:string;title:string;brief:string;template:string;platforms:string[];budget:number;sample:boolean;poster:string;createdAt:string;status?:'ACTIVE'|'PAUSED'|'ABANDONED';updatedAt?:string;nodes:Record<string,NodeState>;archivedNodes?:Record<string,NodeState>;archivedNodeBindings?:Record<string,Record<string,string>>;approvals:Record<string,Approval>;bindings:Record<string,string>;nodeBindings:Record<string,Record<string,string>>}
 export interface Model {id:string;name:string;provider:string;protocol:string;baseUrl:string;remoteModelId:string;credentialRef:string;capabilities:string[];parameters:Record<string,unknown>;enabled:boolean;verified:boolean}
 export interface Task {id:string;projectId:string;nodeId?:string;title:string;status:'COMPLETED'|'BLOCKED'|'PAUSED';detail:string;createdAt:string;deletedAt?:string}
 export type AssetRightsStatus='PENDING'|'APPROVED'|'RESTRICTED'
 export interface Asset {expectedScript?:string;sha256?:string;tags?:string[];rightsStatus?:AssetRightsStatus;rightsNote?:string;originAssetId?:string;id:string;name:string;type:string;size:number;source:string;fileRef:string;projectId:string;createdAt:string}
 export interface Idea {id:string;text:string;createdAt:string}
-export interface WorkspaceState {version:number;projects:Project[];models:Model[];tasks:Task[];assets:Asset[];ideas:Idea[];globalBindings:Record<string,string>;agentBindings:Record<string,Record<string,string>>;profile:Record<string,string>;ledger:{id:string;label:string;amount:number;kind:'income'|'cost';createdAt:string}[];workflows?:WorkflowDefinition[]}
+export interface CharacterProfile {id:string;revision:number;name:string;ageGroup:string;voiceTraits:string[];faceShape:string;appearance:string;tags:string[];voiceRoleId:string;voiceVersion:string;portraitAssetId:string;portraitViews?:Partial<Record<'front'|'side'|'fullBody'|'expression'|'costume',string>>;sourceUrl:string;rightsNote:string;voiceAllowed:boolean;portraitAllowed:boolean}
+export type PortraitView='front'|'side'|'fullBody'|'expression'|'costume'
+export interface WorkspaceState {version:number;projects:Project[];models:Model[];tasks:Task[];assets:Asset[];ideas:Idea[];globalBindings:Record<string,string>;agentBindings:Record<string,Record<string,string>>;profile:Record<string,string>;ledger:{id:string;label:string;amount:number;kind:'income'|'cost';createdAt:string}[];workflows?:WorkflowDefinition[];characterProfiles?:CharacterProfile[]}
 export interface Catalog {nodes:NodeDefinition[];agents:{id:string;name:string;workUnit:string;responsibility:string}[];capabilities:{id:string;name:string;purpose:string}[];gates:{id:string;name:string;after:string[];watches:string[];blocks:string[];decision:string;scope?:string}[];templates:{id:string;name:string;nodeIds?:string[];overrides?:Record<string,TemplateOverride>;notes?:string}[]}
 export interface Command {type:string;payload:Record<string,any>;expectedVersion?:number}
 export const stages:Record<string,string>={FOUNDATION:'创作基础',IDEATION:'灵感与选题',PREPRODUCTION:'脚本与分镜',PRODUCTION:'素材制作',POSTPRODUCTION:'剪辑后期',DELIVERY:'包装与发布',REVIEW:'反馈与复盘',LIBRARY:'资产沉淀',BUSINESS:'副业经营'}
@@ -105,8 +109,31 @@ export function applyCommand(input:WorkspaceState,command:Command,catalog:Catalo
   const pr=project(),cast=p.cast
   if(!Array.isArray(cast)||cast.length>50)throw new Error('选角列表无效')
   const names=new Set<string>()
-  for(const row of cast){if(!row||typeof row.speaker!=='string'||!row.speaker.trim()||row.speaker.length>100||typeof row.roleId!=='string'||!/^[a-z][a-z0-9_]{2,31}$/.test(row.roleId)||typeof row.name!=='string'||!row.name.trim()||row.name.length>100||typeof row.version!=='string'||!row.version.trim()||row.version.length>30||names.has(row.speaker.trim()))throw new Error('选角信息无效或说话人重复');names.add(row.speaker.trim())}
-  const next=cast.map(row=>({speaker:row.speaker,roleId:row.roleId,name:row.name,version:row.version}))
+  const next=cast.map(row=>{
+   if(!row||typeof row!=='object'||Array.isArray(row))throw new Error('选角信息无效')
+   const speaker=typeof row.speaker==='string'?row.speaker.trim():'',roleId=typeof row.roleId==='string'?row.roleId.trim():'',name=typeof row.name==='string'?row.name.trim():'',version=typeof row.version==='string'?row.version.trim():''
+   if(!speaker||speaker.length>100||!roleId||roleId.length>32||!name||name.length>100||!version||version.length>30)throw new Error('选角信息无效或说话人重复')
+   if(!/^[a-z][a-z0-9_]{2,31}$/.test(roleId)||!names.add(speaker))throw new Error('角色编号无效或说话人重复')
+   const entry:VoiceCastEntry={speaker,roleId,name,version}
+   if(row.profileId!==undefined&&row.profileId!==null&&typeof row.profileId!=='string')throw new Error('profileId 格式无效')
+   const profileId=typeof row.profileId==='string'?row.profileId.trim():''
+   const hasRevision=row.profileRevision!==undefined&&row.profileRevision!==null
+   if(profileId){
+    if(!PROFILE_ID_PATTERN.test(profileId))throw new Error('角色档案编号无效')
+    if(!hasRevision)throw new Error('绑定角色档案须提供档案版本')
+    const profileRevision=row.profileRevision
+    if(typeof profileRevision!=='number'||!Number.isInteger(profileRevision)||profileRevision<1||profileRevision>MAX_CHARACTER_REVISION)throw new Error('角色档案版本 须为有效整数')
+    const profile=(s.characterProfiles??[]).find(item=>item.id===profileId)
+    if(!profile)throw new Error('角色档案不存在或已失效，请重新选角')
+    if(profile.revision!==profileRevision)throw new Error('角色档案已更新，请重新应用声音后再试')
+    if(!profile.voiceAllowed)throw new Error('角色档案未授权或已撤销声音克隆授权，请重新授权并选角')
+    if(!String(profile.rightsNote??'').trim())throw new Error('角色档案声音克隆授权说明缺失，请重新授权并选角')
+    if(!profile.voiceRoleId||!profile.voiceVersion)throw new Error('角色档案未绑定声音角色，请重新授权并选角')
+    if(profile.voiceRoleId!==roleId||profile.voiceVersion!==version)throw new Error('角色档案的声音角色或版本已变化，请重新绑定选角')
+    entry.profileId=profileId;entry.profileRevision=profileRevision
+   }else if(hasRevision)throw new Error('未指定角色档案时不能提供档案版本')
+   return entry
+  })
   if(JSON.stringify(pr.voiceCast??[])!==JSON.stringify(next)){pr.voiceCast=next;if(pr.nodes.N28.status==='COMPLETED')pr.nodes.N28.status='NEEDS_REVALIDATION';invalidateNode(pr,'N28')}
   break
  }
@@ -172,6 +199,7 @@ export function applyCommand(input:WorkspaceState,command:Command,catalog:Catalo
  }
  case 'ADD_IDEA':if(!String(p.text??'').trim())throw new Error('先写下你的想法');s.ideas.unshift({id:p.id??uid('idea'),text:p.text.trim(),createdAt:new Date().toISOString()});break
  case 'SAVE_PROFILE':s.profile=p.profile;break
+ case 'SAVE_CHARACTER_PROFILE':{const saved=applySaveCharacterProfile(s.characterProfiles,p.profile,s.assets??[]);s.characterProfiles=saved.profiles;break}
  case 'ADD_ASSET':s.assets.unshift(p.asset);break
  case 'ADD_LEDGER':if(!String(p.label??'').trim()||!Number.isFinite(Number(p.amount))||Number(p.amount)<0)throw new Error('请输入有效名称和金额');s.ledger.unshift({id:uid('entry'),label:p.label,amount:Number(p.amount),kind:p.kind,createdAt:new Date().toISOString()});break
  case 'PLAN_PROJECT':{const pr=project(),next=catalog.nodes.find(n=>!['COMPLETED','SKIPPED'].includes(pr.nodes[n.id].status)&&!blockingReasons(pr,n,catalog).length);const waiting=catalog.gates.find(g=>!validApproval(pr,g)&&g.after.every(id=>pr.nodes[id].status==='COMPLETED'));

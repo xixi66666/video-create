@@ -33,7 +33,7 @@ final class H3ReferenceBuilder {
         if (images.size() > maxImages) throw bad(maxImages == 0 ? "此工作流未登记参考图绑定" : "本机模板最多采用 " + maxImages + " 张参考图");
         if (images.size() > 0 && imageBinding == null) throw bad("此工作流未登记参考图绑定");
         for (int i = 0; i < images.size(); i++) {
-            plan.images.add(resolveImage(workbench, images.get(i), imageBinding, i, media, project));
+            plan.images.add(resolveImage(state, workbench, images.get(i), imageBinding, i, media, project));
         }
 
         var videoBinding = template.getAsJsonObject("videoReference");
@@ -107,7 +107,7 @@ final class H3ReferenceBuilder {
         return plan;
     }
 
-    private static JsonObject resolveImage(JsonObject workbench, JsonElement raw, JsonObject binding, int slot, MediaService media, JsonObject project) {
+    private static JsonObject resolveImage(JsonObject state, JsonObject workbench, JsonElement raw, JsonObject binding, int slot, MediaService media, JsonObject project) {
         if (!raw.isJsonObject()) throw bad("参考图格式无效");
         var item = raw.getAsJsonObject();
         String role = requiredString(item.get("role"), "参考图用途");
@@ -128,11 +128,15 @@ final class H3ReferenceBuilder {
             if (!"CHARACTER".equals(role)) throw bad("只有人物用途才能选用角色视图");
             String characterId = requiredString(item.get("characterId"), "角色编号");
             String view = requiredString(item.get("view"), "角色视图");
-            var snapshot = characterSnapshot(project, characterId, view, candidateId);
             requireCharacterSnapshot(project, characterId, view, candidateId, item.get("characterSnapshot"));
+            var snapshot = characterSnapshot(project, characterId, view, candidateId);
+            var character = findCharacter(project, characterId);
+                            CharacterProfileService.requireProfileReference(state, workbench, project.get("id").getAsString(), character, view, candidate, null, "");
             entry.addProperty("characterId", characterId);
             entry.addProperty("view", view);
             entry.add("characterSnapshot", snapshot.deepCopy());
+        } else if (candidate.has("profileOrigin") && !candidate.get("profileOrigin").isJsonNull()) {
+            throw bad("来自角色档案的候选须通过角色库视图引用，不能直接使用候选编号");
         }
         return entry;
     }
@@ -176,6 +180,7 @@ final class H3ReferenceBuilder {
         var candidate = candidate(workbench, candidateId);
         if (!"IMAGE".equals(requiredString(candidate.get("mediaKind"), "候选类型"))) throw bad("图片引导须选择图片候选");
         if ("REJECTED".equals(requiredString(candidate.get("status"), "候选状态"))) throw bad("引导图片候选已淘汰，请新建批次");
+        if (candidate.has("profileOrigin") && !candidate.get("profileOrigin").isJsonNull()) throw bad("来自角色档案的候选须通过角色库视图引用，不能直接作为图片引导");
         var record = verifiedCandidateFile(candidate, item, media, IMAGE_FORMATS, "引导图片");
         var guide = new JsonObject();
         guide.addProperty("kind", "IMAGE");
@@ -253,7 +258,7 @@ final class H3ReferenceBuilder {
     }
 
     private static void requireCharacterSnapshot(JsonObject project, String characterId, String view, String candidateId, JsonElement expected) {
-        var current = characterSnapshot(project, characterId, view, candidateId);
+        var current = characterIdentitySnapshot(project, characterId);
         boolean matches = expected != null && expected.isJsonObject();
         if (matches) {
             var value = expected.getAsJsonObject();
@@ -262,8 +267,25 @@ final class H3ReferenceBuilder {
                     && current.get("description").getAsString().equals(stringOrEmpty(value.get("description")).trim())
                     && value.has("revision") && value.get("revision").isJsonPrimitive() && value.get("revision").getAsJsonPrimitive().isNumber()
                     && current.get("revision").getAsLong() == value.get("revision").getAsLong();
+            if (matches) {
+                String currentProfileId = current.has("profileId") ? current.get("profileId").getAsString() : "";
+                String expectedProfileId = value.has("profileId") && value.get("profileId").isJsonPrimitive() && value.get("profileId").getAsJsonPrimitive().isString()
+                        ? value.get("profileId").getAsString().trim() : "";
+                if (!currentProfileId.equals(expectedProfileId)) matches = false;
+                else if (!currentProfileId.isEmpty()) {
+                    matches = value.has("profileRevision") && value.get("profileRevision").isJsonPrimitive() && value.get("profileRevision").getAsJsonPrimitive().isNumber();
+                    if (matches) {
+                        try {
+                            matches = current.get("profileRevision").getAsLong() == value.get("profileRevision").getAsBigDecimal().longValueExact();
+                        } catch (ArithmeticException | NumberFormatException error) {
+                            matches = false;
+                        }
+                    }
+                }
+            }
         }
         if (!matches) throw new BusinessException(409, "角色引用快照已失效，请新建批次");
+        requireCharacterView(project, characterId, view, candidateId);
     }
 
     static void revalidate(JsonObject state, JsonObject project, JsonObject payload, MediaService media, MimoTrackVerifier mimoTracks) {
@@ -289,9 +311,15 @@ final class H3ReferenceBuilder {
                         if (!"IMAGE".equals(requiredString(candidate.get("mediaKind"), "候选类型"))) throw new BusinessException(409, "参考图候选类型已变化");
                         if ("REJECTED".equals(requiredString(candidate.get("status"), "候选状态"))) throw new BusinessException(409, "参考图候选已淘汰，请重新创建批次");
                         requireCurrentCandidate(candidate, item, media, IMAGE_FORMATS, "参考图");
-                        if (item.has("characterId") && !item.get("characterId").isJsonNull()) {
-                            requireCharacterSnapshot(project, requiredString(item.get("characterId"), "角色编号"),
-                                    requiredString(item.get("view"), "角色视图"), candidateId, item.get("characterSnapshot"));
+                        boolean hasCharacter = item.has("characterId") && !item.get("characterId").isJsonNull();
+                        boolean candidateHasOrigin = candidate.has("profileOrigin") && !candidate.get("profileOrigin").isJsonNull();
+                        if (!hasCharacter && candidateHasOrigin) throw new BusinessException(409, "来自角色档案的候选须通过角色库视图引用，不能直接使用候选编号");
+                        if (hasCharacter) {
+                            String characterId = requiredString(item.get("characterId"), "角色编号");
+                            String view = requiredString(item.get("view"), "角色视图");
+                            requireCharacterSnapshot(project, characterId, view, candidateId, item.get("characterSnapshot"));
+                            var character = findCharacter(project, characterId);
+            CharacterProfileService.requireProfileReference(state, workbench, project.get("id").getAsString(), character, view, candidate, null, "");
                         }
                     }
                     case "VIDEO" -> {
@@ -299,6 +327,7 @@ final class H3ReferenceBuilder {
                         var candidate = candidate(workbench, candidateId);
                         if (!"VIDEO".equals(requiredString(candidate.get("mediaKind"), "候选类型"))) throw new BusinessException(409, "视频参考候选类型已变化");
                         if ("REJECTED".equals(requiredString(candidate.get("status"), "候选状态"))) throw new BusinessException(409, "视频参考候选已淘汰，请重新创建批次");
+                        if (candidate.has("profileOrigin") && !candidate.get("profileOrigin").isJsonNull()) throw new BusinessException(409, "来自角色档案的候选须通过角色库视图引用");
                         requireCurrentCandidate(candidate, item, media, VIDEO_FORMATS, "视频参考");
                     }
                     case "AUDIO" -> {
@@ -323,6 +352,7 @@ final class H3ReferenceBuilder {
                     var candidate = candidate(workbench, candidateId);
                     if (!"IMAGE".equals(requiredString(candidate.get("mediaKind"), "候选类型"))) throw new BusinessException(409, "引导图片候选类型已变化");
                     if ("REJECTED".equals(requiredString(candidate.get("status"), "候选状态"))) throw new BusinessException(409, "引导图片候选已淘汰");
+                    if (candidate.has("profileOrigin") && !candidate.get("profileOrigin").isJsonNull()) throw new BusinessException(409, "来自角色档案的候选须通过角色库视图引用，不能直接作为图片引导");
                     requireCurrentCandidate(candidate, item, media, IMAGE_FORMATS, "引导图片");
                 }
                 case "TAIL" -> {
@@ -332,6 +362,7 @@ final class H3ReferenceBuilder {
                     var candidate = candidate(workbench, candidateId);
                     if (!"VIDEO".equals(requiredString(candidate.get("mediaKind"), "候选类型"))) throw new BusinessException(409, "尾部引导视频候选类型已变化");
                     if ("REJECTED".equals(requiredString(candidate.get("status"), "候选状态"))) throw new BusinessException(409, "尾部引导视频候选已淘汰");
+                    if (candidate.has("profileOrigin") && !candidate.get("profileOrigin").isJsonNull()) throw new BusinessException(409, "来自角色档案的候选须通过角色库视图引用");
                     requireCurrentCandidate(candidate, item, media, VIDEO_FORMATS, "尾部引导视频");
                     if (!item.has("frameCount") || item.get("frameCount").getAsInt() < clipFrames) throw new BusinessException(409, "视频尾部引导帧数无效");
                     if (item.has("durationMs") && item.get("durationMs").getAsLong() > 15000) throw new BusinessException(409, "尾部引导视频时长超过 15 秒");
@@ -374,6 +405,7 @@ final class H3ReferenceBuilder {
         var record = mediaFile(fileRef, media, label);
         if (!formats.containsKey(record.getMediaType()) || !record.getSha256().equals(frozenSha))
             throw new BusinessException(409, label + "原件已变化，请重新创建批次");
+        media.verify(record);
     }
 
     private static void revalidateAudio(JsonObject asset, JsonObject item, MediaService media) {
@@ -394,26 +426,52 @@ final class H3ReferenceBuilder {
         }
     }
 
-    private static JsonObject characterSnapshot(JsonObject project, String characterId, String view, String candidateId) {
+    private static JsonObject findCharacter(JsonObject project, String characterId) {
         var workbench = project.has("visualWorkbench") && project.get("visualWorkbench").isJsonObject() ? project.getAsJsonObject("visualWorkbench") : null;
-        JsonObject character = null;
         if (workbench != null && workbench.has("characters") && workbench.get("characters").isJsonArray()) {
             for (var raw : workbench.getAsJsonArray("characters")) {
-                if (raw.isJsonObject() && characterId.equals(stringOrEmpty(raw.getAsJsonObject().get("id")))) {
-                    character = raw.getAsJsonObject();
-                    break;
+                if (raw.isJsonObject() && characterId.equals(stringOrEmpty(raw.getAsJsonObject().get("id")).trim())) {
+                    return raw.getAsJsonObject();
                 }
             }
         }
-        if (character == null) throw bad("角色库中找不到所选角色");
+        throw bad("角色库中找不到所选角色");
+    }
+
+    private static void requireCharacterView(JsonObject project, String characterId, String view, String candidateId) {
+        var character = findCharacter(project, characterId);
         if (!VIEWS.contains(view)) throw bad("角色视图无效");
         var views = character.has("views") && character.get("views").isJsonObject() ? character.getAsJsonObject("views") : new JsonObject();
         if (!candidateId.equals(stringOrEmpty(views.get(view)))) throw bad("角色视图与所选图片不一致，请重新选择");
+    }
+
+    private static JsonObject characterSnapshot(JsonObject project, String characterId, String view, String candidateId) {
+        requireCharacterView(project, characterId, view, candidateId);
+        return characterIdentitySnapshot(project, characterId);
+    }
+
+    private static JsonObject characterIdentitySnapshot(JsonObject project, String characterId) {
+        var character = findCharacter(project, characterId);
         var snapshot = new JsonObject();
         snapshot.addProperty("id", characterId.trim());
         snapshot.addProperty("name", stringOrEmpty(character.get("name")).trim());
         snapshot.addProperty("description", stringOrEmpty(character.get("description")).trim());
         snapshot.add("revision", character.has("revision") ? character.get("revision").deepCopy() : new JsonPrimitive(0));
+        if (character.has("profileId") && !character.get("profileId").isJsonNull()) {
+            String profileId = stringOrEmpty(character.get("profileId")).trim();
+            if (!profileId.matches("[A-Za-z0-9_-]{1,100}")) throw bad("角色档案来源数据异常");
+            var profileRevisionValue = character.get("profileRevision");
+            if (profileRevisionValue == null || !profileRevisionValue.isJsonPrimitive() || !profileRevisionValue.getAsJsonPrimitive().isNumber()) throw bad("角色档案版本数据异常");
+            long profileRevision;
+            try {
+                profileRevision = profileRevisionValue.getAsBigDecimal().longValueExact();
+            } catch (ArithmeticException | NumberFormatException error) {
+                throw bad("角色档案版本数据异常");
+            }
+            if (profileRevision < 1 || profileRevision > 1_000_000_000L) throw bad("角色档案版本数据异常");
+            snapshot.addProperty("profileId", profileId);
+            snapshot.addProperty("profileRevision", profileRevision);
+        }
         return snapshot;
     }
 

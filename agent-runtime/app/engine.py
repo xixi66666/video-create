@@ -22,6 +22,9 @@ from .models import build_model
 from .expert_tools import tools_for_role
 from .profiles import skill_path
 from .candidate_checks import evidence_issue, missing_value
+from .character_needs import (
+    character_needs_issue, extraction_instructions, missing_n23_required_fields, review_instructions,
+)
 from .consultation import validate_comparison
 from .review_policy import ReviewPolicyError, node_policy, policy_instructions, validate_check_results
 
@@ -241,11 +244,18 @@ class Execution:
             required = node["output"]["requiredFields"]
             evaluation = self.payload["profiles"][role].get("evaluation", {})
             ref_field = evaluation.get("inputEvidenceFields", {}).get(node["id"])
-            missing = [k for k in required if k not in fields or (k != ref_field and missing_value(fields[k]))]
+            if node.get("id") == "N23":
+                missing = missing_n23_required_fields(fields, required, ref_field)
+            else:
+                missing = [k for k in required if k not in fields or (k != ref_field and missing_value(fields[k]))]
             if missing or not body.strip():
                 # 这是模型可以修正的交付错误；不保存候选，也不终止整个已计费运行。
                 detail = "、".join(missing)
                 raise ToolException("候选未保存。请补齐必填字段：" + (detail or "正文 body") + "，然后重新调用 submit_candidate。")
+            if node.get("id") == "N23":
+                issue = character_needs_issue(fields)
+                if issue:
+                    raise ToolException(f"候选未保存。{issue} 请修正后重新调用 submit_candidate。")
             candidate = {"fields": fields, "body": body, "sources": sources, "uncertainties": uncertainties,
                 "artifactType": node["output"]["artifactType"], "executionMode": self.payload["executionMode"],
                 "fixture": self.payload["mode"] == "FIXTURE", "version": attempt + 1}
@@ -291,6 +301,8 @@ class Execution:
                 mode=self.payload["mode"], node_id=node.get("id"))
         elif execution_mode == "PLAN_ONLY":
             comparison_prompt += "\n本次执行模式为 PLAN_ONLY：只交付制作方案或检查清单，不得声称已经执行外部工具、生成媒体或完成原件签收。"
+        if node.get("id") == "N23":
+            comparison_prompt += extraction_instructions(self.payload.get("input"), mode=self.payload["mode"])
         worker = self.agent(role, [read_inputs, submit_candidate,
                                   *tools_for_role(role, self.payload["profiles"][role].get("tools", []), mode=self.payload["mode"])], attempt,
                             prompt_suffix=comparison_prompt)
@@ -445,6 +457,8 @@ class Execution:
                 mode=self.payload["mode"], node_id=node.get("id"))
         elif execution_mode == "PLAN_ONLY":
             instructions += "\n本次执行模式为 PLAN_ONLY：只评审制作方案或检查清单的完整性与可执行性，不把方案当作已经执行、已生成媒体或已完成原件签收；媒体实件仍由人工在工作台签收。"
+        if node.get("id") == "N23":
+            instructions += review_instructions(mode=self.payload["mode"])
         agent = self.agent(role, [submit_review], state["attempt"], prompt_suffix=instructions)
         agent.invoke({"messages": [{"role": "user", "content": json.dumps({"node": self.payload["node"],
             "candidate": state["candidate"], "input": self.payload["input"]}, ensure_ascii=False)}], "files": self.files(role)}, {"recursion_limit": 24})
