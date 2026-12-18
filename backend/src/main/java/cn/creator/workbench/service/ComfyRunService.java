@@ -23,8 +23,10 @@ public class ComfyRunService {
     private final ComfyTemplates templates;
     private final MediaService media;
     private final MediaQualityService quality;
+    private final H3MediaProbe probe;
+    private final MimoTrackVerifier mimoTracks;
     private final TransactionTemplate tx;
-    public ComfyRunService(WorkspaceService workspace,ComfyRunMapper mapper,ComfyClient client,ComfyProcess process,ComfyTemplates templates,MediaService media,PlatformTransactionManager tm,MediaQualityService quality){this.workspace=workspace;this.mapper=mapper;this.client=client;this.process=process;this.templates=templates;this.media=media;this.tx=new TransactionTemplate(tm);this.quality=quality;}
+    public ComfyRunService(WorkspaceService workspace,ComfyRunMapper mapper,ComfyClient client,ComfyProcess process,ComfyTemplates templates,MediaService media,PlatformTransactionManager tm,MediaQualityService quality,H3MediaProbe probe,MimoTrackVerifier mimoTracks){this.workspace=workspace;this.mapper=mapper;this.client=client;this.process=process;this.templates=templates;this.media=media;this.tx=new TransactionTemplate(tm);this.quality=quality;this.probe=probe;this.mimoTracks=mimoTracks;}
 
     @PostConstruct public void recover(){
         // 单机版本：崩溃点可能处于网络提交或文件落库之间，必须对账。
@@ -42,9 +44,20 @@ public class ComfyRunService {
             boolean startable=false;
             try{var graph=templates.workflow(t);if(online){message=validate(graph,info);ready=message.isEmpty();if(ready)message="工作流节点及模型可用";}else if(onDemand){startable=true;message="提交任务后启动 ComfyUI 并检查模型。";}}
             catch(Exception e){message="工作流登记或绑定无效";}
-            item.addProperty("ready",ready);item.addProperty("startable",startable);item.addProperty("message",message);list.add(item);
+            item.addProperty("ready",ready);item.addProperty("startable",startable);item.addProperty("message",message);
             item.addProperty("supportsAudioReference", t.has("audioReference"));
             item.addProperty("supportsImageReference", t.has("imageReference"));
+            item.addProperty("supportsVideoReference", t.has("videoReference"));
+            item.addProperty("maxImageReferences", t.has("imageReference") ? ComfyTemplates.maxReferences(t, "imageReference", 1) : 0);
+            item.addProperty("maxVideoReferences", t.has("videoReference") ? ComfyTemplates.maxReferences(t, "videoReference", 1) : 0);
+            item.addProperty("maxAudioReferences", t.has("audioReference") ? ComfyTemplates.maxReferences(t, "audioReference", 1) : 0);
+            item.addProperty("supportsGuides", t.has("guideBinding"));
+            if (t.has("durationBinding")) {
+                var duration = t.getAsJsonObject("durationBinding");
+                item.addProperty("fps", duration.get("fps").getAsInt());
+                item.add("frameOptions", duration.getAsJsonArray("frameOptions").deepCopy());
+            }
+            list.add(item);
         }
         out.addProperty("enabled",!configured.isEmpty());out.addProperty("online",online);out.addProperty("onDemand",onDemand);out.addProperty("message",configured.isEmpty()?"未登记工作流模板":online?"本机 ComfyUI 已连接":onDemand?"本机 ComfyUI 将按需启动，任务处理完毕后自动退出。":"本机 ComfyUI 未启动或不可达");out.add("templates",list);return out;
     }
@@ -80,6 +93,7 @@ public class ComfyRunService {
         var batch = visualItem(workbench, "batches", batchId);
         var need = visualItem(workbench, "needs", batch.get("needId").getAsString());
         ProductionScript.checkBatch(project, need, batch);
+        if (!batch.has("parameters") || !batch.get("parameters").isJsonObject()) throw bad("批次参数无效");
         var parameters = batch.getAsJsonObject("parameters");
         if (!new JsonPrimitive(nodeId).equals(need.get("productionNodeId")) || !new JsonPrimitive("VIDEO").equals(batch.get("mediaKind"))
                 || !template.get("id").equals(parameters.get("localComfyTemplateId"))) throw bad("工作流与本机视频批次不匹配");
@@ -91,29 +105,12 @@ public class ComfyRunService {
             duration = Long.parseLong(raw);
         }
         if (duration > 0) templates.applyDuration(graph, template, duration);
-        var references = new JsonArray();
-        var images = batch.getAsJsonArray("references");
-        if (images != null && !images.isEmpty()) {
-            if (images.size() != 1) throw bad("本机模板最多采用一张人物、风格或一般参考图");
-            var image = images.get(0).getAsJsonObject();
-            if (!Set.of("CHARACTER", "STYLE", "GENERAL").contains(image.get("role").getAsString())) throw bad("当前本机模板只做参考图条件生成，请选人物、风格或一般参考");
-            var candidate = visualItem(workbench, "candidates", image.get("candidateId").getAsString());
-            if ("REJECTED".equals(candidate.get("status").getAsString())) throw bad("参考图候选已淘汰，请新建批次");
-            addReference(template, references, "imageReference", image.get("fileRef").getAsString(), image.get("sha256").getAsString());
-        }
-        if (parameters.has("dialogueAudioAssetId")) {
-            String id = text(parameters, "dialogueAudioAssetId", 100);
-            var asset = MediaQualityService.projectAsset(state, project.get("id").getAsString(), id);
-            var file = quality.assetFile(asset);
-            addReference(template, references, "audioReference", asset.get("fileRef").getAsString(), file.getSha256());
-        }
+        long targetFrames = targetFrames(template, graph);
+        double fps = template.has("durationBinding") ? template.getAsJsonObject("durationBinding").get("fps").getAsDouble() : 24.0;
+        long selectedDurationMs = duration > 0 ? duration : Math.round(targetFrames * 1000.0 / fps);
+        var plan = H3ReferenceBuilder.build(state, project, batch, template, targetFrames, fps, selectedDurationMs, media, probe, mimoTracks);
         String prompt = text(batch, "prompt", 10000);
-        if (!references.isEmpty()) {
-            for (var ref : references) {
-                String tag = ref.getAsJsonObject().get("binding").getAsJsonObject().get("tag").getAsString();
-                if (!prompt.contains(tag)) throw bad("提示词需包含 " + tag + " 并说明如何使用该参考");
-            }
-        }
+        requirePromptTags(prompt, plan.images.size(), plan.videos.size(), plan.audios.size());
         payload.addProperty("batchId", batchId);
         payload.add("needId", need.get("id"));
         payload.add("needOwner", need.get("productionNodeId"));
@@ -121,40 +118,64 @@ public class ComfyRunService {
         for (String key : List.of("shotId", "desiredStartMs", "desiredEndMs")) if (need.has(key)) scope.add(key, need.get(key));
         payload.add("needScope", scope);
         if (duration > 0) payload.addProperty("targetDurationMs", duration);
-        payload.add("references", references);
+        payload.addProperty("targetFrames", targetFrames);
+        payload.addProperty("fps", fps);
+        payload.add("references", plan.images);
+        payload.add("videoReferences", plan.videos);
+        payload.add("audioReferences", plan.audios);
+        payload.add("guides", plan.guides);
+        if (!plan.guides.isEmpty()) payload.add("guideBinding", template.getAsJsonObject("guideBinding").deepCopy());
         return prompt;
     }
 
-    private void addReference(JsonObject template, JsonArray references, String key, String fileRef, String sha256) {
-        var binding = template.getAsJsonObject(key);
-        if (binding == null) throw bad("此工作流未登记所选参考素材的绑定");
-        if (!fileRef.matches("/api/v1/files/[a-zA-Z0-9_-]{1,64}")) throw bad("参考原件引用无效");
-        String fileId = fileRef.substring(fileRef.lastIndexOf('/') + 1);
-        var record = media.find(fileId);
-        var formats = key.equals("imageReference") ? Map.of("image/png", "png", "image/jpeg", "jpg", "image/webp", "webp")
-                : Map.of("audio/wav", "wav", "audio/x-wav", "wav", "audio/mpeg", "mp3", "audio/flac", "flac");
-        String extension = formats.get(record.getMediaType());
-        if (extension == null || !record.getSha256().equals(sha256)) throw bad("参考素材类型不支持或原件已变化");
-        var ref = new JsonObject();
-        ref.add("binding", binding.deepCopy());
-        ref.addProperty("fileId", fileId);
-        ref.addProperty("sha256", sha256);
-        ref.addProperty("filename", "creator-ref-" + sha256 + "." + extension);
-        references.add(ref);
+    private static long targetFrames(JsonObject template, JsonObject graph) {
+        if (!template.has("durationBinding")) return 0;
+        var binding = template.getAsJsonObject("durationBinding");
+        var value = graph.getAsJsonObject(binding.get("nodeId").getAsString()).getAsJsonObject("inputs").get(binding.get("inputName").getAsString());
+        return value == null || !value.isJsonPrimitive() ? 0 : value.getAsLong();
     }
 
-    private void prepareReferences(JsonObject graph, JsonArray references) throws Exception {
-        for (var item : references) {
-            var ref = item.getAsJsonObject();
-            var file = media.find(ref.get("fileId").getAsString());
+    private static void requirePromptTags(String prompt, int images, int videos, int audios) {
+        requireTagGroup(prompt, "Picture", images);
+        requireTagGroup(prompt, "Video", videos);
+        requireTagGroup(prompt, "Audio", audios);
+    }
+
+    private static void requireTagGroup(String prompt, String type, int count) {
+        int previous = -1;
+        for (int index = 1; index <= count; index++) {
+            String tag = "<" + type + " " + index + ">";
+            int position = prompt.indexOf(tag);
+            if (position < 0) throw bad("提示词需包含 " + tag + " 并说明如何使用该参考");
+            if (position < previous) throw bad("提示词中的 <" + type + "> 标签须按编号顺序出现");
+            previous = position;
+        }
+    }
+
+    private void requireRequiredClasses(JsonObject graph, JsonObject info) {
+        for (var entry : graph.entrySet()) {
+            String type = entry.getValue().getAsJsonObject().get("class_type").getAsString();
+            if (!info.has(type)) throw new BusinessException(409, "缺少工作流节点：" + type);
+        }
+    }
+
+    private void uploadPayloadFiles(JsonObject payload) throws Exception {
+        var uploaded = new HashSet<String>();
+        for (var item : H3GraphBuilder.fileItems(payload)) {
+            String fileId = item.get("fileId").getAsString();
+            String sha = item.get("sha256").getAsString();
+            String name = item.get("filename").getAsString();
+            if (!name.matches("creator-ref-[a-f0-9]{64}\\.(png|jpg|webp|wav|mp3|flac|mp4|webm)") || !name.contains(sha))
+                throw new BusinessException(409, "参考素材文件名无效");
+            var file = media.find(fileId);
+            if (file == null) throw new BusinessException(409, "参考素材原件不存在");
             byte[] bytes;
             try (var input = media.resource(file).getInputStream()) { bytes = input.readNBytes(50 * 1024 * 1024 + 1); }
-            if (bytes.length != file.getByteSize() || !HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)).equals(ref.get("sha256").getAsString())) {
+            if (bytes.length > 50 * 1024 * 1024) throw new BusinessException(413, "参考素材超过 50MB 素材上限");
+            if (bytes.length != file.getByteSize() || !HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)).equals(sha)) {
                 throw new BusinessException(409, "参考素材原件已变化");
             }
-            String name = ref.get("filename").getAsString();
-            client.uploadReference(name, bytes);
-            templates.applyReference(graph, ref.getAsJsonObject("binding"), name);
+            if (uploaded.add(name)) client.uploadReference(name, bytes);
         }
     }
 
@@ -185,17 +206,28 @@ public class ComfyRunService {
     private void submit(ComfyRunRecord r,boolean managed){
         if(mapper.transition(r.getId(),"QUEUED","SUBMITTING","正在提交本地任务")!=1)return;
         var p=payload(r);
-        try{var project=project(workspace.load(),r.getProjectId());workspace.requireExecutable(project,r.getNodeId());if(!fingerprint(project,r.getNodeId()).equals(r.getInputFingerprint()))throw new BusinessException(409,"输入已变化");if(p.has("batchId"))requireBatchScope(project,p);}
-        catch(BusinessException e){mapper.transition(r.getId(),"SUBMITTING","FAILED","制作输入或拍板已变化，任务未提交；请重新创建。");return;}
+        try{
+            var state=workspace.load();var project=project(state,r.getProjectId());workspace.requireExecutable(project,r.getNodeId());
+            if(!fingerprint(project,r.getNodeId()).equals(r.getInputFingerprint()))throw new BusinessException(409,"输入已变化");
+            if(p.has("batchId")){
+                requireBatchScope(project,p);
+                H3ReferenceBuilder.revalidate(state,project,p,media,mimoTracks);
+            }
+        }
+        catch(BusinessException e){mapper.transition(r.getId(),"SUBMITTING","FAILED",e.getMessage());return;}
         var graph=p.getAsJsonObject("workflow");
         if(managed||p.has("batchId")){
             try{
-                if (p.has("references") && !p.getAsJsonArray("references").isEmpty()) {
+                var refs = H3GraphBuilder.referenceItems(p);
+                var guides = H3GraphBuilder.guideItems(p);
+                if (!refs.isEmpty() || !guides.isEmpty()) {
+                    H3GraphBuilder.apply(graph, p);
                     var initialInfo = client.get("/object_info");
-                    for (var raw : p.getAsJsonArray("references")) requireReferenceSlot(graph, initialInfo, raw.getAsJsonObject().getAsJsonObject("binding"));
-                    prepareReferences(graph, p.getAsJsonArray("references"));
+                    requireRequiredClasses(graph, initialInfo);
+                    for (var ref : refs) requireReferenceSlot(graph, initialInfo, ref.getAsJsonObject("binding"));
+                    uploadPayloadFiles(p);
                     var info = client.get("/object_info");
-                    for (var raw : p.getAsJsonArray("references")) requireReferenceSlot(graph, info, raw.getAsJsonObject().getAsJsonObject("binding"));
+                    for (var ref : refs) requireReferenceSlot(graph, info, ref.getAsJsonObject("binding"));
                     String problem = validate(graph, info);
                     if (!problem.isEmpty()) throw new BusinessException(409, problem);
                 } else validateRemote(graph);

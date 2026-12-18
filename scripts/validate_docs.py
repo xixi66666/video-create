@@ -82,9 +82,173 @@ def main():
     check(any(g.get('id') == 'G05' and 'N43' in g.get('blocks',[]) for g in gates), 'publish must require G05')
     templates = load('specs/workflow-templates.json').get('templates',[])
     check(len(templates) == 3, 'three production templates required')
+    template_ids = {t.get('id') for t in templates}
     for t in templates:
         check(t.get('nodeIds') == expected, t.get('id','?') + ': all nodes must remain visible')
         check(set(t.get('overrides',{})) <= set(ids), 'unknown template node')
+
+    # 工作流共享组件与预设：复用活动节点、角色、模板与有向无环图校验。
+    library = load('specs/workflow-library.json')
+    check(library.get('schemaVersion') == 1, 'workflow library schemaVersion 1 required')
+    components = library.get('components', [])
+    preset_list = library.get('presets', [])
+    check(isinstance(components, list) and len(components) > 0, 'workflow components required')
+    check(isinstance(preset_list, list) and len(preset_list) > 0, 'workflow presets required')
+    allowed_kinds = {'INPUT', 'PROGRAM', 'REVIEW', 'NODE'}
+    component_map, component_ids, node_anchors = {}, set(), set()
+    required_fields = ['id','name','category','description','kind','nodeId','output','version']
+    for c in components:
+        key = c.get('id', '?')
+        check(all(k in c for k in required_fields), key + ': incomplete workflow component')
+        check(isinstance(c.get('id'), str) and bool(c.get('id')) and c.get('id') not in component_ids,
+              key + ': duplicate or invalid component id')
+        component_ids.add(c.get('id'))
+        component_map[c.get('id')] = c
+        check(c.get('kind') in allowed_kinds, key + ': invalid component kind')
+        check(c.get('nodeId') in node_map, key + ': unknown anchor node')
+        check(c.get('version') == 1, key + ': component version must be 1')
+        for field in ['name','category','description','output']:
+            check(isinstance(c.get(field), str) and bool(c.get(field, '').strip()), key + ': empty ' + field)
+        if c.get('kind') == 'NODE':
+            check(c.get('nodeId') not in node_anchors, key + ': duplicate NODE anchor')
+            node_anchors.add(c.get('nodeId'))
+    for cid, kind, anchor in [('market.input','INPUT','N16'),('market.indicators','PROGRAM','N17'),('market.chart','PROGRAM','N24')]:
+        c = component_map.get(cid, {})
+        check(c.get('kind') == kind and c.get('nodeId') == anchor, cid + ': finance component contract mismatch')
+    for cid, kind in [('common.source','INPUT'),('common.review','REVIEW'),('common.role','INPUT'),
+                      ('common.art','INPUT'),('common.test','INPUT'),('history.crosscheck','REVIEW')]:
+        c = component_map.get(cid, {})
+        check(c.get('kind') == kind, cid + ': required professional component missing')
+    for anchor in ['N12','N16','N17','N18','N22','N23','N24','N27','N28','N31','N36','N37','N41']:
+        check(anchor in node_anchors, anchor + ': required NODE component missing')
+    check([p.get('id') for p in preset_list] == ['finance','narrative','tech','history'], 'four ordered presets required')
+    check(len(components) == len(component_map), 'duplicate workflow component id')
+
+    safe_id = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,63}$')
+    model_ref = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$')
+    forbidden = {'__proto__','constructor','prototype'}
+    condition_values = {'ALWAYS','DOUYIN','XIAOHONGSHU'}
+    finance_components = {'market.input','market.indicators','market.chart'}
+    for p in preset_list:
+        pid = p.get('id','?')
+        check(p.get('version') == 1, pid + ': preset version must start at 1')
+        check(p.get('baseTemplate') in template_ids and p.get('baseTemplate') in {'SCREENCAST','REAL_PERSON','AI_STORY'},
+              pid + ': unknown base template')
+        check(isinstance(p.get('name'), str) and 1 <= len(p.get('name','')) <= 80, pid + ': bad preset name')
+        check(isinstance(p.get('description'), str) and len(p.get('description','')) <= 500, pid + ': description too long')
+        steps = p.get('steps', [])
+        check(isinstance(steps, list) and 1 <= len(steps) <= 60, pid + ': steps must be 1..60')
+        step_map, seen_ids, seen_anchors, graph = {}, set(), set(), {}
+        for s in steps:
+            sid = s.get('id','?')
+            check(isinstance(s.get('id'), str) and safe_id.match(str(s.get('id'))) and s.get('id') not in forbidden,
+                  pid + '/' + sid + ': unsafe step id')
+            check(s.get('id') not in seen_ids, pid + ': duplicate step id ' + sid)
+            seen_ids.add(s.get('id'))
+            step_map[s.get('id')] = s
+            component = component_map.get(s.get('componentId'))
+            check(component is not None, pid + '/' + sid + ': unknown component')
+            if component is None:
+                component = {}
+            check(isinstance(s.get('name'), str) and 1 <= len(s.get('name','')) <= 80, pid + '/' + sid + ': bad name')
+            for coord in ['x','y']:
+                value = s.get(coord)
+                check(isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 10000,
+                      pid + '/' + sid + ': coordinate out of range')
+            deps = s.get('dependsOn')
+            check(isinstance(deps, list) and len(set(deps)) == len(deps), pid + '/' + sid + ': duplicate dependsOn')
+            graph[s.get('id')] = deps if isinstance(deps, list) else []
+            if s.get('condition') is not None:
+                check(s.get('condition') in condition_values, pid + '/' + sid + ': invalid condition')
+                check(component.get('kind') != 'NODE', pid + '/' + sid + ': NODE cannot set condition')
+            if s.get('prompt') is not None:
+                check(isinstance(s.get('prompt'), str) and len(s.get('prompt')) <= 2000, pid + '/' + sid + ': prompt too long')
+            if s.get('source') is not None:
+                check(isinstance(s.get('source'), str) and len(s.get('source')) <= 300, pid + '/' + sid + ': source too long')
+            if s.get('period') is not None:
+                check(s.get('componentId') == 'market.indicators', pid + '/' + sid + ': period only for indicators')
+                check(isinstance(s.get('period'), int) and not isinstance(s.get('period'), bool)
+                      and 2 <= s.get('period') <= 60, pid + '/' + sid + ': period must be 2..60')
+            if component.get('kind') == 'NODE':
+                role = s.get('agentRole')
+                check(role is None or role == '' or role in agent_ids, pid + '/' + sid + ': unknown agent role')
+                model = s.get('modelId')
+                check(model is None or model == '' or (isinstance(model, str) and model_ref.match(model)),
+                      pid + '/' + sid + ': invalid model reference')
+                anchor_id = component.get('nodeId')
+                check(anchor_id not in seen_anchors, pid + ': duplicate NODE anchor in workflow ' + str(anchor_id))
+                seen_anchors.add(anchor_id)
+            else:
+                check(not s.get('agentRole'), pid + '/' + sid + ': only NODE can override role')
+                check(not s.get('modelId'), pid + '/' + sid + ': only NODE can override model')
+        for s in steps:
+            sid = s.get('id')
+            component = component_map.get(s.get('componentId'), {})
+            anchor = int(str(component.get('nodeId','N00'))[1:])
+            for dep_id in s.get('dependsOn', []) if isinstance(s.get('dependsOn'), list) else []:
+                check(dep_id != sid, pid + '/' + sid + ': self dependency')
+                dep = step_map.get(dep_id)
+                if dep is None:
+                    check(False, pid + '/' + sid + ': dangling dependency ' + str(dep_id))
+                    continue
+                dep_component = component_map.get(dep.get('componentId'), {})
+                dep_anchor = int(str(dep_component.get('nodeId','N00'))[1:])
+                check(dep_anchor <= anchor, pid + '/' + sid + ': edge points from later anchor to earlier anchor')
+                if dep_component.get('kind') == 'NODE':
+                    check(dep_anchor < anchor, pid + '/' + sid + ': NODE edge must target a later anchor')
+        check(acyclic(graph), pid + ': workflow dependency cycle')
+        for s in steps:
+            deps = s.get('dependsOn', []) if isinstance(s.get('dependsOn'), list) else []
+            direct = [step_map[d] for d in deps if d in step_map]
+            if s.get('componentId') == 'market.indicators':
+                check(len(direct) == 1 and direct[0].get('componentId') == 'market.input',
+                      pid + '/' + s.get('id','?') + ': indicators require exactly one market.input dependency')
+            if s.get('componentId') == 'market.chart':
+                check(len(direct) == 1 and direct[0].get('componentId') == 'market.indicators',
+                      pid + '/' + s.get('id','?') + ': chart requires exactly one market.indicators dependency')
+        finance_steps = [s for s in steps if s.get('componentId') in finance_components]
+        if len(finance_steps) > 1:
+            first_condition = finance_steps[0].get('condition') or 'ALWAYS'
+            check(all((s.get('condition') or 'ALWAYS') == first_condition for s in finance_steps),
+                  pid + ': finance steps must share the same condition')
+        # 预设画布按卡片 210x100 排布，避免重叠并保持可读列行间距。
+        for i in range(len(steps)):
+            for j in range(i + 1, len(steps)):
+                a, b = steps[i], steps[j]
+                dx = abs(a.get('x',0) - b.get('x',0))
+                dy = abs(a.get('y',0) - b.get('y',0))
+                check(not (dx < 210 and dy < 100), pid + ': overlapping steps ' + str(a.get('id')) + '/' + str(b.get('id')))
+                if dx == 0:
+                    check(dy >= 152, pid + ': same-column row gap below 152')
+                else:
+                    check(dx >= 275, pid + ': column gap below 275')
+        if pid == 'finance':
+            input_steps = [s for s in steps if s.get('componentId') == 'market.input']
+            check(bool(input_steps) and any(not s.get('dependsOn') for s in input_steps),
+                  'finance: market.input must be able to start without fixed nodes')
+            check(any(s.get('componentId') == 'market.indicators' and step_map.get((s.get('dependsOn') or [''])[0], {}).get('componentId') == 'market.input'
+                      for s in steps), 'finance: indicators must follow input')
+            check(any(s.get('componentId') == 'market.chart' for s in steps), 'finance: chart step required')
+            def ancestors(sid):
+                found, stack = set(), list(step_map.get(sid, {}).get('dependsOn', []))
+                while stack:
+                    item = stack.pop()
+                    if item in found or item not in step_map:
+                        continue
+                    found.add(item)
+                    stack.extend(step_map[item].get('dependsOn', []))
+                return found
+            script_ids = [s.get('id') for s in steps if s.get('componentId') == 'node.n22']
+            board_ids = [s.get('id') for s in steps if s.get('componentId') == 'node.n24']
+            check(bool(script_ids) and any(any(step_map.get(a, {}).get('componentId') == 'market.indicators' for a in ancestors(sid)) for sid in script_ids),
+                  'finance: script must trace back to indicators')
+            check(bool(board_ids) and any(any(step_map.get(a, {}).get('componentId') == 'market.chart' for a in ancestors(sid)) for sid in board_ids),
+                  'finance: storyboard must trace back to chart')
+        if pid == 'narrative':
+            text = '\n'.join([p.get('name',''), p.get('description','')] + [str(s.get(k,'')) for s in steps for k in ['name','prompt','source']])
+            check('《山君》' in text and '7714615876758162715' in text, 'narrative: Shanjun reference standard required')
+            check('其他作品' in text or '其他参考' in text, 'narrative: alternative reference entry required')
+            check(any(s.get('componentId') == 'reference.select' for s in steps), 'narrative: reference selection step required')
 
     config = load('examples/model-config.example.json')
     providers = {p.get('id'):p for p in config.get('providers',[])}

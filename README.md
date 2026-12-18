@@ -2,6 +2,8 @@
 
 **从零制作一部作品，请先看[《端到端制作手册》](docs/33-end-to-end-production-handbook.md)。** 手册逐步列出 49 个节点的主责专家、工具、产物、验收和返工位置，并给出三种制作路线。
 
+**工作流中心与专业步骤**：四套预设与自建版本化流程的入口和操作见[工作流中心与专业步骤手册](docs/37-workflow-studio.md)。离线样本和图表预览已在隔离联调中验证，尚未接入真实行情或自动成片工具。
+
 0.2 的 LangGraph 与 Deep Agents 运行时有 22 个业务专家包，另配制作主管和独立评审。默认使用测试模型。N27/N29 可从作品的画面抽卡生成或导入候选，N28/N36/N37 分别签收配音、画面与母版。[镜头抽卡与原件质检](docs/32-media-quality-and-shot-production.md)
 
 N12 支持 rea-video 本机参考视频分析，选定的拆解摘要可供 N12 和 N24 的 Agent 参考。详见 [参考视频分析](docs/31-reference-video.md)。

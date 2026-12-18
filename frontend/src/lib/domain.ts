@@ -1,17 +1,19 @@
 import {applyVisualCommand,visualCommands,migrateVisualWorkbench,type VisualWorkbench} from './visual-candidates.ts'
 import {validateModelParameters} from './model-parameters.ts'
+import {workflowBlockers} from './workflows.ts'
+import type {WorkflowDefinition,WorkflowResult} from './workflows.ts'
 export type NodeStatus='NOT_STARTED'|'DRAFT'|'COMPLETED'|'SKIPPED'|'NEEDS_REVALIDATION'
 export interface TemplateOverride {mode?:string;skipReasonRequired?:boolean;responsibility?:string;recommendedCapabilities?:string[]}
 export interface NodeDefinition {id:string;name:string;stage:string;responsibility:string;scope:string;dependsOn:string[];agentRole:string;recommendedCapabilities:string[];inputDescription:string;output:{artifactType:string;requiredFields:string[]};humanAction:string;acceptanceCriteria:string;reworkAction:string;applicability:string;templateMode?:string}
 export interface AgentDraftReview {runId:string;fixture:boolean;uncertainties:string[];candidateVersion?:number;candidateHash?:string;fixtureBody?:string;reviewedAt?:string;reviewedTextSha256?:string;reviewedByHuman?:boolean;localReviewedText?:string}
-export interface NodeState {scriptReview?:{textSha256:string;reviewedAt:string};mediaReviews?:Record<string,import('./media-review').ReviewRecord>;acceptedMediaAssetId?:string;status:NodeStatus;draft:string;output:string;revision:number;dependencies:Record<string,number>;updatedAt?:string;skipReason?:string;visualInputRevision?:number;agentDraftReview?:AgentDraftReview}
+export interface NodeState {scriptReview?:{textSha256:string;reviewedAt:string};mediaReviews?:Record<string,import('./media-review').ReviewRecord>;acceptedMediaAssetId?:string;status:NodeStatus;draft:string;output:string;revision:number;dependencies:Record<string,number>;workflowDependencies?:Record<string,number>;updatedAt?:string;skipReason?:string;visualInputRevision?:number;agentDraftReview?:AgentDraftReview}
 export interface Approval {id:string;gateId?:string;platform?:string;scope?:string;fingerprint:string;at:string;decision:'APPROVED'|'REJECTED'}
-export interface Project {referenceVideo?:{runId:string;fileName:string};voiceCast?:{speaker:string;roleId:string;name:string;version:string}[];visualWorkbench?:VisualWorkbench;videoWorkbench?:{shots:Record<string,any>[];batches:Record<string,any>[];candidates:Record<string,any>[];adoptions:Record<string,any>[]};id:string;title:string;brief:string;template:string;platforms:string[];budget:number;sample:boolean;poster:string;createdAt:string;status?:'ACTIVE'|'PAUSED'|'ABANDONED';updatedAt?:string;nodes:Record<string,NodeState>;archivedNodes?:Record<string,NodeState>;archivedNodeBindings?:Record<string,Record<string,string>>;approvals:Record<string,Approval>;bindings:Record<string,string>;nodeBindings:Record<string,Record<string,string>>}
+export interface Project {referenceVideo?:{runId:string;fileName:string};voiceCast?:{speaker:string;roleId:string;name:string;version:string}[];visualWorkbench?:VisualWorkbench;videoWorkbench?:{shots:Record<string,any>[];batches:Record<string,any>[];candidates:Record<string,any>[];adoptions:Record<string,any>[]};workflow?:WorkflowDefinition;workflowResults?:Record<string,WorkflowResult>;workflowHistory?:Record<string,WorkflowResult[]>;id:string;title:string;brief:string;template:string;platforms:string[];budget:number;sample:boolean;poster:string;createdAt:string;status?:'ACTIVE'|'PAUSED'|'ABANDONED';updatedAt?:string;nodes:Record<string,NodeState>;archivedNodes?:Record<string,NodeState>;archivedNodeBindings?:Record<string,Record<string,string>>;approvals:Record<string,Approval>;bindings:Record<string,string>;nodeBindings:Record<string,Record<string,string>>}
 export interface Model {id:string;name:string;provider:string;protocol:string;baseUrl:string;remoteModelId:string;credentialRef:string;capabilities:string[];parameters:Record<string,unknown>;enabled:boolean;verified:boolean}
 export interface Task {id:string;projectId:string;nodeId?:string;title:string;status:'COMPLETED'|'BLOCKED'|'PAUSED';detail:string;createdAt:string;deletedAt?:string}
 export interface Asset {expectedScript?:string;sha256?:string;id:string;name:string;type:string;size:number;source:string;fileRef:string;projectId:string;createdAt:string}
 export interface Idea {id:string;text:string;createdAt:string}
-export interface WorkspaceState {version:number;projects:Project[];models:Model[];tasks:Task[];assets:Asset[];ideas:Idea[];globalBindings:Record<string,string>;agentBindings:Record<string,Record<string,string>>;profile:Record<string,string>;ledger:{id:string;label:string;amount:number;kind:'income'|'cost';createdAt:string}[]}
+export interface WorkspaceState {version:number;projects:Project[];models:Model[];tasks:Task[];assets:Asset[];ideas:Idea[];globalBindings:Record<string,string>;agentBindings:Record<string,Record<string,string>>;profile:Record<string,string>;ledger:{id:string;label:string;amount:number;kind:'income'|'cost';createdAt:string}[];workflows?:WorkflowDefinition[]}
 export interface Catalog {nodes:NodeDefinition[];agents:{id:string;name:string;workUnit:string;responsibility:string}[];capabilities:{id:string;name:string;purpose:string}[];gates:{id:string;name:string;after:string[];watches:string[];blocks:string[];decision:string;scope?:string}[];templates:{id:string;name:string;nodeIds?:string[];overrides?:Record<string,TemplateOverride>;notes?:string}[]}
 export interface Command {type:string;payload:Record<string,any>;expectedVersion?:number}
 export const stages:Record<string,string>={FOUNDATION:'创作基础',IDEATION:'灵感与选题',PREPRODUCTION:'脚本与分镜',PRODUCTION:'素材制作',POSTPRODUCTION:'剪辑后期',DELIVERY:'包装与发布',REVIEW:'反馈与复盘',LIBRARY:'资产沉淀',BUSINESS:'副业经营'}
@@ -51,7 +53,10 @@ export function blockingReasons(project:Project,node:NodeDefinition,catalog:Cata
  const reasons:string[]=[]
  if(!projectActive(project))reasons.push('项目当前不是进行中，请恢复项目后再继续')
  node.dependsOn.filter(id=>!['COMPLETED','SKIPPED'].includes(project.nodes[id]?.status)).forEach(id=>reasons.push(`等待 ${id} ${catalog.nodes.find(n=>n.id===id)?.name??''}`))
- catalog.gates.filter(g=>g.blocks.includes(node.id)&&!validApproval(project,g)).forEach(g=>reasons.push(`等待${g.name}（${g.id}）`));return reasons
+ catalog.gates.filter(g=>g.blocks.includes(node.id)&&!validApproval(project,g)).forEach(g=>reasons.push(`等待${g.name}（${g.id}）`));
+ // 工作流前置专业材料与 NODE 额外图依赖只追加阻塞，不改变无流程时的原行为。
+ if(project.workflow)reasons.push(...workflowBlockers(project,node.id))
+ return reasons
 }
 /** 模板只覆盖展示与条件适用，不改变节点依赖和产物合同。 */
 export function templateNode(catalog:Catalog,templateId:string,node:NodeDefinition):NodeDefinition{

@@ -1,5 +1,7 @@
 # 镜头抽卡、配音与成片质检
 
+> 更新（2026-12-16）：角色档案、H3 多参考/视频/音轨参考与时间轴引导、抽卡联动、视觉特效和视频后期合成的新使用步骤见 [H3 视频制作升级说明](40-h3-production.md)。下文关于“当前模板只接入一张参考图和一段台词音轨”、旧版合成、旧作复盘和 2026-12-03 的口型/签收说明保留为历史记录与验收基准；新能力未做真实权重生成验收，人工复核要求不变。
+
 ## 五集成片的复盘
 
 本机的这次制作通过一次性脚本直接向 ComfyUI 提交每个镜头，按编号从输出目录收片。成片再作为作品素材上传。脚本没有建立画面需求、批次、候选或采用记录，也没有把实际采用提交给 N31 / N32。原工作台的抽卡生成入口依赖远程 Worker，本机 ComfyUI 入口只会把候选放进素材库。两条路径都没有把这次生成交给抽卡时间线。
@@ -40,7 +42,7 @@ FFmpeg 和 ffprobe 从 `PATH` 或 `CREATOR_FFMPEG_PATH`、`CREATOR_FFPROBE_PATH`
 
 ## 口型验收怎么做
 
-本机模板当前接入一张人物或风格参考图、一段台词参考音轨。提示词用 `<Picture 1>` 和 `<Audio 1>` 说明参考用途。原件按校验值上传至本机 ComfyUI，API 图使用点号连接字段 `ref_audios.ref_audio_0`。H3 将参考作为生成条件，口型仍需对照最终采用的 TTS 实测。[ComfyUI 内置节点](https://github.com/Comfy-Org/docs/blob/main/built-in-nodes/MiniMaxH3ReferenceToVideo.mdx) · [API 图参考接线](https://github.com/Comfy-Org/ComfyUI/issues/15667)
+本机旧模板当时接入一张人物或风格参考图、一段台词参考音轨。提示词用 `<Picture 1>` 和 `<Audio 1>` 说明参考用途。原件按校验值上传至本机 ComfyUI，API 图使用点号连接字段 `ref_audios.ref_audio_0`。H3 将参考作为生成条件，口型仍需对照最终采用的 TTS 实测。当前多参考、视频参考及 IMAGE/TAIL/AUDIO 时间引导的接线与限制见 [H3 视频制作升级说明](40-h3-production.md)；真实口型效果仍待 A/B 样片。[ComfyUI 内置节点](https://github.com/Comfy-Org/docs/blob/main/built-in-nodes/MiniMaxH3ReferenceToVideo.mdx) · [API 图参考接线](https://github.com/Comfy-Org/ComfyUI/issues/15667)
 
 同种子做 A/B，先选择一条 3–5 秒、嘴部清晰的单人对白，从同一帧开始比较原音轨和候选。记录明显开口、闭口和声画漂移的时间点。草案验收线是开口和收口偏差超过 3 帧（24 fps 下约 125 ms）就退回，长句中段也逐段看片。参考接线成功证明图和文件交接完成，逐句比对才能判定是否接受。如果 H3 的参考条件仍漂移，改用经过实测的音频驱动口型流程，或将该句剪到背影、听者反应或其他无可见口部的真实动态镜头。选定一个主对白轨，模型自带对白不混入环境声。
 

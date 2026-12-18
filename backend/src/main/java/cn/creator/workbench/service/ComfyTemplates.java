@@ -36,11 +36,22 @@ public class ComfyTemplates {
                 var inputs = workflow.getAsJsonObject(binding.get("nodeId").getAsString()).getAsJsonObject("inputs");
                 if (!inputs.has(binding.get("inputName").getAsString()) || binding.get("fps").getAsInt() < 1 || binding.getAsJsonArray("frameOptions").isEmpty()) throw new IllegalArgumentException();
             }
-            for (String kind : List.of("imageReference", "audioReference")) {
+            for (String kind : List.of("imageReference", "videoReference", "audioReference")) {
                 if (!template.has(kind)) continue;
                 var binding = template.getAsJsonObject(kind);
                 if (!workflow.has(binding.get("nodeId").getAsString()) || workflow.has(binding.get("loaderId").getAsString())
-                        || !binding.get("inputName").getAsString().matches("[a-zA-Z0-9_]+\\.[a-zA-Z0-9_]+")) throw new IllegalArgumentException();
+                        || !binding.get("inputName").getAsString().matches("[a-zA-Z0-9_]+\\.[a-zA-Z0-9_]+")
+                        || binding.has("max") && binding.get("max").getAsInt() < 1) throw new IllegalArgumentException();
+            }
+            if (template.has("guideBinding")) {
+                var guide = template.getAsJsonObject("guideBinding");
+                for (String field : List.of("nodeId", "vaeNodeId", "audioVaeNodeId", "guiderNodeId"))
+                    if (!workflow.has(guide.get(field).getAsString())) throw new IllegalArgumentException();
+                var guider = workflow.getAsJsonObject(guide.get("guiderNodeId").getAsString()).getAsJsonObject("inputs");
+                if (!guider.has(guide.get("guiderInput").getAsString())
+                        || guide.get("positiveOutputIndex").getAsInt() < 0 || guide.get("latentOutputIndex").getAsInt() < 0
+                        || !guide.has("class") || guide.get("class").getAsString().isBlank()
+                        || !guide.has("tailFrames") || guide.getAsJsonArray("tailFrames").isEmpty()) throw new IllegalArgumentException();
             }
             if(!template.has("outputNodeIds")||template.getAsJsonArray("outputNodeIds").isEmpty())throw new IllegalArgumentException();
             for(var id:template.getAsJsonArray("outputNodeIds"))if(!workflow.has(id.getAsString()))throw new IllegalArgumentException();
@@ -60,6 +71,16 @@ public class ComfyTemplates {
             return;
         }
         throw new BusinessException(409, "目标时长超过当前模板档位，请拆分镜头或选择较短的片段");
+    }
+
+    static int maxReferences(JsonObject template, String key, int fallback) {
+        var binding = template.getAsJsonObject(key);
+        return binding != null && binding.has("max") ? binding.get("max").getAsInt() : fallback;
+    }
+
+    static String slotInputName(JsonObject binding, int slot) {
+        String base = binding.get("inputName").getAsString();
+        return base.replaceFirst("_0$", "_" + slot);
     }
 
     void applyReference(JsonObject graph, JsonObject binding, String filename) {

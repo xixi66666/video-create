@@ -7,8 +7,10 @@
       "promptBinding": { "nodeId": "5", "inputName": "prompt" },
       "seedBinding": { "nodeId": "9", "inputName": "noise_seed" },
       "durationBinding": { "nodeId": "5", "inputName": "length", "fps": 24, "frameOptions": [124, 175, 226, 277] },
-      "imageReference": { "nodeId": "5", "inputName": "ref_images.ref_image_0", "loaderId": "15", "loaderClass": "LoadImage", "loaderInput": "image", "tag": "<Picture 1>" },
-      "audioReference": { "nodeId": "5", "inputName": "ref_audios.ref_audio_0", "loaderId": "16", "loaderClass": "LoadAudio", "loaderInput": "audio", "tag": "<Audio 1>" },
+      "imageReference": { "nodeId": "5", "inputName": "ref_images.ref_image_0", "loaderId": "15", "loaderClass": "LoadImage", "loaderInput": "image", "tag": "<Picture 1>", "max": 9 },
+      "videoReference": { "nodeId": "5", "inputName": "ref_videos.ref_video_0", "loaderId": "17", "loaderClass": "LoadVideo", "loaderInput": "file", "splitClass": "GetVideoComponents", "videoOutputIndex": 0, "tag": "<Video 1>", "max": 3 },
+      "audioReference": { "nodeId": "5", "inputName": "ref_audios.ref_audio_0", "loaderId": "16", "loaderClass": "LoadAudio", "loaderInput": "audio", "tag": "<Audio 1>", "max": 3 },
+      "guideBinding": { "nodeId": "5", "class": "MiniMaxH3AddGuide", "positiveOutputIndex": 0, "latentOutputIndex": 1, "vaeNodeId": "3", "audioVaeNodeId": "4", "guiderNodeId": "6", "guiderInput": "conditioning", "imageLoaderClass": "LoadImage", "imageLoaderInput": "image", "videoLoaderClass": "LoadVideo", "videoLoaderInput": "file", "videoSplitClass": "GetVideoComponents", "audioLoaderClass": "LoadAudio", "audioLoaderInput": "audio", "frameSliceClass": "ImageFromBatch", "tailFrames": [5, 22, 39] },
       "outputNodeIds": ["14"]
     },
     {
@@ -18,8 +20,10 @@
       "promptBinding": { "nodeId": "5", "inputName": "prompt" },
       "seedBinding": { "nodeId": "9", "inputName": "noise_seed" },
       "durationBinding": { "nodeId": "5", "inputName": "length", "fps": 24, "frameOptions": [124, 175, 226, 277] },
-      "imageReference": { "nodeId": "5", "inputName": "ref_images.ref_image_0", "loaderId": "15", "loaderClass": "LoadImage", "loaderInput": "image", "tag": "<Picture 1>" },
-      "audioReference": { "nodeId": "5", "inputName": "ref_audios.ref_audio_0", "loaderId": "16", "loaderClass": "LoadAudio", "loaderInput": "audio", "tag": "<Audio 1>" },
+      "imageReference": { "nodeId": "5", "inputName": "ref_images.ref_image_0", "loaderId": "15", "loaderClass": "LoadImage", "loaderInput": "image", "tag": "<Picture 1>", "max": 9 },
+      "videoReference": { "nodeId": "5", "inputName": "ref_videos.ref_video_0", "loaderId": "17", "loaderClass": "LoadVideo", "loaderInput": "file", "splitClass": "GetVideoComponents", "videoOutputIndex": 0, "tag": "<Video 1>", "max": 3 },
+      "audioReference": { "nodeId": "5", "inputName": "ref_audios.ref_audio_0", "loaderId": "16", "loaderClass": "LoadAudio", "loaderInput": "audio", "tag": "<Audio 1>", "max": 3 },
+      "guideBinding": { "nodeId": "5", "class": "MiniMaxH3AddGuide", "positiveOutputIndex": 0, "latentOutputIndex": 1, "vaeNodeId": "3", "audioVaeNodeId": "4", "guiderNodeId": "6", "guiderInput": "conditioning", "imageLoaderClass": "LoadImage", "imageLoaderInput": "image", "videoLoaderClass": "LoadVideo", "videoLoaderInput": "file", "videoSplitClass": "GetVideoComponents", "audioLoaderClass": "LoadAudio", "audioLoaderInput": "audio", "frameSliceClass": "ImageFromBatch", "tailFrames": [5, 22, 39] },
       "outputNodeIds": ["14"]
     }
   ]

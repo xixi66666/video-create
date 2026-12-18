@@ -74,17 +74,22 @@ public class AgentRunService {
         }
         var state=workspace.load();var project=find(state.getAsJsonArray("projects"),projectId);var node=find(workspace.catalog().getAsJsonArray("nodes"),nodeId);
         if(project==null||node==null)throw bad("作品或节点不存在");
-        for(var item:consultationRoles){String role=item.getAsString();if(role.equals(node.get("agentRole").getAsString())||find(workspace.catalog().getAsJsonArray("agents"),role)==null)throw bad("会诊角色无效或与主责角色重复");}
+        // 工作流 NODE 步骤可以覆盖主责角色与模型；限制在引擎内校验，不能借换角色绕过 N17 或媒体质检。
+        String effectiveRole=workspace.workflowEffectiveRole(project,node);
+        for(var item:consultationRoles){String role=item.getAsString();if(role.equals(effectiveRole)||find(workspace.catalog().getAsJsonArray("agents"),role)==null)throw bad("会诊角色无效或与主责角色重复");}
         workspace.requireExecutable(project,nodeId);
         var input=input(state,project,node);
         addMediaEvidence(state, projectId, nodeId, input, evidence);
         if(input.toString().getBytes(StandardCharsets.UTF_8).length>MAX_INPUT_BYTES)throw new BusinessException(413,"节点输入过大，请缩减依赖产物或材料后再运行。");
+        var effectiveNode=node.deepCopy();
+        if(!effectiveRole.equals(node.get("agentRole").getAsString()))effectiveNode.addProperty("agentRole",effectiveRole);
         var payload=new JsonObject();payload.addProperty("id",id);payload.addProperty("projectId",projectId);payload.addProperty("mode",mode);
         payload.add("consultationRoles",consultationRoles);
         if(consultationRoles.size()>=2)payload.addProperty("consultationComparison",true);
-        payload.add("node",node);payload.add("input",input);payload.addProperty("inputFingerprint",sha(input));
+        payload.add("node",effectiveNode);payload.add("input",input);payload.addProperty("inputFingerprint",sha(input));
         payload.addProperty("executionMode",planOnly(node)?"PLAN_ONLY":"GENERATE_TEXT");
-        var models=new JsonObject();models.add("worker",resolveModel(state,project,node.get("agentRole").getAsString(),nodeId));
+        var workflowModel=workspace.workflowWorkerModel(state,project,node);
+        var models=new JsonObject();models.add("worker",workflowModel!=null?workflowModel:resolveModel(state,project,effectiveRole,nodeId));
         models.add("supervisor",resolveModel(state,project,"PRODUCER",null));models.add("reviewer",resolveModel(state,project,"QUALITY",null));
         // 每位会诊专家按其角色继承绑定，固定独立快照；节点专属覆盖仅用于主责节点。
         for(var item:consultationRoles){String consultant=item.getAsString();models.add("consultant_"+consultant,resolveModel(state,project,consultant,null));}
@@ -315,7 +320,7 @@ public class AgentRunService {
         }
     }
     private AgentRunRecord require(String id){if(!id.matches("run_[a-zA-Z0-9_-]{8,90}"))throw bad("运行 ID 无效");var r=mapper.find(id);if(r==null)throw new BusinessException(404,"运行不存在");return r;}
-    private static JsonObject input(JsonObject state,JsonObject project,JsonObject node){
+    private JsonObject input(JsonObject state,JsonObject project,JsonObject node){
         var result=new JsonObject();for(String k:List.of("id","title","brief","template","platforms"))result.add(k,project.get(k));result.add("creatorProfile",state.get("profile"));
         var deps=new JsonObject();for(var d:node.getAsJsonArray("dependsOn"))deps.add(d.getAsString(),project.getAsJsonObject("nodes").get(d.getAsString()));for(var dep:deps.entrySet()){var snapshot=dep.getValue().getAsJsonObject().deepCopy();snapshot.remove("mediaReviews");dep.setValue(snapshot);}result.add("dependencies",deps);
         String nodeId = node.get("id").getAsString();
@@ -325,6 +330,8 @@ public class AgentRunService {
         if (Set.of("N12", "N24").contains(nodeId) && project.has("referenceVideo")) {
             result.add("referenceVideo", project.get("referenceVideo").deepCopy());
         }
+        // 工作流按图提供上游证据、版本、来源、制作要求与角色/模型提示，并随输入一起进入受理/采纳指纹。
+        var workflow=workspace.workflowAgentInput(state,project,node);if(workflow!=null)result.add("workflow",workflow);
         return result;
     }
     static JsonObject resolveModel(JsonObject state,JsonObject project,String role,String nodeId){

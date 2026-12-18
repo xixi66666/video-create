@@ -32,7 +32,7 @@ public class ComfyClient {
     /** 仅 HTTP 400 代表 ComfyUI 明确拒绝，其余错误均不能证明未受理。 */
     public HttpResponse<String> submit(JsonObject payload)throws IOException,InterruptedException{return text("POST","/prompt",payload.toString());}
     void uploadReference(String name, byte[] bytes) throws IOException, InterruptedException {
-        if (!name.matches("creator-ref-[a-f0-9]{64}\\.(png|jpg|webp|wav|mp3|flac)")) throw new IOException("参考素材文件名无效");
+        if (!name.matches("creator-ref-[a-f0-9]{64}\\.(png|jpg|webp|wav|mp3|flac|mp4|webm)")) throw new IOException("参考素材文件名无效");
         String boundary = "creator-" + UUID.randomUUID();
         String start = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"type\"\r\n\r\ninput\r\n"
                 + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"image\"; filename=\"" + name + "\"\r\n"

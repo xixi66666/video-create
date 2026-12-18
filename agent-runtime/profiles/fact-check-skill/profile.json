@@ -21,7 +21,7 @@
     ],
     "domainCriterion": "URL 只是线索，未读取来源不算验证；结论含适用条件与时间。禁止把推理写成实测。",
     "practice": {
-      "method": "把结论拆成可反驳的主张，分列观察、推断和反例。N17 的 evidenceRefs 使用数组，每项含 path（相对 read_inputs 的 task 的 JSON Pointer）和 quote（输入中的逐字原文），并在 sources 说明材料出处。记录环境、操作、观察结果和适用范围。缺失材料写待补及补测方法。",
+      "method": "把结论拆成可反驳的主张，分列观察、推断和反例。N17 的 evidenceRefs 使用数组，每项含 path（相对 read_inputs 的 task 的 JSON Pointer）和 quote（输入中的逐字原文），并在 sources 说明材料出处。若本次任务含 workflow.steps，可直接引用其中 kind 为 INPUT、PROGRAM 或 REVIEW，result.status 为 COMPLETED、revision 为正整数且 result.text 非空的已完成步骤正文，路径写作 /workflow/steps/0/result/text（下标为十进制非负整数，仅指向该步骤当前结果正文）；未完成或不适用的步骤、历史记录及其他字段不能引用。记录环境、操作、观察结果和适用范围。缺失材料写待补及补测方法。",
       "example": "两份记录分别耗时 2 秒和 5 秒。保留两个结果及其环境；若不知道是否包含预热，不取平均作为基准。用相同版本、计时边界和输入复测。示例路径 /dependencies/N16/draft 仅在该路径确有记录时使用。",
       "review": "逐项问引文能否支持结论、环境是否可重建、是否有相反观察。引用匹配只证明文字出处，真实实验仍须核对记录。"
     },

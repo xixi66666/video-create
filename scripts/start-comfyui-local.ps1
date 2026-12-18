@@ -43,7 +43,7 @@ try {
     foreach ($dir in @('models', 'user', 'input', 'output', 'temp', 'cache')) { New-Item -ItemType Directory -Force -Path (Join-Path $comfyRunRoot $dir) | Out-Null }
     $modelsYaml = Join-Path $comfyRunRoot 'models.yaml'
     $modelPathYaml = ($ModelDirectory -replace '\\', '/') | ConvertTo-Json -Compress
-    @('creator_local:', "  base_path: $modelPathYaml", '  diffusion_models: diffusion_models', '  text_encoders: text_encoders', '  vae: vae') | Set-Content -LiteralPath $modelsYaml -Encoding UTF8
+    @('creator_local:', "  base_path: $modelPathYaml", '  diffusion_models: diffusion_models', '  text_encoders: text_encoders', '  vae: vae', '  checkpoints: checkpoints', '  model_patches: model_patches') | Set-Content -LiteralPath $modelsYaml -Encoding UTF8
     $env:PYTHONDONTWRITEBYTECODE = '1'
     $env:PYTHONNOUSERSITE = '1'
     $env:PYTHONPATH = ''

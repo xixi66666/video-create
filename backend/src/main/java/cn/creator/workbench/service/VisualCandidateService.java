@@ -9,9 +9,11 @@ import java.util.*;
 /** 通用画面需求与采用决定。采用记录不等于渲染结果，也不完成业务节点。 */
 @Service
 public class VisualCandidateService {
+    private static final Set<String> VIEW_KEYS=Set.of("front","side","fullBody","expression","costume");
     private final WorkspaceMapper mapper;
     private final MediaService media;
-    public VisualCandidateService(WorkspaceMapper mapper,MediaService media){this.mapper=mapper;this.media=media;}
+    private final MimoTrackVerifier mimoTracks;
+    public VisualCandidateService(WorkspaceMapper mapper,MediaService media,MimoTrackVerifier mimoTracks){this.mapper=mapper;this.media=media;this.mimoTracks=mimoTracks;}
 
     public Set<String> execute(JsonObject state,JsonObject project,String type,JsonObject p,JsonObject catalog){
         var w=workbench(project);
@@ -19,6 +21,7 @@ public class VisualCandidateService {
             case "CREATE_VISUAL_NEED", "UPDATE_VISUAL_NEED" -> saveNeed(w,p,catalog,type.equals("CREATE_VISUAL_NEED"));
             case "REMOVE_EMPTY_VISUAL_NEED" -> {var need=find(w,"needs",string(p,"needId",100,true));if(has(w,"batches","needId",need.get("id"))||has(w,"placements","needId",need.get("id")))throw bad("已有批次或采用历史的需求不能删除");w.getAsJsonArray("needs").remove(need);yield Set.of();}
             case "CREATE_VISUAL_BATCH" -> {createBatch(state,project,w,p);yield Set.of();}
+            case "SAVE_VISUAL_CHARACTER" -> {saveCharacter(w,p);yield Set.of();}
             case "IMPORT_VISUAL_CANDIDATE" -> {importCandidate(state,project,w,p);yield Set.of();}
             case "SET_VISUAL_CANDIDATE_STATUS" -> {var candidate=find(w,"candidates",string(p,"candidateId",100,true));String status=string(p,"status",20,true);if(!Set.of("PENDING","KEPT","REJECTED").contains(status))throw bad("候选状态无效");if(status.equals("REJECTED")&&hasActive(w,"candidateId",candidate.get("id")))throw bad("正在使用的候选不能淘汰，请先撤销或替换采用");candidate.addProperty("status",status);yield Set.of();}
             case "ADOPT_VISUAL_CANDIDATE" -> adopt(w,p);
@@ -48,6 +51,9 @@ public class VisualCandidateService {
     private void createBatch(JsonObject state,JsonObject project,JsonObject w,JsonObject p){
         var need=find(w,"needs",string(p,"needId",100,true));owner(string(need,"productionNodeId",5,true));String kind=string(p,"mediaKind",10,true);if(!Set.of("IMAGE","VIDEO").contains(kind))throw bad("候选类型无效");
         JsonElement parameters=p.has("parameters")?p.get("parameters"):new JsonObject();ModelParameterPolicy.validateRecordingParameters(parameters);if(parameters.toString().length()>20000)throw bad("参数过长");
+        String localTemplate=parameters.isJsonObject()&&parameters.getAsJsonObject().has("localComfyTemplateId")&&parameters.getAsJsonObject().get("localComfyTemplateId").isJsonPrimitive()&&parameters.getAsJsonObject().get("localComfyTemplateId").getAsJsonPrimitive().isString()?parameters.getAsJsonObject().get("localComfyTemplateId").getAsString().trim():"";
+        boolean local="VIDEO".equals(kind)&&!localTemplate.isEmpty();
+        if(!local&&(p.has("videoReferences")||p.has("audioReferences")||p.has("guides")))throw bad("视频参考、音频参考和时间引导仅支持本机视频批次");
         var batch=new JsonObject();batch.addProperty("id",identifier(p,"id"));batch.add("needId",need.get("id").deepCopy());batch.addProperty("mediaKind",kind);batch.add("parameters",parameters.deepCopy());batch.addProperty("budgetCents",number(p,"budgetCents",100000000));batch.addProperty("createdAt",now());
         String shotId=string(need,"shotId",100,false);
         String instructions=string(p,"prompt",10000,shotId.isEmpty());
@@ -73,7 +79,62 @@ public class VisualCandidateService {
         }
         else if(!modelId.isEmpty()){var model=find(state,"models",modelId);if(!contains(model.getAsJsonArray("capabilities"),kind.equals("IMAGE")?"IMAGE_GENERATION":"VIDEO_GENERATION"))throw bad("模型不支持此候选类型");for(String key:List.of("id","name","provider","remoteModelId","protocol"))snapshot.addProperty(key,string(model,key,200,false));}
         else{snapshot.addProperty("name",string(p,"externalModel",200,true));snapshot.addProperty("provider","MANUAL_IMPORT");}
-        var references=new JsonArray();if(p.has("references")){if(!p.get("references").isJsonArray()||p.getAsJsonArray("references").size()>8)throw bad("参考图最多8张");for(var raw:p.getAsJsonArray("references")){var ref=raw.getAsJsonObject();var c=find(w,"candidates",string(ref,"candidateId",100,true));if(!"IMAGE".equals(c.get("mediaKind").getAsString())||"REJECTED".equals(c.get("status").getAsString()))throw bad("请选择未淘汰的图片参考");String role=string(ref,"role",30,true);if(!Set.of("FIRST_FRAME","LAST_FRAME","CHARACTER","STYLE","GENERAL").contains(role))throw bad("参考用途无效");var frozen=new JsonObject();frozen.add("candidateId",c.get("id").deepCopy());frozen.add("fileRef",c.get("fileRef").deepCopy());frozen.add("sha256",c.get("sha256").deepCopy());frozen.addProperty("role",role);references.add(frozen);}}batch.add("references",references);
+        var references=new JsonArray();
+        if(p.has("references")){
+            if(!p.get("references").isJsonArray())throw bad("参考图格式无效");
+            if(p.getAsJsonArray("references").size()>(local?9:8))throw bad(local?"参考图最多9张":"参考图最多8张");
+            for(var raw:p.getAsJsonArray("references")){
+                if(raw==null||!raw.isJsonObject())throw bad("参考图格式无效");
+                var ref=raw.getAsJsonObject();
+                if(!local&&(ref.has("characterId")||ref.has("view")))throw bad("角色库引用仅支持本机视频批次");
+                if(local)rejectUnknown(ref,Set.of("candidateId","role","characterId","view","fileRef","sha256","characterSnapshot","durationMs"),"参考图");
+                var c=find(w,"candidates",string(ref,"candidateId",100,true));
+                if(!"IMAGE".equals(c.get("mediaKind").getAsString())||"REJECTED".equals(c.get("status").getAsString()))throw bad("请选择未淘汰的图片参考");
+                if(local)validateCandidate(c,"IMAGE");
+                String role=string(ref,"role",30,true);
+                if(local?!Set.of("CHARACTER","STYLE","GENERAL").contains(role):!Set.of("FIRST_FRAME","LAST_FRAME","CHARACTER","STYLE","GENERAL").contains(role))throw bad("参考用途无效");
+                var frozen=new JsonObject();
+                JsonObject referenceSnapshot=null;
+                if(local){
+                    Set<String> seen=new HashSet<>();for(var previous:references)seen.add(previous.getAsJsonObject().get("candidateId").getAsString());
+                    if(!seen.add(c.get("id").getAsString()))throw bad("参考候选不能重复");
+                    boolean hasCharacter=ref.has("characterId"),hasView=ref.has("view");
+                    if(hasCharacter!=hasView)throw bad("角色库选用须同时填写角色和视图");
+                    if(hasCharacter){
+                        if(!role.equals("CHARACTER"))throw bad("只有人物参考可以使用角色库视图");
+                        String characterId=string(ref,"characterId",100,true);
+                        String view=string(ref,"view",20,true);
+                        if(!VIEW_KEYS.contains(view))throw bad("角色视图类型无效");
+                        var character=findCharacter(w,characterId);
+                        JsonElement chosen=character.has("views")&&character.get("views").isJsonObject()?character.getAsJsonObject("views").get(view):null;
+                        if(chosen==null||!chosen.isJsonPrimitive()||!chosen.getAsJsonPrimitive().isString()||!c.get("id").getAsString().equals(chosen.getAsString()))throw bad("所选图片不是该角色对应视图");
+                        frozen.addProperty("characterId",characterId);
+                        frozen.addProperty("view",view);
+                        referenceSnapshot=characterSnapshot(character);
+                    }
+                }
+                frozen.add("candidateId",c.get("id").deepCopy());
+                frozen.add("fileRef",c.get("fileRef").deepCopy());
+                frozen.add("sha256",c.get("sha256").deepCopy());
+                frozen.addProperty("role",role);
+                if(referenceSnapshot!=null)frozen.add("characterSnapshot",referenceSnapshot);
+                references.add(frozen);
+            }
+        }
+        batch.add("references",references);
+        if(local){
+            JsonElement legacyAudio=parameters.getAsJsonObject().get("dialogueAudioAssetId");
+            String legacyAudioId="";
+            if(legacyAudio!=null&&!legacyAudio.isJsonNull()){
+                if(!legacyAudio.isJsonPrimitive()||!legacyAudio.getAsJsonPrimitive().isString())throw bad("旧台词音轨编号无效");
+                legacyAudioId=legacyAudio.getAsString().trim();
+            }
+            JsonArray rawAudio=optionalArray(p,"audioReferences","音频参考");
+            if(!legacyAudioId.isEmpty()&&!rawAudio.isEmpty())throw bad("旧台词单音轨不能与新音频参考同时使用");
+            batch.add("videoReferences",freezeVideoReferences(w,p));
+            batch.add("audioReferences",freezeAudioReferences(state,project,rawAudio));
+            batch.add("guides",freezeGuides(state,project,w,p));
+        }
         String audioAssetId=string(p,"audioAssetId",100,false);
         if(!audioAssetId.isEmpty()){
             var asset=find(state,"assets",audioAssetId);
@@ -114,6 +175,181 @@ public class VisualCandidateService {
         if(purpose.equals("TIMELINE"))for(var item:w.getAsJsonArray("placements")){var x=item.getAsJsonObject();if(active(x)&&x!=replaced&&x.get("purpose").getAsString().equals("TIMELINE")&&x.get("trackId").equals(value.get("trackId"))&&x.get("targetStartMs").getAsLong()<value.get("targetEndMs").getAsLong()&&value.get("targetStartMs").getAsLong()<x.get("targetEndMs").getAsLong())throw bad("同一画面轨道已有重叠采用，请替换现有记录或调整范围");}
         String ref=candidate.get("fileRef").getAsString();var file=media.find(ref.substring(ref.lastIndexOf('/')+1));media.verify(file);if(!file.getSha256().equals(candidate.get("sha256").getAsString()))throw new BusinessException(409,"候选文件校验值已变化，请重新登记");
         value.addProperty("active",true);value.addProperty("createdAt",now());insert(w,"placements",value,2000);if(replaced!=null){replaced.addProperty("active",false);replaced.add("supersededBy",value.get("id").deepCopy());}candidate.addProperty("status","KEPT");return changed(w,need);
+    }
+
+    private void saveCharacter(JsonObject w,JsonObject p){
+        String id=identifier(p,"id");
+        String name=string(p,"name",80,true);
+        String description=string(p,"description",2000,false);
+        JsonElement rawViews=p.get("views");
+        if(rawViews==null||!rawViews.isJsonObject())throw bad("角色视图须为对象且至少包含一项");
+        var input=rawViews.getAsJsonObject();
+        for(String key:input.keySet())if(!VIEW_KEYS.contains(key))throw bad("角色视图类型无效");
+        var views=new JsonObject();Set<String> images=new HashSet<>();int count=0;
+        for(String key:List.of("front","side","fullBody","expression","costume")){
+            if(!input.has(key))continue;
+            String candidateId=string(input,key,100,true);
+            if(!images.add(candidateId))throw bad("不同视图不能使用同一张图片");
+            var candidate=find(w,"candidates",candidateId);
+            if(!"IMAGE".equals(candidate.get("mediaKind").getAsString())||"REJECTED".equals(candidate.get("status").getAsString()))throw bad("角色视图必须选择本作品未淘汰的图片候选");
+            validateCandidate(candidate,"IMAGE");
+            views.addProperty(key,candidateId);count++;
+        }
+        if(count==0)throw bad("角色视图须为对象且至少包含一项");
+        if(!w.has("characters")||!w.get("characters").isJsonArray())w.add("characters",new JsonArray());
+        JsonArray characters=w.getAsJsonArray("characters");
+        JsonObject existing=null;
+        for(var item:characters){
+            if(!item.isJsonObject())throw bad("角色记录格式异常");
+            var character=item.getAsJsonObject();
+            if(id.equals(string(character,"id",100,false)))existing=character;
+            else if(name.equals(string(character,"name",80,false)))throw bad("同一作品内角色名称不能重复");
+        }
+        if(existing==null){
+            var character=new JsonObject();character.addProperty("id",id);character.addProperty("name",name);character.addProperty("description",description);character.add("views",views);character.addProperty("revision",0);character.addProperty("updatedAt",now());characters.add(character);
+        }else{
+            long revision=existing.has("revision")&&existing.get("revision").isJsonPrimitive()&&existing.get("revision").getAsJsonPrimitive().isNumber()?existing.get("revision").getAsLong():0;
+            existing.addProperty("name",name);existing.addProperty("description",description);existing.add("views",views);existing.addProperty("revision",revision+1);existing.addProperty("updatedAt",now());
+        }
+    }
+    private static JsonObject findCharacter(JsonObject w,String id){
+        JsonElement value=w.get("characters");
+        if(value!=null&&value.isJsonArray())for(var item:value.getAsJsonArray())if(item.isJsonObject()&&id.equals(string(item.getAsJsonObject(),"id",100,false)))return item.getAsJsonObject();
+        throw bad("找不到对应的角色记录");
+    }
+    private static JsonObject characterSnapshot(JsonObject character){
+        var snapshot=new JsonObject();
+        snapshot.addProperty("id",string(character,"id",100,true));
+        snapshot.addProperty("name",string(character,"name",80,true));
+        snapshot.addProperty("description",string(character,"description",2000,false));
+        snapshot.add("revision",character.has("revision")?character.get("revision").deepCopy():new JsonPrimitive(0));
+        return snapshot;
+    }
+    private void validateCandidate(JsonObject candidate,String kind){
+        String ref=string(candidate,"fileRef",150,true);
+        if(!ref.matches("/api/v1/files/[A-Za-z0-9_-]+"))throw bad("候选原件引用无效");
+        String sha=string(candidate,"sha256",64,true);
+        if(!sha.matches("[a-f0-9]{64}"))throw bad("候选校验值无效");
+        var file=media.find(ref.substring(ref.lastIndexOf('/')+1));
+        if(file.getByteSize()<=0||file.getByteSize()>50L*1024*1024)throw bad("候选原件大小超过限制");
+        if(!file.getSha256().equals(sha))throw bad("候选原件校验值不匹配");
+        if("IMAGE".equals(kind)?!Set.of("image/png","image/jpeg","image/webp").contains(file.getMediaType()):!Set.of("video/mp4","video/webm").contains(file.getMediaType()))throw bad("候选原件类型无效");
+    }
+    private static void addVideoDuration(JsonObject frozen,JsonObject candidate){
+        if(!candidate.has("durationMs")||candidate.get("durationMs").isJsonNull())return;
+        JsonElement value=candidate.get("durationMs");
+        if(!value.isJsonPrimitive()||!value.getAsJsonPrimitive().isNumber())throw bad("视频候选时长无效");
+        try{long duration=value.getAsBigDecimal().longValueExact();if(duration<=0)throw bad("视频候选时长无效");frozen.addProperty("durationMs",duration);}catch(ArithmeticException e){throw bad("视频候选时长无效");}
+    }
+    private static JsonArray optionalArray(JsonObject p,String key,String label){
+        if(!p.has(key))return new JsonArray();
+        if(!p.get(key).isJsonArray())throw bad(label+"须为数组");
+        return p.getAsJsonArray(key);
+    }
+    private static void rejectUnknown(JsonObject item,Set<String> allowed,String label){
+        for(String key:item.keySet())if(!allowed.contains(key))throw bad(label+"包含不支持的字段");
+    }
+
+    private JsonArray freezeVideoReferences(JsonObject w,JsonObject p){
+        JsonArray input=optionalArray(p,"videoReferences","视频参考");
+        if(input.size()>3)throw bad("视频参考最多3个");
+        var result=new JsonArray();Set<String> seen=new HashSet<>();
+        for(var raw:input){
+            if(raw==null||!raw.isJsonObject())throw bad("视频参考格式无效");
+            var ref=raw.getAsJsonObject();
+            rejectUnknown(ref,Set.of("candidateId","fileRef","sha256","durationMs"),"视频参考");
+            String id=string(ref,"candidateId",100,true);
+            if(!seen.add(id))throw bad("视频参考不能重复");
+            var candidate=find(w,"candidates",id);
+            if(!"VIDEO".equals(candidate.get("mediaKind").getAsString())||"REJECTED".equals(candidate.get("status").getAsString()))throw bad("请选择本作品未淘汰的视频候选");
+            validateCandidate(candidate,"VIDEO");
+            var frozen=new JsonObject();
+            frozen.addProperty("candidateId",id);frozen.add("fileRef",candidate.get("fileRef").deepCopy());frozen.add("sha256",candidate.get("sha256").deepCopy());addVideoDuration(frozen,candidate);
+            result.add(frozen);
+        }
+        return result;
+    }
+    private JsonObject validatedAudioAsset(JsonObject state,JsonObject project,String assetId,String label){
+        var asset=find(state,"assets",assetId);
+        if(!project.get("id").equals(asset.get("projectId")))throw bad(label+"必须是本作品已入库的音轨");
+        String type=string(asset,"type",120,true);
+        if(!Set.of("audio/wav","audio/x-wav","audio/mpeg","audio/flac").contains(type))throw bad(label+"须为已入库音频");
+        String ref=string(asset,"fileRef",150,true);
+        if(!ref.matches("/api/v1/files/[A-Za-z0-9_-]+"))throw bad(label+"原件引用无效");
+        String sha=string(asset,"sha256",64,true);
+        if(!sha.matches("[a-f0-9]{64}"))throw bad(label+"缺少有效校验值，请重新上传");
+        var file=media.find(ref.substring(ref.lastIndexOf('/')+1));
+        if(!file.getMediaType().equals(type))throw bad(label+"原件类型不一致");
+        if(file.getByteSize()<=0||file.getByteSize()>50L*1024*1024)throw bad(label+"原件超过50MB上限");
+        if(!file.getSha256().equals(sha))throw bad(label+"原件校验值不匹配");
+        return asset;
+    }
+    private JsonArray freezeAudioReferences(JsonObject state,JsonObject project,JsonArray input){
+        if(input.size()>3)throw bad("音频参考最多3个");
+        var result=new JsonArray();Set<String> seen=new HashSet<>();
+        for(var raw:input){
+            if(raw==null||!raw.isJsonObject())throw bad("音频参考格式无效");
+            var ref=raw.getAsJsonObject();
+            rejectUnknown(ref,Set.of("assetId","fileRef","sha256"),"音频参考");
+            String assetId=string(ref,"assetId",100,true);
+            if(!seen.add(assetId))throw bad("音频参考不能重复");
+            var asset=validatedAudioAsset(state,project,assetId,"音频参考");
+            var frozen=new JsonObject();frozen.addProperty("assetId",assetId);frozen.add("fileRef",asset.get("fileRef").deepCopy());frozen.add("sha256",asset.get("sha256").deepCopy());
+            result.add(frozen);
+        }
+        return result;
+    }
+    private JsonArray freezeGuides(JsonObject state,JsonObject project,JsonObject w,JsonObject p){
+        JsonArray input=optionalArray(p,"guides","时间引导");
+        if(input.size()>9)throw bad("时间引导最多9个");
+        var result=new JsonArray();Set<Long> audioFrames=new HashSet<>();var visualIntervals=new ArrayList<long[]>();
+        for(var raw:input){
+            if(raw==null||!raw.isJsonObject())throw bad("时间引导格式无效");
+            var guide=raw.getAsJsonObject();
+            String kind=string(guide,"kind",10,true);
+            long frameIndex=number(guide,"frameIndex",100000000L);
+            var frozen=new JsonObject();
+            long length=0;
+            switch(kind){
+                case "IMAGE" -> {
+                    rejectUnknown(guide,Set.of("kind","candidateId","frameIndex","fileRef","sha256"),"图片引导");
+                    String id=string(guide,"candidateId",100,true);
+                    var candidate=find(w,"candidates",id);
+                    if(!"IMAGE".equals(candidate.get("mediaKind").getAsString())||"REJECTED".equals(candidate.get("status").getAsString()))throw bad("请选择本作品未淘汰的图片候选");
+                    validateCandidate(candidate,"IMAGE");
+                    frozen.addProperty("kind","IMAGE");frozen.addProperty("frameIndex",frameIndex);frozen.addProperty("candidateId",id);frozen.add("fileRef",candidate.get("fileRef").deepCopy());frozen.add("sha256",candidate.get("sha256").deepCopy());
+                    length=1;
+                }
+                case "TAIL" -> {
+                    rejectUnknown(guide,Set.of("kind","candidateId","frameIndex","clipFrames","fileRef","sha256","durationMs"),"视频尾帧引导");
+                    String id=string(guide,"candidateId",100,true);
+                    long clipFrames=number(guide,"clipFrames",39);
+                    if(!Set.of(5L,22L,39L).contains(clipFrames))throw bad("视频尾帧引导的连续帧数无效");
+                    var candidate=find(w,"candidates",id);
+                    if(!"VIDEO".equals(candidate.get("mediaKind").getAsString())||"REJECTED".equals(candidate.get("status").getAsString()))throw bad("请选择本作品未淘汰的视频候选");
+                    validateCandidate(candidate,"VIDEO");
+                    frozen.addProperty("kind","TAIL");frozen.addProperty("frameIndex",frameIndex);frozen.addProperty("clipFrames",clipFrames);frozen.addProperty("candidateId",id);frozen.add("fileRef",candidate.get("fileRef").deepCopy());frozen.add("sha256",candidate.get("sha256").deepCopy());addVideoDuration(frozen,candidate);
+                    length=clipFrames;
+                }
+                case "AUDIO" -> {
+                    rejectUnknown(guide,Set.of("kind","assetId","frameIndex","fileRef","sha256"),"音频引导");
+                    if(!audioFrames.add(frameIndex))throw bad("同一轨道同一帧只能有一个时间引导");
+                    String assetId=string(guide,"assetId",100,true);
+                    var asset=validatedAudioAsset(state,project,assetId,"音频引导");
+                    String sha=asset.get("sha256").getAsString();
+                    mimoTracks.requireCurrent(project,asset,sha);
+                    frozen.addProperty("kind","AUDIO");frozen.addProperty("frameIndex",frameIndex);frozen.addProperty("assetId",assetId);frozen.add("fileRef",asset.get("fileRef").deepCopy());frozen.add("sha256",asset.get("sha256").deepCopy());
+                }
+                default -> throw bad("时间引导类型无效");
+            }
+            if(length>0){
+                long end=frameIndex+length;
+                for(var interval:visualIntervals)if(frameIndex<interval[1]&&interval[0]<end)throw bad("同一画面轨道的时间引导区间不能重叠");
+                visualIntervals.add(new long[]{frameIndex,end});
+            }
+            result.add(frozen);
+        }
+        return result;
     }
 
     /** 旧绑定归档；迁移不修改节点状态与产物。 */

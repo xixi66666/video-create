@@ -3,6 +3,8 @@ import {computed,onMounted,onUnmounted,ref} from 'vue'
 import {useWorkbench} from '../stores/workbench'
 import {comfyApi,ComfyApiError,type ComfyReadiness,type ComfyRun,type ComfyTemplate} from '../lib/comfy-api'
 import type {VisualBatch} from '../lib/visual-candidates'
+import {h3TemplateLimits,isH3Template} from '../lib/h3-template'
+import {frameOptionLabels} from '../lib/shot-guide'
 import Icon from './Icon.vue'
 
 const props=defineProps<{projectId:string;reasons:string[];nodeId?:'N27'|'N29';batch?:VisualBatch}>()
@@ -14,6 +16,8 @@ const statusNames:Record<string,string>={QUEUED:'等待投递',SUBMITTING:'正�
 const active=computed(()=>!!uncertainId.value||runs.value.some(r=>['QUEUED','SUBMITTING','RUNNING','COLLECTING','UNKNOWN'].includes(r.state)))
 const selectedTemplateId=computed(()=>props.batch?String(props.batch.parameters.localComfyTemplateId):templateId.value)
 const template=computed(()=>readiness.value.templates.find(t=>t.id===selectedTemplateId.value))
+const templateLimits=computed(()=>h3TemplateLimits(template.value))
+const templateFrameText=computed(()=>frameOptionLabels(templateLimits.value.frameOptions,templateLimits.value.fps).join('、'))
 const visibleRuns=computed(()=>runs.value.filter(r=>props.batch?r.batchId===props.batch.id:!r.batchId))
 const status=computed(()=>readiness.value.enabled?(readiness.value.online?'ComfyUI 已连接':readiness.value.onDemand?'ComfyUI 按需启动':'暂不可用'):'暂不可用')
 const templateAvailable=(item?:ComfyTemplate)=>readiness.value.online?!!item?.ready:!!readiness.value.onDemand&&!!item?.startable
@@ -75,6 +79,7 @@ onUnmounted(()=>{stopped=true;if(timer)clearInterval(timer)})
     <label v-if="!batch">已配置工作流<select v-model="templateId" aria-label="视频工作流" :disabled="!readiness.enabled||!(readiness.online||readiness.onDemand)"><option value="">选择工作流</option><option v-for="item in readiness.templates" :key="item.id" :value="item.id" :disabled="!templateAvailable(item)">{{item.name}}{{templateAvailable(item)?'':' · 不可用'}}</option></select></label>
     <p v-else>{{template?.name??batch.modelSnapshot.name}}</p>
     <p v-if="template?.message" class="comfy-note">{{template.message}}</p>
+    <p v-if="template&&isH3Template(template)" class="comfy-note">模板能力：图片参考 {{templateLimits.maxImageReferences}} / 视频参考 {{templateLimits.maxVideoReferences}} / 音轨参考 {{templateLimits.maxAudioReferences}}<template v-if="templateLimits.supportsGuides"> · 支持时间轴引导（{{templateLimits.fps}}fps）</template><template v-if="templateFrameText"> · 帧档位 {{templateFrameText}}</template>。上镜尾段仅取末尾真实连续帧；引导不等于口型通过，生成后请按 3 帧验收并核对原声轨。</p>
     <label v-if="!batch">画面与声音描述<textarea v-model="prompt" aria-label="视频生成描述" maxlength="2000" rows="4" placeholder="填写经确认的镜头内容和声音要求"/></label>
     <p v-else class="comfy-note">{{batch.prompt}}</p>
     <div class="comfy-controls"><label>随机种子<input v-model.number="seed" aria-label="随机种子" type="number" min="0" max="2147483647" step="1" required></label><button class="btn primary" type="submit" :disabled="!canStart"><Icon name="Play" :size="15"/>生成候选视频</button><button type="button" class="btn" @click="refresh(true)"><Icon name="RotateCcw" :size="15"/>刷新状态</button></div>

@@ -23,6 +23,7 @@ package cn.creator.workbench.service;
 import cn.creator.workbench.api.WorkspaceCommand;
 import cn.creator.workbench.persistence.WorkspaceMapper;
 import com.google.gson.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +48,8 @@ public class WorkspaceService {
     // initial 是首启兜底数据；workspaceLock 负责进程内互斥。
     private final WorkspaceMapper mapper;
     private final VisualCandidateService visualCandidates;
+    // 工作流权威引擎：组件目录、DAG 校验、步骤执行与失效传播都在聚合事务内复用同一实例。
+    private final WorkflowEngine workflowEngine;
     // 节点目录快照（catalog.json）：节点依赖、拍板门、能力、模板与结构化字段要求都以它为准，
     // 运行期只读，catalog() 返回深拷贝以防调用方改坏共享实例。
     private final JsonObject catalog;
@@ -64,7 +67,12 @@ public class WorkspaceService {
      *                     属于启动期硬失败（配置不全不应带着半套目录启动）
      *                     <p>副作用：只读 classpath 资源，不访问数据库。</p>
      */
+    @Autowired
     public WorkspaceService(WorkspaceMapper mapper,VisualCandidateService visualCandidates) throws IOException {
+        this(mapper,visualCandidates,null);
+    }
+    // 隔离测试可注入带固定组件库的 WorkflowEngine；生产构造器仍延迟读取 classpath 资源并保持签名不变。
+    WorkspaceService(WorkspaceMapper mapper,VisualCandidateService visualCandidates,WorkflowEngine workflowEngine) throws IOException {
         this.visualCandidates=visualCandidates;
         this.mapper=mapper;
         // 目录是节点/拍板/能力定义的唯一来源，缺失或格式错误会直接让启动失败，避免运行期才发现。
@@ -73,6 +81,18 @@ public class WorkspaceService {
         try(var input=new ClassPathResource("initial-state.json").getInputStream()){initial=new String(input.readAllBytes(),StandardCharsets.UTF_8);}
         // 建立 id → 节点定义 的索引；LinkedHashMap 保留目录顺序，plan() 依赖该顺序挑选下一个节点。
         catalog.getAsJsonArray("nodes").forEach(n->definitions.put(n.getAsJsonObject().get("id").getAsString(),n.getAsJsonObject()));
+        this.workflowEngine=workflowEngine==null?new WorkflowEngine(catalog):workflowEngine;
+    }
+
+    // 供 AgentRunService 在同一权威引擎上组装工作流输入、解析节点角色与模型覆盖。
+    JsonObject workflowAgentInput(JsonObject state,JsonObject project,JsonObject node){
+        return workflowEngine.agentInput(state,project,node);
+    }
+    String workflowEffectiveRole(JsonObject project,JsonObject node){
+        return workflowEngine.effectiveRole(project,node);
+    }
+    JsonObject workflowWorkerModel(JsonObject state,JsonObject project,JsonObject node){
+        return workflowEngine.workerModelOverride(state,project,node);
     }
     // 【为什么延迟释放】若调用方已经开启事务（例如另一个 @Transactional 服务进来），此时解锁会让
     // 其它线程在事务提交前读到未提交的数据，因此把 unlock 交给事务完成回调，由同一线程在提交/回滚后执行。
@@ -210,6 +230,7 @@ public class WorkspaceService {
             // evidence 为 null 表示取消选择，用 remove 而不是写 null，保持 JSON 里不出现空字段。
             if (evidence == null) project.remove("referenceVideo");
             else project.add("referenceVideo", evidence.deepCopy());
+            if (project.has("workflow")) workflowEngine.reconcile(project);
             // 版本号与内容在同一事务里更新，revision 是数据库侧的乐观锁列。
             state.addProperty("version", version + 1);
             // CAS 失败（另一个窗口刚写过）时抛 409，由前端提示刷新。
@@ -277,6 +298,7 @@ public class WorkspaceService {
             reviews.add(id,record);
             // 新测量意味着依据变化，原来基于旧数据的「完成」状态要作废。
             invalidateMediaSignoff(project,nodeId,id);
+            if(project.has("workflow"))workflowEngine.reconcile(project);
             // 与其它写命令一致：内容变更后版本 +1，再走 CAS。
             state.addProperty("version",version+1);
             // CAS 失败说明期间有人写过，放弃本次写入（测量结果可重算，不需要合并）。
@@ -402,7 +424,9 @@ public class WorkspaceService {
         // 只写草稿不置完成，节点状态机（DRAFT/NOT_STARTED）由 saveNode 负责。
         saveNode(state,p);
         // 溯源信息（runId、模型、fixture 标记等）单独挂在节点上，供人工复核时判断来源。
-        project(state,p).getAsJsonObject("nodes").getAsJsonObject(nodeId).add("agentDraftReview",provenance.deepCopy());
+        var project=project(state,p);
+        project.getAsJsonObject("nodes").getAsJsonObject(nodeId).add("agentDraftReview",provenance.deepCopy());
+        if(project.has("workflow"))workflowEngine.reconcile(project);
         // 草稿变化也算内容变化，版本号必须 +1。
         state.addProperty("version",version+1);
         // 与所有写命令相同的 CAS 收尾。
@@ -425,6 +449,7 @@ public class WorkspaceService {
             var tools=ensureObject(project,"productionTools");
             mutation.accept(tools);
             tools.addProperty("updatedAt",now());
+            if(project.has("workflow"))workflowEngine.reconcile(project);
             state.addProperty("version",version+1);
             if(mapper.updateWorkspace("local",state.toString(),version)!=1)throw new BusinessException(409,"保存冲突，请刷新后重试。");
             return state;
@@ -447,10 +472,11 @@ public class WorkspaceService {
         // 严格相等而不是「大于等于」：客户端必须基于最新快照提交，避免把已撤销的决定再写回来。
         var state=load();long version=state.get("version").getAsLong();if(command.expectedVersion()!=version)throw new BusinessException(409,"工作区已在其他窗口更新，请刷新后重试。");
         var p=command.payload();
+        JsonObject touched=null;
         // 用字符串 switch 而不是枚举：命令集合随前端演进，未知类型统一落到 default 报 400，便于灰度。
         switch(command.type()){
             // 视觉类命令整组交给 VisualCandidateService，它返回受影响的节点 id，用于做失效传播。
-            case "CREATE_VISUAL_NEED", "UPDATE_VISUAL_NEED", "REMOVE_EMPTY_VISUAL_NEED", "CREATE_VISUAL_BATCH", "IMPORT_VISUAL_CANDIDATE", "SET_VISUAL_CANDIDATE_STATUS", "ADOPT_VISUAL_CANDIDATE", "REMOVE_VISUAL_PLACEMENT", "USE_VISUAL_PLAN" -> {
+            case "CREATE_VISUAL_NEED", "UPDATE_VISUAL_NEED", "REMOVE_EMPTY_VISUAL_NEED", "CREATE_VISUAL_BATCH", "SAVE_VISUAL_CHARACTER", "IMPORT_VISUAL_CANDIDATE", "SET_VISUAL_CANDIDATE_STATUS", "ADOPT_VISUAL_CANDIDATE", "REMOVE_VISUAL_PLACEMENT", "USE_VISUAL_PLAN" -> {
                 var project=project(state,p);
                 // 返回的是「本次改动到的节点」，而不是全部节点，避免无谓地把所有完成状态打成待复核。
                 for(String nodeId:visualCandidates.execute(state,project,command.type(),p,catalog)){
@@ -464,7 +490,11 @@ public class WorkspaceService {
                 }
             }
             // 新建作品：生成 49 个节点骨架、默认平台与预算，并置于列表最前。
-            case "CREATE_PROJECT" -> createProject(state,p);
+            case "CREATE_PROJECT" -> touched=createProject(state,p);
+            // 保存自建工作流：版本化追加，不改历史与预设。
+            case "SAVE_WORKFLOW" -> workflowEngine.saveWorkflow(state,p);
+            // 运行工作流专业步骤：仅 INPUT/REVIEW/PROGRAM，固定 NODE 必须回工作台完成。
+            case "RUN_WORKFLOW_STEP" -> {var project=project(state,p);workflowEngine.runStep(state,project,p);touched=project;}
             // 更新作品元信息：标题、简介、预算、平台（不含节点与拍板）。
             case "UPDATE_PROJECT" -> updateProject(state,p);
             // 设置配音选角：说话人 ↔ 角色 ↔ 音色版本，变化时让 N28 的完成状态失效。
@@ -527,7 +557,12 @@ public class WorkspaceService {
             default -> throw bad("不支持的操作");
         }
         // 任何涉及作品内容的命令结束后，都检查媒体签收依据是否已过期。
-        if(p.has("projectId")){var changed=find(state.getAsJsonArray("projects"),p.get("projectId").getAsString());if(changed!=null)markStaleMedia(changed);}
+        if(touched==null&&p.has("projectId"))touched=find(state.getAsJsonArray("projects"),p.get("projectId").getAsString());
+        if(touched!=null){
+            markStaleMedia(touched);
+            // 工作流结果、平台条件与固定节点状态在同一聚合事务内协调，避免旧结果被重复使用。
+            if(touched.has("workflow"))workflowEngine.reconcile(touched);
+        }
         // 统一提版本：所有分支成功执行到这里，才允许写回数据库。
         state.addProperty("version",version+1);
         // CAS 写回失败即冲突：说明期间有别的窗口提交过，前端需要重新加载。
@@ -535,17 +570,47 @@ public class WorkspaceService {
         return state;
     }
     // 新建作品：id 可由调用方指定（便于导入/测试），否则由服务端生成。
-    private void createProject(JsonObject s,JsonObject data){
+    private JsonObject createProject(JsonObject s,JsonObject data){
+        // 反过来注入流程快照与结果属于伪造，一律拒绝；只能由服务端按 ID 与版本解析。
+        if(data.has("workflow")||data.has("workflowResults"))throw bad("不能直接提交工作流快照或结果");
         // id 规则与前端路由、文件引用保持一致；重复 id 直接拒绝而不是覆盖。
         var p=new JsonObject();String projectId=data.has("id")?required(data,"id",90):id("project");if(!projectId.matches("[a-zA-Z0-9_-]+"))throw bad("作品 ID 无效");if(find(s.getAsJsonArray("projects"),projectId)!=null)throw bad("作品 ID 已存在");
-        // 制作路线决定默认节点集与拍板门，只接受三种既定模板。
-        p.addProperty("id",projectId);p.addProperty("title",required(data,"title",100));p.addProperty("brief",optional(data,"brief",10000));String template=data.has("template")?data.get("template").getAsString():"SCREENCAST";if(!Set.of("SCREENCAST","REAL_PERSON","AI_STORY").contains(template))throw bad("制作路线无效");p.addProperty("template",template);
+        // 解析可选工作流：必须同时给出 ID 与版本，预置/自建历史均可选，复制后与库解耦。
+        String workflowId="";boolean hasWorkflowVersion=false;JsonElement versionElement=null;
+        if(data.has("workflowId")&&!data.get("workflowId").isJsonNull()){
+            JsonElement item=data.get("workflowId");if(!item.isJsonPrimitive()||!item.getAsJsonPrimitive().isString())throw bad("工作流 ID 无效");
+            workflowId=item.getAsString();if(workflowId.length()>64)throw bad("工作流 ID 无效");
+        }
+        if(data.has("workflowVersion")&&!data.get("workflowVersion").isJsonNull()){
+            hasWorkflowVersion=true;versionElement=data.get("workflowVersion");
+        }
+        JsonObject selectedWorkflow=null;
+        if(!workflowId.isBlank()){
+            if(!hasWorkflowVersion)throw bad("选择工作流须同时指定版本");
+            if(versionElement==null||!versionElement.isJsonPrimitive()||!versionElement.getAsJsonPrimitive().isNumber())throw bad("工作流版本无效");
+            int workflowVersion;try{workflowVersion=new java.math.BigDecimal(versionElement.toString()).intValueExact();}catch(RuntimeException e){throw bad("工作流版本无效");}
+            selectedWorkflow=workflowEngine.resolveWorkflowForCreate(s,workflowId,workflowVersion);
+        }else if(hasWorkflowVersion){throw bad("选择工作流须同时指定 ID 与版本");}
+        // 制作路线决定默认节点集与拍板门，只接受三种既定模板；选择工作流时以 baseTemplate 为准。
+        boolean hasTemplate=data.has("template")&&!data.get("template").isJsonNull();
+        if(hasTemplate&&(!data.get("template").isJsonPrimitive()||!data.get("template").getAsJsonPrimitive().isString()))throw bad("制作路线无效");
+        String template=hasTemplate?data.get("template").getAsString():selectedWorkflow==null?"SCREENCAST":selectedWorkflow.get("baseTemplate").getAsString();
+        if(!Set.of("SCREENCAST","REAL_PERSON","AI_STORY").contains(template))throw bad("制作路线无效");
+        if(selectedWorkflow!=null){
+            String baseTemplate=selectedWorkflow.get("baseTemplate").getAsString();
+            if(hasTemplate&&!baseTemplate.equals(template))throw bad("制作路线须与工作流模板一致");
+            template=baseTemplate;
+        }
+        p.addProperty("id",projectId);p.addProperty("title",required(data,"title",100));p.addProperty("brief",optional(data,"brief",10000));p.addProperty("template",template);
         // 平台至少一个，且只能是抖音/小红书：平台会影响拍板门（PLATFORM scope）与指纹。
         var platforms=data.has("platforms")?data.getAsJsonArray("platforms"):JsonParser.parseString("[\"DOUYIN\",\"XIAOHONGSHU\"]").getAsJsonArray();if(platforms==null||platforms.isEmpty())throw bad("至少选择一个发布平台");for(var platform:platforms)if(!Set.of("DOUYIN","XIAOHONGSHU").contains(platform.getAsString()))throw bad("平台无效");p.add("platforms",platforms.deepCopy());
         // 预算默认 100，范围 0—100 万；新建作品一律标记为非示例、蓝色海报、进行中。
         double budget=data.has("budget")?data.get("budget").getAsDouble():100;if(!Double.isFinite(budget)||budget<0||budget>1_000_000)throw bad("预算无效");p.addProperty("budget",budget);p.addProperty("sample",false);p.addProperty("poster","blue");p.addProperty("status","ACTIVE");p.addProperty("createdAt",now());
         // 节点骨架来自 catalog.json：49 个节点全部初始化为 NOT_STARTED，依赖在执行时再快照。
-        var nodes=new JsonObject();for(String key:definitions.keySet()){var n=new JsonObject();n.addProperty("status","NOT_STARTED");n.addProperty("draft","");n.addProperty("output","");n.addProperty("revision",0);n.add("dependencies",new JsonObject());nodes.add(key,n);}p.add("nodes",nodes);p.add("approvals",new JsonObject());p.add("bindings",new JsonObject());p.add("nodeBindings",new JsonObject());prepend(s,"projects",p);
+        var nodes=new JsonObject();for(String key:definitions.keySet()){var n=new JsonObject();n.addProperty("status","NOT_STARTED");n.addProperty("draft","");n.addProperty("output","");n.addProperty("revision",0);n.add("dependencies",new JsonObject());nodes.add(key,n);}p.add("nodes",nodes);p.add("approvals",new JsonObject());p.add("bindings",new JsonObject());p.add("nodeBindings",new JsonObject());
+        if(selectedWorkflow!=null){p.add("workflow",selectedWorkflow.deepCopy());p.add("workflowResults",new JsonObject());p.add("workflowHistory",new JsonObject());}
+        prepend(s,"projects",p);
+        return p;
     }
     // 更新作品元信息：只处理请求里出现的字段，未出现的保持原值。
     private void updateProject(JsonObject s,JsonObject p){
@@ -567,6 +632,7 @@ public class WorkspaceService {
         // 读取节点定义与当前节点；text 上限 200KB，足以容纳长脚本与结构化 JSON。
         var project=project(s,p);String key=required(p,"nodeId",5);var definition=definition(key);var node=project.getAsJsonObject("nodes").getAsJsonObject(key);String text=optional(p,"text",200000);boolean complete=bool(p,"complete");
         boolean productionScript=ProductionScript.NODES.contains(key);
+        // 草稿可随时本地保存；同锚点专业步骤与 NODE 图依赖只在完成/启动协作时由 blocking 强制。
         // 完成前必须无阻塞原因、产物非空，且结构化产物包含目录要求的必填字段。
         if(complete){var reasons=blocking(project,definition);if(!reasons.isEmpty())throw new BusinessException(409,reasons.getFirst());if(text.isBlank())throw bad("请先填写或导入本节点产物");
             if(productionScript){
@@ -590,7 +656,7 @@ public class WorkspaceService {
             if(!alreadyReviewed(node,text))reviewAgentDraft(node,p,text);}
         // 状态机：先写草稿；完成时写 output、revision+1、快照依赖修订号，并让下游失效。
         // 仅当「已完成的产物内容与本次完全一致」时才提前返回，避免重复完成把修订号推高。
-        node.addProperty("draft",text);if(complete&&node.get("status").getAsString().equals("COMPLETED")&&node.get("output").getAsString().equals(text))return;if(complete){node.addProperty("output",text);node.addProperty("status","COMPLETED");node.addProperty("revision",node.get("revision").getAsInt()+1);var dependencies=new JsonObject();for(var dependency:definition.getAsJsonArray("dependsOn")){String dep=dependency.getAsString();dependencies.addProperty(dep,project.getAsJsonObject("nodes").getAsJsonObject(dep).get("revision").getAsInt());}node.add("dependencies",dependencies);invalidate(project,key);}else if(node.get("status").getAsString().equals("NOT_STARTED"))node.addProperty("status","DRAFT");
+        node.addProperty("draft",text);if(complete&&node.get("status").getAsString().equals("COMPLETED")&&node.get("output").getAsString().equals(text))return;if(complete){node.addProperty("output",text);node.addProperty("status","COMPLETED");node.addProperty("revision",node.get("revision").getAsInt()+1);var dependencies=new JsonObject();for(var dependency:definition.getAsJsonArray("dependsOn")){String dep=dependency.getAsString();dependencies.addProperty(dep,project.getAsJsonObject("nodes").getAsJsonObject(dep).get("revision").getAsInt());}node.add("dependencies",dependencies);workflowEngine.snapshotNodeDependencies(project,key);invalidate(project,key);}else if(node.get("status").getAsString().equals("NOT_STARTED"))node.addProperty("status","DRAFT");
         else if(productionScript&&"COMPLETED".equals(node.get("status").getAsString())&&!node.get("output").getAsString().equals(text)){
             node.addProperty("status","NEEDS_REVALIDATION");
             invalidate(project,key);
@@ -751,6 +817,8 @@ public class WorkspaceService {
                 catch(BusinessException e){reasons.add(e.getMessage());}
             }
         }
+        // 同锚点专业材料与 NODE 额外图依赖只追加阻塞；旧作品没有 workflow 时保持原行为。
+        if(project.has("workflow"))reasons.addAll(workflowEngine.blockers(project,node.get("id").getAsString()));
         return reasons;
     }
     // 判断拍板门是否已通过：平台级要求所有平台都通过；其余按项目级判断。

@@ -16,3 +16,8 @@ fs.copyFileSync(path.join(root,'docs/32-media-quality-and-shot-production.md'),p
 console.log(`Catalog synchronized: 49 active nodes, ${catalog.agents.length} roles, 25 capabilities, 6 gates.`)
 
 for(const destination of ["frontend/src/data/model-parameter-policy.json","backend/src/main/resources/model-parameter-policy.json"]){fs.copyFileSync(path.join(root,"specs/model-parameter-policy.json"),path.join(root,destination))}
+
+const workflowLibrary=JSON.parse(fs.readFileSync(path.join(root,'specs/workflow-library.json'),'utf8'))
+if(workflowLibrary.schemaVersion!==1||!Array.isArray(workflowLibrary.components)||!Array.isArray(workflowLibrary.presets))throw new Error('Expected workflow library schemaVersion 1')
+for(const destination of ['frontend/src/data/workflow-library.json','backend/src/main/resources/workflow-library.json']){const output=path.join(root,destination);fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify(workflowLibrary,null,2)+'\n')}
+console.log(`Workflow library synchronized: ${workflowLibrary.components.length} components, ${workflowLibrary.presets.length} presets.`)
