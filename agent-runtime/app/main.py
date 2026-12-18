@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, ConfigDict
 from .storage import Store, QueueFull
 from .engine import Engine
 from .profiles import load_profiles
+from .review_policy import validate_policy
 
 
 class SpeechRequest(BaseModel):
@@ -109,6 +110,8 @@ def create_app(root=None, token=None):
     def start(request: StartRun):
         if len(json.dumps(request.input, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > 400000:
             raise ValueError("输入过大，请缩减任务或引用材料")
+        if request.node.get("reviewPolicy") is not None:
+            validate_policy(request.node["reviewPolicy"])
         payload = request.model_dump(exclude={"id"})
         if request.reviewFrames:
             if (request.mode != "LIVE" or request.node.get("agentRole") != "VISUAL_QA"

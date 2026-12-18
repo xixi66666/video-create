@@ -113,6 +113,9 @@
               "VIDEO",
               "EDITOR",
               "QUALITY",
+              "VISUAL_QA",
+              "TTS_QA",
+              "VIDEO_QA",
               "PACKAGING",
               "PUBLISHER",
               "FEEDBACK",
@@ -213,6 +216,139 @@
           "manualFallback": {
             "type": "string",
             "minLength": 1
+          },
+          "reviewPolicy": {
+            "type": "object",
+            "description": "专业评审与主动会诊策略。当前 49 个活动节点均提供；为兼容历史无策略节点，节点定义中不强制此字段。checks 下标从 0 起与 Python checkResults.index 对应。",
+            "required": [
+              "risk",
+              "checks",
+              "consultants"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "risk": {
+                "enum": [
+                  "STANDARD",
+                  "HIGH"
+                ]
+              },
+              "checks": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "criterion",
+                    "evidence",
+                    "repair"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "criterion": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "evidence": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "repair": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              "consultants": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 2,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "role",
+                    "reason"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "role": {
+                      "enum": [
+                        "PRODUCER",
+                        "POSITIONING",
+                        "TOPIC_RESEARCH",
+                        "FACT_CHECK",
+                        "WRITER",
+                        "DIRECTOR",
+                        "ART_CONTINUITY",
+                        "CAPTURE",
+                        "AUDIO",
+                        "IMAGE",
+                        "VIDEO",
+                        "EDITOR",
+                        "QUALITY",
+                        "VISUAL_QA",
+                        "TTS_QA",
+                        "VIDEO_QA",
+                        "PACKAGING",
+                        "PUBLISHER",
+                        "FEEDBACK",
+                        "ANALYST",
+                        "LIBRARIAN",
+                        "BUSINESS"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "risk": {
+                      "const": "STANDARD"
+                    }
+                  },
+                  "required": [
+                    "risk"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "consultants": {
+                      "minItems": 1,
+                      "maxItems": 1
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "risk": {
+                      "const": "HIGH"
+                    }
+                  },
+                  "required": [
+                    "risk"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "consultants": {
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  }
+                }
+              }
+            ]
           }
         },
         "additionalProperties": false

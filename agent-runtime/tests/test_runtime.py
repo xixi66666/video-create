@@ -127,6 +127,12 @@ def test_missing_knowledge_can_be_read_then_submission_retried(tmp_path, monkeyp
                 args = {"analysis": "测试意见", "sources": [], "uncertainties": []}
             else:
                 args = {"verdict": "PASS", "issues": [], "summary": "测试评审"}
+                policy = self.node.get("reviewPolicy")
+                if policy:
+                    args["check_results"] = [
+                        {"index": index, "status": "PASS", "evidence": "FIXTURE测试模型模拟：测试评审证据。", "action": ""}
+                        for index, _ in enumerate(policy["checks"])
+                    ]
             if len(reads) == 1 and not submitted:
                 return call_message(tool_name, args, f"premature-{target}")
             enough_inputs = tool_name == "submit_review" or any(m.name == "read_inputs" for m in used)

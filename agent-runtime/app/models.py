@@ -51,7 +51,22 @@ class FixtureModel(BaseChatModel):
                 tool, args = "read_file", {"file_path": "/knowledge/REVIEWER.md"}
             elif "submit_review" not in used:
                 failed = self.force_rework and self.attempt == 0
-                tool, args = "submit_review", {"verdict": "REVISE" if failed else "PASS", "issues": ["测试：补充证据边界"] if failed else [], "summary": "仅为测试评审，不代表领域质量验收。"}
+                args = {"verdict": "REVISE" if failed else "PASS", "issues": ["测试：补充证据边界"] if failed else [],
+                        "summary": "仅为测试评审，不代表领域质量验收。"}
+                policy = self.node.get("reviewPolicy")
+                if isinstance(policy, dict) and isinstance(policy.get("checks"), list):
+                    results = []
+                    for index, check in enumerate(policy["checks"]):
+                        criterion = check.get("criterion", "") if isinstance(check, dict) else ""
+                        status = "REVISE" if failed and index == 0 else "PASS"
+                        results.append({
+                            "index": index,
+                            "status": status,
+                            "evidence": f"FIXTURE测试模型模拟（非实测、未核验）：检查项「{criterion}」的占位证据。",
+                            "action": (f"FIXTURE测试模型模拟：请补充检查项「{criterion}」的证据后重新提交。" if status != "PASS"
+                                       else "FIXTURE测试模型模拟：无需整改。")})
+                    args["check_results"] = results
+                tool, args = "submit_review", args
         else:
             if not used:
                 tool, args = "read_file", {"file_path": self.skill_file}

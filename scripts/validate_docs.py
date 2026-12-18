@@ -67,6 +67,90 @@ def main():
         check(set(n.get('dependsOn',[])) <= set(ids), key + ': unknown dependency')
         check(n.get('implementationStatus') == 'DESIGNED', key + ': false implementation status')
         check(bool(n.get('output',{}).get('requiredFields')), key + ': missing output fields')
+
+    # reviewPolicy：当前活动节点均须提供；schema 保持可选以兼容历史无策略节点，运行时按缺省策略处理。
+    schema_registry = load('specs/schemas/nodes.schema.json')
+    try:
+        node_schema = schema_registry['properties']['nodes']['items']
+        policy_schema = node_schema['properties']['reviewPolicy']
+        check('reviewPolicy' not in node_schema.get('required', []), 'reviewPolicy must stay optional for historical nodes')
+        check(policy_schema.get('properties', {}).get('risk', {}).get('enum') == ['STANDARD', 'HIGH'],
+              'reviewPolicy schema risk enum mismatch')
+        check(policy_schema.get('properties', {}).get('checks', {}).get('minItems') == 2
+              and policy_schema.get('properties', {}).get('checks', {}).get('maxItems') == 4,
+              'reviewPolicy schema checks must be 2..4')
+        schema_roles = set(policy_schema.get('properties', {}).get('consultants', {}).get('items', {})
+                           .get('properties', {}).get('role', {}).get('enum', []))
+        check(schema_roles == agent_ids, 'reviewPolicy schema consultant roles must match agents')
+        check(set(node_schema.get('properties', {}).get('agentRole', {}).get('enum', [])) == agent_ids,
+              'node agentRole schema enum must match agents')
+    except (KeyError, TypeError, AttributeError):
+        check(False, 'nodes schema reviewPolicy contract incomplete')
+    seen_criteria, seen_checks, seen_reasons = set(), set(), set()
+    for n in nodes:
+        key = n.get('id', '?')
+        policy = n.get('reviewPolicy')
+        check(isinstance(policy, dict), key + ': reviewPolicy required')
+        if not isinstance(policy, dict):
+            continue
+        check(set(policy) == {'risk', 'checks', 'consultants'}, key + ': reviewPolicy fields invalid')
+        risk = policy.get('risk')
+        check(risk in {'STANDARD', 'HIGH'}, key + ': bad review risk')
+        checks = policy.get('checks')
+        check(isinstance(checks, list) and 2 <= len(checks) <= 4, key + ': review checks must be 2..4')
+        if isinstance(checks, list):
+            for index, item in enumerate(checks):
+                label = key + ': check ' + str(index)
+                check(isinstance(item, dict) and set(item) == {'criterion', 'evidence', 'repair'},
+                      label + ' fields invalid')
+                if not isinstance(item, dict):
+                    continue
+                for field in ('criterion', 'evidence', 'repair'):
+                    value = item.get(field)
+                    check(isinstance(value, str) and len(value.strip()) >= 8, label + ' empty ' + field)
+                criterion = item.get('criterion', '')
+                if isinstance(criterion, str) and criterion.strip():
+                    check(criterion.strip() not in seen_criteria, label + ' duplicate criterion across nodes')
+                    seen_criteria.add(criterion.strip())
+                triple = tuple(str(item.get(field, '')) for field in ('criterion', 'evidence', 'repair'))
+                check(triple not in seen_checks, label + ' duplicate check')
+                seen_checks.add(triple)
+        consultants = policy.get('consultants')
+        expected_consultants = {'STANDARD': 1, 'HIGH': 2}.get(risk)
+        check(isinstance(consultants, list) and len(consultants) == expected_consultants,
+              key + ': ' + str(risk) + ' requires ' + str(expected_consultants) + ' consultant(s)')
+        if isinstance(consultants, list):
+            roles = []
+            for item in consultants:
+                check(isinstance(item, dict) and set(item) == {'role', 'reason'}, key + ': consultant fields invalid')
+                if not isinstance(item, dict):
+                    continue
+                role, reason = item.get('role'), item.get('reason')
+                check(role in agent_ids, key + ': unknown consultant role ' + str(role))
+                check(role != n.get('agentRole'), key + ': consultant must differ from primary role')
+                check(role not in roles, key + ': duplicate consultant role')
+                roles.append(role)
+                check(isinstance(reason, str) and len(reason.strip()) >= 8, key + ': empty consultant reason')
+                if isinstance(reason, str) and reason.strip():
+                    check(reason.strip() not in seen_reasons, key + ': duplicate consultant reason')
+                    seen_reasons.add(reason.strip())
+        policy_text = ' '.join(str(item.get(field, '')) for item in (checks if isinstance(checks, list) else [])
+                               if isinstance(item, dict) for field in ('criterion', 'evidence', 'repair'))
+        if key in {'N07', 'N24', 'N27', 'N29', 'N37'}:
+            check('可见运动' in policy_text and any(word in policy_text for word in ('静态图', '静帧', '定格')),
+                  key + ': dynamic-shot review rule required')
+        if key in {'N23', 'N28', 'N35'}:
+            check('MiMo' in policy_text, key + ': MiMo dubbing review rule required')
+        if key in {'N02', 'N26', 'N45', 'N46'}:
+            check('隐私' in policy_text, key + ': privacy review rule required')
+        if key in {'N12', 'N16', 'N27', 'N29', 'N35', 'N41', 'N49'}:
+            check('授权' in policy_text, key + ': authorization review rule required')
+        if key in {'N17', 'N46', 'N50'}:
+            check(any(word in policy_text for word in ('实测', '原始', '真实账目')),
+                  key + ': data authenticity review rule required')
+        if key in {'N24', 'N25', 'N26', 'N28', 'N37'}:
+            check(any(word in policy_text for word in ('不适用', '放行', '跳过', '豁免', '不误拦')),
+                  key + ': anti-false-positive review rule required')
     graph = {n['id']:list(n.get('dependsOn',[])) for n in nodes}
     check(acyclic(graph), 'node dependency cycle')
     gates = load('specs/gates.json').get('gates',[])

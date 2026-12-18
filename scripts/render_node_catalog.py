@@ -25,10 +25,14 @@ def render():
             '- 输出用 artifactType 和 payload 必需字段约束；下列文字规定字段语义与检查。',
             '- 同阶段可组装标记 DRAFT 的草稿，正式生产和发布受阶段确认限制。',
             '- 不适用须说明及替代，未接入须手工交付或阻塞，不能伪造执行成功。',
+            '- 每个节点提供 `reviewPolicy`：`risk` 为 STANDARD 或 HIGH；STANDARD 建议 1 位、HIGH 建议 2 位与主责不同的独立会诊角色；`checks` 为 2–4 条本节点专属检查，下标从 0 起与评审结果 `checkResults.index` 对应。历史无策略节点按无策略兼容处理，不臆造策略。',
+            '- 视频节点遵循动态镜头要求：镜头须有主体、道具或环境的可见运动，禁止静帧/静态图推拉补时；合成配音使用项目 MiMo TTS，禁止系统朗读或临时合成音代替。授权、隐私、数据真实性和不适用/防误拦规则见各节点检查项。',
             '- 状态、拍板、局部返工和聚合见 [工作流文档](03-workflow-and-agents.md)。', '',
-            '## 覆盖索引', '', '| 编号 | 节点 | 分工 | 范围 | 角色 |', '| --- | --- | --- | --- | --- |']
+            '## 覆盖索引', '', '| 编号 | 节点 | 分工 | 范围 | 角色 | 风险 |', '| --- | --- | --- | --- | --- | --- |']
     for n in data['nodes']:
-        rows.append('| {id} | {name} | {responsibility} | {scope} | {agent} |'.format(agent=names[n['agentRole']], **n))
+        risk = n.get('reviewPolicy', {}).get('risk', '—')
+        rows.append('| {id} | {name} | {responsibility} | {scope} | {agent} | {risk} |'.format(
+            agent=names[n['agentRole']], risk=risk, **n))
     last = None
     for n in data['nodes']:
         if n['stage'] != last:
@@ -48,11 +52,28 @@ def render():
                      '- **人工职责**：'+n['humanAction']+'。',
                      '- **验收**：'+n['acceptanceCriteria']+'。',
                      '- **返工**：'+n['reworkAction']+'。',
+                     *render_policy(n, names),
                      '- **未接入时**：'+n['manualFallback'], ''])
     rows.extend(['## 完整性与开发用法','',
                  '活动目录为 N02—N50，共 49 个节点。N01 已退役，历史数据归档保留。动态预演、风格设定、难镜样片、逐镜验收和技术检查作为子任务扩展，不另起编号替换原节点。','',
-                 '节点基本信息由注册表驱动；具体编辑器按 artifactType 分派。Schema、执行器和 UI 有版本，模型无权自由修改节点定义。',''])
+                 '节点基本信息由注册表驱动；具体编辑器按 artifactType 分派。Schema、执行器和 UI 有版本，模型无权自由修改节点定义。','',
+                 '`reviewPolicy` 为当前注册表的一部分；旧快照或历史节点缺少该字段时由运行时按无策略兼容。评审结果中 `checkResults.index` 从 0 对应本目录每个节点的检查项顺序；FIXTURE 测试结果须明确标注为模拟。',''])
     return '\n'.join(rows)
+
+
+def render_policy(node, names):
+    policy = node.get('reviewPolicy')
+    if not policy:
+        return ['- **评审策略**：未提供（历史无策略节点按兼容处理）。']
+    consultants = '；'.join('{}（{}）：{}'.format(names.get(item['role'], item['role']), item['role'],
+                                                 item['reason'].rstrip('。'))
+                            for item in policy['consultants'])
+    lines = ['- **评审策略**：风险 `{}`。建议独立会诊：{}。'.format(policy['risk'], consultants)]
+    lines.append('- **评审检查项**（下标从 0 起，与评审结果 `checkResults.index` 对应）：')
+    for index, item in enumerate(policy['checks']):
+        lines.append('  - 下标 `{}`：**判据**：{} **证据**：{} **返工**：{}'.format(
+            index, item['criterion'], item['evidence'], item['repair']))
+    return lines
 
 
 def main():

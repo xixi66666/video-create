@@ -23,6 +23,7 @@ from .expert_tools import tools_for_role
 from .profiles import skill_path
 from .candidate_checks import evidence_issue, missing_value
 from .consultation import validate_comparison
+from .review_policy import ReviewPolicyError, node_policy, policy_instructions, validate_check_results
 
 # 独立专家没有通用递归助手、系统 Shell 或主机文件系统。
 for provider in ("openai", "workbench-fixture"):
@@ -126,8 +127,12 @@ class Guard(AgentMiddleware):
             if name == "submit_candidate" and str(exc) == "缺少必填交付字段":
                 fields = self.execution.payload["node"]["output"]["requiredFields"]
                 message = "候选未保存，请补齐必填字段：" + "、".join(fields)
-            elif name == "submit_review" and str(exc) == "评审结构不合法":
-                message = "评审未保存：verdict 必须为 PASS 或 REVISE，summary 不能为空。"
+            elif name == "submit_review" and (isinstance(exc, ReviewPolicyError) or str(exc) == "评审结构不合法" or str(exc).startswith("评审结构不合法：")):
+                detail = exc.detail if isinstance(exc, ReviewPolicyError) else str(exc).split("：", 1)[1] if "：" in str(exc) else ""
+                message = "评审未保存：verdict 必须为 PASS 或 REVISE，summary 不能为空"
+                if detail:
+                    message += "；" + detail
+                message += "。"
             else:
                 raise
             self.execution.emit("TOOL_BLOCKED", self.role, tool=name, reason="VALIDATION")
@@ -278,6 +283,14 @@ class Execution:
                 "summary 为综合说明，differences 为可能存在分歧的议题列表。"
                 "每个议题的 positions 至少包含两位不同会诊角色的 role 和对应意见的逐字 quote；"
                 "没有能够引用原文支持的差异时用空数组，不得编造。仅供人工核对，不自动裁决。")
+        policy = node_policy(node)
+        execution_mode = self.payload.get("executionMode")
+        if policy is not None:
+            comparison_prompt += policy_instructions(
+                policy, reviewer=False, execution_mode=execution_mode,
+                mode=self.payload["mode"], node_id=node.get("id"))
+        elif execution_mode == "PLAN_ONLY":
+            comparison_prompt += "\n本次执行模式为 PLAN_ONLY：只交付制作方案或检查清单，不得声称已经执行外部工具、生成媒体或完成原件签收。"
         worker = self.agent(role, [read_inputs, submit_candidate,
                                   *tools_for_role(role, self.payload["profiles"][role].get("tools", []), mode=self.payload["mode"])], attempt,
                             prompt_suffix=comparison_prompt)
@@ -374,16 +387,29 @@ class Execution:
     def review(self, state):
         result = {}
         self.reads = {item for item in self.reads if item[0] != "REVIEWER"}
+        node = self.payload["node"]
+        policy = node_policy(node)
+        execution_mode = self.payload.get("executionMode")
 
         @tool
-        def submit_review(verdict: str, issues: list[str], summary: str) -> str:
-            """独立评审结论：PASS 或 REVISE；返工必须给出可操作问题。"""
+        def submit_review(verdict: str, issues: list[str], summary: str,
+                          check_results: list[dict] | None = None,
+                          checkResults: list[dict] | None = None) -> str:
+            """独立评审结论：PASS 或 REVISE；返工必须给出可操作问题。带 reviewPolicy 的节点还必须在 check_results 中逐项提交 checkResults（index/status/evidence/action）。"""
             self.check()
             self.require_reads("REVIEWER", include_inputs=False)
             if verdict not in {"PASS", "REVISE"} or (verdict == "REVISE" and not issues) or not summary.strip():
                 raise ExecutionPolicyError("评审结构不合法")
             if result:
                 raise ExecutionPolicyError("不能重复提交评审")
+            checked = None
+            if policy is not None:
+                if check_results is not None and checkResults is not None and check_results != checkResults:
+                    raise ReviewPolicyError("checkResults 参数重复且不一致")
+                supplied = check_results if check_results is not None else checkResults
+                if supplied is None:
+                    raise ReviewPolicyError("带 reviewPolicy 的运行必须逐项提交 checkResults 数组")
+                checked = validate_check_results(policy, supplied, verdict)
             evidence_gap = state["candidate"].get("evidenceIssue")
             if evidence_gap:
                 result["modelVerdict"] = verdict
@@ -392,8 +418,11 @@ class Execution:
                 verdict = "REVISE"
                 if evidence_gap not in issues:
                     issues = [*issues, evidence_gap]
-            result.update(verdict=verdict, issues=issues, summary=summary, candidateHash=state["candidate"]["sha256"])
-            if self.payload["node"]["agentRole"] in {"TTS_QA", "VISUAL_QA", "VIDEO_QA"}:
+            result.update(verdict=verdict, issues=issues, summary=summary, candidateHash=state["candidate"]["sha256"],
+                          fixture=self.payload["mode"] == "FIXTURE")
+            if checked is not None:
+                result["checkResults"] = checked
+            if node["agentRole"] in {"TTS_QA", "VISUAL_QA", "VIDEO_QA"}:
                 result["reviewScope"] = "TEXT_CANDIDATE"
                 evidence = self.payload["input"].get("mediaEvidence")
                 result["mediaStatus"] = ("NO_ORIGINAL" if not evidence else
@@ -410,6 +439,12 @@ class Execution:
         if practice:
             instructions = "\n主责岗位的复核问题\n" + practice["review"]
             instructions += "\n在 summary 或 issues 中指出候选的具体段落、数值或时间位置，以及判断依据。"
+        if policy is not None:
+            instructions += policy_instructions(
+                policy, reviewer=True, execution_mode=execution_mode,
+                mode=self.payload["mode"], node_id=node.get("id"))
+        elif execution_mode == "PLAN_ONLY":
+            instructions += "\n本次执行模式为 PLAN_ONLY：只评审制作方案或检查清单的完整性与可执行性，不把方案当作已经执行、已生成媒体或已完成原件签收；媒体实件仍由人工在工作台签收。"
         agent = self.agent(role, [submit_review], state["attempt"], prompt_suffix=instructions)
         agent.invoke({"messages": [{"role": "user", "content": json.dumps({"node": self.payload["node"],
             "candidate": state["candidate"], "input": self.payload["input"]}, ensure_ascii=False)}], "files": self.files(role)}, {"recursion_limit": 24})

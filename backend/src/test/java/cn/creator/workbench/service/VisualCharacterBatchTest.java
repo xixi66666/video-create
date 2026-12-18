@@ -27,6 +27,7 @@ class VisualCharacterBatchTest {
     @Autowired WorkspaceMapper mapper;
     @Autowired JdbcTemplate jdbc;
     String projectId;
+    String assetPrefix;
     String runId="0123456789abcdef0123456789abcdef";
     static final byte[] WAV={'R','I','F','F',0,0,0,0,'W','A','V','E'};
 
@@ -43,23 +44,26 @@ class VisualCharacterBatchTest {
         jdbc.update("DELETE FROM creator_dub_audio");
         jdbc.update("DELETE FROM creator_dub_run");
         projectId="visual_"+UUID.randomUUID().toString().replace("-","");
+        assetPrefix=projectId+"_";
         var p=new JsonObject();p.addProperty("id",projectId);p.addProperty("title","角色与批次测试");command("CREATE_PROJECT",p);
         command("CREATE_VISUAL_NEED",json("{\"id\":\"n\",\"title\":\"角色镜头\",\"productionNodeId\":\"N27\"}"));
     }
 
+    String storedAssetId(String id){return assetPrefix+id;}
     String addAsset(String id,String type,String source,String expected)throws Exception{
+        String storedId=storedAssetId(id);
         var record=media.save(new MockMultipartFile("file",id,type,"image/png".equals(type)||"video/webm".equals(type)?new byte[]{1,2,3,4,5,6,7,8}:WAV));
-        var asset=new JsonObject();asset.addProperty("id",id);asset.addProperty("name",id);asset.addProperty("type",type);asset.addProperty("size",record.getByteSize());asset.addProperty("fileRef","/api/v1/files/"+record.getId());asset.addProperty("sha256",record.getSha256());asset.addProperty("projectId",projectId);asset.addProperty("source",source);if(expected!=null)asset.addProperty("expectedScript",expected);asset.addProperty("createdAt","2026-12-16T00:00:00Z");
+        var asset=new JsonObject();asset.addProperty("id",storedId);asset.addProperty("name",id);asset.addProperty("type",type);asset.addProperty("size",record.getByteSize());asset.addProperty("fileRef","/api/v1/files/"+record.getId());asset.addProperty("sha256",record.getSha256());asset.addProperty("projectId",projectId);asset.addProperty("source",source);if(expected!=null)asset.addProperty("expectedScript",expected);asset.addProperty("createdAt","2026-12-16T00:00:00Z");
         var p=new JsonObject();p.add("asset",asset);command("ADD_ASSET",p);
         return record.getSha256();
     }
     String imageCandidate(String batchId,String id)throws Exception{
-        String assetId="asset_"+id;addAsset(assetId,"image/png","人工上传",null);
+        String assetId=storedAssetId("asset_"+id);addAsset("asset_"+id,"image/png","人工上传",null);
         command("IMPORT_VISUAL_CANDIDATE",json("{\"id\":\""+id+"\",\"batchId\":\""+batchId+"\",\"assetId\":\""+assetId+"\",\"costCents\":0}"));
         return assetId;
     }
     String videoCandidate(String batchId,String id,long duration)throws Exception{
-        String assetId="asset_"+id;addAsset(assetId,"video/webm","人工上传",null);
+        String assetId=storedAssetId("asset_"+id);addAsset("asset_"+id,"video/webm","人工上传",null);
         command("IMPORT_VISUAL_CANDIDATE",json("{\"id\":\""+id+"\",\"batchId\":\""+batchId+"\",\"assetId\":\""+assetId+"\",\"costCents\":0,\"durationMs\":"+duration+"}"));
         return assetId;
     }
@@ -144,7 +148,7 @@ class VisualCharacterBatchTest {
         var batch=localBatch("local_full");
         batch.add("references",arr("[{\"candidateId\":\"front1\",\"role\":\"CHARACTER\",\"characterId\":\"char1\",\"view\":\"front\",\"fileRef\":\"/api/v1/files/forged\",\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"},{\"candidateId\":\"style1\",\"role\":\"STYLE\"}]"));
         batch.add("videoReferences",arr("[{\"candidateId\":\"v1\",\"fileRef\":\"/api/v1/files/forged\",\"sha256\":\"forged\"},{\"candidateId\":\"v2\"}]"));
-        batch.add("audioReferences",arr("[{\"assetId\":\"voice\",\"fileRef\":\"/api/v1/files/forged\"}]"));
+        batch.add("audioReferences",arr("[{\"assetId\":\""+storedAssetId("voice")+"\",\"fileRef\":\"/api/v1/files/forged\"}]"));
         batch.add("guides",arr("[{\"kind\":\"IMAGE\",\"candidateId\":\"front1\",\"frameIndex\":0},{\"kind\":\"TAIL\",\"candidateId\":\"v1\",\"frameIndex\":24,\"clipFrames\":22}]"));
         command("CREATE_VISUAL_BATCH",batch);
         var saved=latestBatch();
@@ -169,7 +173,7 @@ class VisualCharacterBatchTest {
         assertEquals(7000,videos.get(1).getAsJsonObject().get("durationMs").getAsLong());
         assertEquals(findCandidate("v1").get("sha256").getAsString(),videos.get(0).getAsJsonObject().get("sha256").getAsString());
         var audios=saved.getAsJsonArray("audioReferences");
-        assertEquals("voice",audios.get(0).getAsJsonObject().get("assetId").getAsString());
+        assertEquals(storedAssetId("voice"),audios.get(0).getAsJsonObject().get("assetId").getAsString());
         assertTrue(audios.get(0).getAsJsonObject().get("sha256").getAsString().matches("[a-f0-9]{64}"));
         var guides=saved.getAsJsonArray("guides");
         assertEquals(2,guides.size());
@@ -190,8 +194,9 @@ class VisualCharacterBatchTest {
         addAsset("voice","audio/wav","人工上传",null);
         addAsset("voice2","audio/wav","人工上传",null);
         addAsset("other","audio/wav","人工上传",null);
+        String voiceId=storedAssetId("voice"),voice2Id=storedAssetId("voice2"),otherId=storedAssetId("other");
         var state=workspace.load();
-        for(var raw:state.getAsJsonArray("assets"))if("other".equals(raw.getAsJsonObject().get("id").getAsString()))raw.getAsJsonObject().addProperty("projectId","foreign_project");
+        for(var raw:state.getAsJsonArray("assets"))if(otherId.equals(raw.getAsJsonObject().get("id").getAsString()))raw.getAsJsonObject().addProperty("projectId","foreign_project");
         long version=state.get("version").getAsLong();state.addProperty("version",version+1);assertEquals(1,mapper.updateWorkspace("local",state.toString(),version));
 
         var overImages=localBatch("over_images").deepCopy();
@@ -200,7 +205,7 @@ class VisualCharacterBatchTest {
 
         var overVideos=localBatch("over_videos").deepCopy();var vrefs=new JsonArray();for(int i=0;i<4;i++){var r=new JsonObject();r.addProperty("candidateId","vid"+i);vrefs.add(r);}overVideos.add("videoReferences",vrefs);
         assertEquals(400,fails("CREATE_VISUAL_BATCH",overVideos).getStatus());
-        var overAudios=localBatch("over_audios").deepCopy();var arefs=new JsonArray();for(String id:List.of("voice","voice2","voice","voice2")){var r=new JsonObject();r.addProperty("assetId",id);arefs.add(r);}overAudios.add("audioReferences",arefs);
+        var overAudios=localBatch("over_audios").deepCopy();var arefs=new JsonArray();for(String id:List.of(voiceId,voice2Id,voiceId,voice2Id)){var r=new JsonObject();r.addProperty("assetId",id);arefs.add(r);}overAudios.add("audioReferences",arefs);
         assertEquals(400,fails("CREATE_VISUAL_BATCH",overAudios).getStatus());
         var overGuides=localBatch("over_guides").deepCopy();var guides=new JsonArray();for(int i=0;i<10;i++){var g=new JsonObject();g.addProperty("kind","IMAGE");g.addProperty("candidateId","img0");g.addProperty("frameIndex",i);guides.add(g);}overGuides.add("guides",guides);
         assertEquals(400,fails("CREATE_VISUAL_BATCH",overGuides).getStatus());
@@ -256,22 +261,22 @@ class VisualCharacterBatchTest {
         assertEquals(400,fails("CREATE_VISUAL_BATCH",unknownGuide).getStatus());
 
         var otherProject=localBatch("other_project").deepCopy();
-        otherProject.add("audioReferences",arr("[{\"assetId\":\"other\"}]"));
+        otherProject.add("audioReferences",arr("[{\"assetId\":\""+otherId+"\"}]"));
         assertEquals(400,fails("CREATE_VISUAL_BATCH",otherProject).getStatus());
         var tampered=workspace.load();
-        for(var raw:tampered.getAsJsonArray("assets"))if("voice".equals(raw.getAsJsonObject().get("id").getAsString()))raw.getAsJsonObject().addProperty("sha256","0".repeat(64));
+        for(var raw:tampered.getAsJsonArray("assets"))if(voiceId.equals(raw.getAsJsonObject().get("id").getAsString()))raw.getAsJsonObject().addProperty("sha256","0".repeat(64));
         version=tampered.get("version").getAsLong();tampered.addProperty("version",version+1);assertEquals(1,mapper.updateWorkspace("local",tampered.toString(),version));
         var badHash=localBatch("bad_hash").deepCopy();
-        badHash.add("audioReferences",arr("[{\"assetId\":\"voice\"}]"));
+        badHash.add("audioReferences",arr("[{\"assetId\":\""+voiceId+"\"}]"));
         assertEquals(400,fails("CREATE_VISUAL_BATCH",badHash).getStatus());
 
         var legacy=localBatch("legacy_audio").deepCopy();
-        legacy.getAsJsonObject("parameters").addProperty("dialogueAudioAssetId","voice2");
+        legacy.getAsJsonObject("parameters").addProperty("dialogueAudioAssetId",voice2Id);
         command("CREATE_VISUAL_BATCH",legacy);
-        assertEquals("voice2",latestBatch().getAsJsonObject("parameters").get("dialogueAudioAssetId").getAsString());
+        assertEquals(voice2Id,latestBatch().getAsJsonObject("parameters").get("dialogueAudioAssetId").getAsString());
         var conflict=localBatch("conflict_audio").deepCopy();
-        conflict.getAsJsonObject("parameters").addProperty("dialogueAudioAssetId","voice2");
-        conflict.add("audioReferences",arr("[{\"assetId\":\"voice2\"}]"));
+        conflict.getAsJsonObject("parameters").addProperty("dialogueAudioAssetId",voice2Id);
+        conflict.add("audioReferences",arr("[{\"assetId\":\""+voice2Id+"\"}]"));
         assertEquals(400,fails("CREATE_VISUAL_BATCH",conflict).getStatus());
 
         var old=json("{\"id\":\"old_refs\",\"needId\":\"n\",\"mediaKind\":\"VIDEO\",\"prompt\":\"旧批次\",\"externalModel\":\"fixture\",\"parameters\":{},\"budgetCents\":0}");
@@ -285,6 +290,7 @@ class VisualCharacterBatchTest {
     @Test void mimoVerifierAndAudioGuideFollowCurrentScriptAndCast()throws Exception{
         completeVoiceScript("燕道士","师父。");
         cast("燕道士","role_a","1.0.0");
+        String mimoId=storedAssetId("mimo");
         String sha=addMimoAsset("mimo","combined.wav","燕道士","师父。","role_a","1.0.0");
         var asset=findAsset("mimo");
         assertDoesNotThrow(()->mimoTracks.requireCurrent(project(),asset,sha));
@@ -298,22 +304,22 @@ class VisualCharacterBatchTest {
         imageBatch("images");imageCandidate("images","img0");
         videoBatch("videos");videoCandidate("videos","vid0",5000);
         var batch=localBatch("mimo_local").deepCopy();
-        batch.add("guides",arr("[{\"kind\":\"IMAGE\",\"candidateId\":\"img0\",\"frameIndex\":0},{\"kind\":\"AUDIO\",\"assetId\":\"mimo\",\"frameIndex\":0,\"fileRef\":\"/api/v1/files/forged\"}]"));
+        batch.add("guides",arr("[{\"kind\":\"IMAGE\",\"candidateId\":\"img0\",\"frameIndex\":0},{\"kind\":\"AUDIO\",\"assetId\":\""+mimoId+"\",\"frameIndex\":0,\"fileRef\":\"/api/v1/files/forged\"}]"));
         command("CREATE_VISUAL_BATCH",batch);
         var mixedGuides=latestBatch().getAsJsonArray("guides");
         assertEquals(2,mixedGuides.size());
         assertEquals("img0",mixedGuides.get(0).getAsJsonObject().get("candidateId").getAsString());
         var guide=mixedGuides.get(1).getAsJsonObject();
-        assertEquals("mimo",guide.get("assetId").getAsString());
+        assertEquals(mimoId,guide.get("assetId").getAsString());
         assertEquals(asset.get("sha256").getAsString(),guide.get("sha256").getAsString());
         assertEquals(asset.get("fileRef").getAsString(),guide.get("fileRef").getAsString());
 
         var duplicateAudio=localBatch("dup_audio").deepCopy();
-        duplicateAudio.add("guides",arr("[{\"kind\":\"AUDIO\",\"assetId\":\"mimo\",\"frameIndex\":0},{\"kind\":\"AUDIO\",\"assetId\":\"mimo\",\"frameIndex\":0}]"));
+        duplicateAudio.add("guides",arr("[{\"kind\":\"AUDIO\",\"assetId\":\""+mimoId+"\",\"frameIndex\":0},{\"kind\":\"AUDIO\",\"assetId\":\""+mimoId+"\",\"frameIndex\":0}]"));
         assertEquals(400,fails("CREATE_VISUAL_BATCH",duplicateAudio).getStatus());
         cast("燕道士","role_a","1.0.1");
         var staleCast=localBatch("stale_cast");
-        staleCast.add("guides",arr("[{\"kind\":\"AUDIO\",\"assetId\":\"mimo\",\"frameIndex\":0}]"));
+        staleCast.add("guides",arr("[{\"kind\":\"AUDIO\",\"assetId\":\""+mimoId+"\",\"frameIndex\":0}]"));
         BusinessException castError=fails("CREATE_VISUAL_BATCH",staleCast);
         assertEquals(409,castError.getStatus());
         assertTrue(castError.getMessage().contains("待处理"));
@@ -321,17 +327,18 @@ class VisualCharacterBatchTest {
         cast("燕道士","role_a","1.0.0");
         completeVoiceScript("燕道士","师父请起。");
         var staleScript=localBatch("stale_script");
-        staleScript.add("guides",arr("[{\"kind\":\"AUDIO\",\"assetId\":\"mimo\",\"frameIndex\":0}]"));
+        staleScript.add("guides",arr("[{\"kind\":\"AUDIO\",\"assetId\":\""+mimoId+"\",\"frameIndex\":0}]"));
         BusinessException scriptError=fails("CREATE_VISUAL_BATCH",staleScript);
         assertEquals(409,scriptError.getStatus());
         assertTrue(scriptError.getMessage().contains("待处理"));
     }
 
-    JsonObject findAsset(String id){for(var raw:workspace.load().getAsJsonArray("assets"))if(id.equals(raw.getAsJsonObject().get("id").getAsString()))return raw.getAsJsonObject();throw new IllegalArgumentException(id);}
+    JsonObject findAsset(String id){String storedId=storedAssetId(id);for(var raw:workspace.load().getAsJsonArray("assets"))if(storedId.equals(raw.getAsJsonObject().get("id").getAsString()))return raw.getAsJsonObject();throw new IllegalArgumentException(id);}
 
     @Test void missingDubTableReportsPendingWithoutDatabaseDetails()throws Exception{
         completeVoiceScript("燕道士","师父。");
         cast("燕道士","role_a","1.0.0");
+        String mimoId=storedAssetId("mimo");
         String sha=addMimoAsset("mimo","combined.wav","燕道士","师父。","role_a","1.0.0");
         var asset=findAsset("mimo");
         jdbc.execute("DROP TABLE creator_dub_audio");
@@ -342,7 +349,7 @@ class VisualCharacterBatchTest {
         assertFalse(error.getMessage().toLowerCase(Locale.ROOT).contains("select"));
         assertFalse(error.getMessage().toLowerCase(Locale.ROOT).contains("jdbc"));
         var noTable=localBatch("no_table").deepCopy();
-        noTable.add("guides",arr("[{\"kind\":\"AUDIO\",\"assetId\":\"mimo\",\"frameIndex\":0}]"));
+        noTable.add("guides",arr("[{\"kind\":\"AUDIO\",\"assetId\":\""+mimoId+"\",\"frameIndex\":0}]"));
         assertEquals(503,fails("CREATE_VISUAL_BATCH",noTable).getStatus());
     }
 }

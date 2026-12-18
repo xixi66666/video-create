@@ -28,7 +28,37 @@
       "humanAction": "补充真实经历及隐私边界",
       "reworkAction": "补充资源事实，重新评估可执行性",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "resources、experiences 与 skills 区分用户确认的事实、经历和推测，不虚构头衔、客户或收益；privacyBoundaries 逐项标明可公开、需匿名与仅内部使用的内容。",
+            "evidence": "候选中含具体可核对的经历或作品、设备/时间等可用资源，privacyBoundaries 覆盖住址、单位、联系人、账号等敏感项的处理方式，且不含真实密钥或未脱敏他人信息。",
+            "repair": "隐藏或匿名化敏感值（如只写行业与角色，不写单位全称），删去未证实经历，并补全三级公开边界；不要求披露不愿公开的细节。"
+          },
+          {
+            "criterion": "resources 中的设备、场景、时间预算与用户实际条件一致，不把未接入工具、他人资源或假设中的能力写成现有资源。",
+            "evidence": "resources 列有可用设备/场地/可投入时段与待确认项，与 N05、N13 等后续估算可对应。",
+            "repair": "删去无法使用的设备或工具，将不确定项改为待确认，并重估可执行范围。"
+          },
+          {
+            "criterion": "防误拦：用户可只提供匿名化或区间描述（如“每周约 10 小时、有剪辑经验”），检查不强制公开精确身份或隐私细节。",
+            "evidence": "privacyBoundaries 或资源说明写明匿名/区间化理由，且足以支撑后续栏目与形式选择。",
+            "repair": "若仅缺可公开细节，保留匿名或范围表述并补充用途说明，不因拒绝披露隐私而退回。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "QUALITY",
+            "reason": "独立复核个人经历、资源事实与公开/匿名边界，避免把隐私信息或虚构资历带入后续节点。"
+          },
+          {
+            "role": "PRODUCER",
+            "reason": "核对可用设备、时间与预算能否支撑后续栏目和制作路线，防止立项评估脱离真实条件。"
+          }
+        ]
+      }
     },
     {
       "id": "N03",
@@ -59,7 +89,28 @@
       "humanAction": "选择愿意长期服务的受众",
       "reworkAction": "补采证据或调整人群假设",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "segments 描述可定位的具体人群与场景（身份、处境、决策阶段），不写成“所有人”“年轻人”等泛化标签；problems 与人群痛点一一对应。",
+            "evidence": "每段列出场景化问题与用户可能提出的原话，evidenceRefs 指向留言、访谈、公开线索或明确标为假设。",
+            "repair": "把人群缩窄到一个可访谈/可观察的场景，补问题原话或来源；缺证据的痛点标注为假设并列入待验证。"
+          },
+          {
+            "criterion": "证据与假设不混淆：已观察线索须能追溯，无法核实的判断列为假设，不把推测写成已证实需求。",
+            "evidence": "evidenceRefs 给出可复查来源或说明“无外部来源、依据用户假设”，并写清样本局限。",
+            "repair": "补采来源或把结论降级为假设，说明需要什么证据才能升级；小样本不强制联网或大样本，但不得伪造数据。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "FACT_CHECK",
+            "reason": "核对受众证据引用是否真实可追溯，并确认未证实需求被明确标为假设。"
+          }
+        ]
+      }
     },
     {
       "id": "N04",
@@ -91,7 +142,28 @@
       "humanAction": "决定对外身份和长期方向",
       "reworkAction": "更新定位版本，已发布内容保留历史",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "valuePromise 能用一句话说明服务谁、提供什么价值；credibility 引用 N02 的真实经历、作品或资源，不虚构头衔、客户或结果。",
+            "evidence": "audience 与 N03 批准人群一致；valuePromise 可验证；credibility 有对应资源或来源，不出现无法佐证的数据。",
+            "repair": "删去无依据的资历、收益或“最专业”等表述，改用可核对的事实或经历；必要时回 N02 补材料。"
+          },
+          {
+            "criterion": "limitations 写明不服务谁、能力边界与内容禁区，定位与同类内容有可执行差异，不依赖空洞口号。",
+            "evidence": "limitations 包含具体限制或不做事项，定位描述能指导 N05 栏目与 N38–N40 对外表达。",
+            "repair": "补全边界与不做事项，把口号改成具体承诺；仍空泛时回 N03/N02 澄清取舍。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "PACKAGING",
+            "reason": "判断定位能否一致落到主页、标题与简介等对外表达，避免后续包装与定位脱节。"
+          }
+        ]
+      }
     },
     {
       "id": "N05",
@@ -122,7 +194,28 @@
       "humanAction": "选择栏目与制作负担",
       "reworkAction": "合并过重栏目，保留历史归属",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "pillars 每栏有稳定选题来源与复用价值，topicExamples 给出可实际制作的样例题目；栏目数量不超过现有素材供给与工时。",
+            "evidence": "每栏有定位关联、样例标题与单条大致工作量，样例可回到 N03 受众问题或 N04 价值承诺。",
+            "repair": "合并过重或重复栏目，为缺样例的栏目补 1–2 个可制作题目，并保留历史归属。"
+          },
+          {
+            "criterion": "productionConstraints 写明单条工时、设备/场景、更新频率与依赖，和 N02 资源及 N07 制作规范相容，不假定未接入工具可用。",
+            "evidence": "productionConstraints 含频率、时长或成本约束，并标出主要瓶颈与不适用情况。",
+            "repair": "调整更新频率或栏目形态，补充约束与替代做法（如口播替代复杂拍摄）；不要以未验证工具作为支撑。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "PRODUCER",
+            "reason": "独立评估栏目更新频率、工时与资源投入，识别难以持续或超出预算的栏目。"
+          }
+        ]
+      }
     },
     {
       "id": "N06",
@@ -154,7 +247,37 @@
       "humanAction": "身份操作及公开信息确认",
       "reworkAction": "修改公开资料，平台生效状态另行记录",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "platforms 与 profileDrafts 中昵称、头像、简介、链接逐平台与 N04 定位一致，不夸大认证、头衔、收益或服务承诺。",
+            "evidence": "各平台草稿内容可逐项对照定位，差异有平台适配说明，不含与成片或资质矛盾的表述。",
+            "repair": "修改对应平台草稿并保留版本记录，删去无法佐证的头衔或承诺，再核对 N04 与后续包装。"
+          },
+          {
+            "criterion": "identityStatus 如实记录账号持有人、认证/企业号/个人号状态与未完成操作，不把草稿或申请中写成平台已生效。",
+            "evidence": "identityStatus 逐平台写明真实状态与依据（如申请人、审核中、已通过及截图/凭证引用），无则标待办理。",
+            "repair": "将未完成项改为待操作/待审核并补凭证引用，不伪造认证标识或平台回执。"
+          },
+          {
+            "criterion": "主页草稿与账号信息不含手机号、身份证、住址、真实密钥、验证码或未授权联系方式，不要求向 Agent 提供账号密码。",
+            "evidence": "公开资料使用可公开联系方式或站内渠道，隐私信息已脱敏或省略。",
+            "repair": "删除敏感内容并改用公开联系方式；账号操作留给持有人在平台完成，产物只记录 credentialRef 或状态。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "QUALITY",
+            "reason": "核对认证与身份状态的真实性，防止把未生效或未授权身份写成既定事实。"
+          },
+          {
+            "role": "PUBLISHER",
+            "reason": "从后续平台账号操作角度核对账号权限与可公开信息边界。"
+          }
+        ]
+      }
     },
     {
       "id": "N07",
@@ -188,7 +311,33 @@
       "humanAction": "选择参考样片与规范",
       "reworkAction": "修订规范，只影响后续或显式迁移项目",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "visualRules、audioRules、fileRules、qualityRules 分别给出可执行的画幅/字体/光色、响度与声音、命名目录、质检项，不写“高质量”“自然”等空话。",
+            "evidence": "四类规则含具体参数或判断方法，并附至少一镜样例/参考片或检查清单，能指导 N24–N37。",
+            "repair": "补齐缺少的规则与一镜样例，把主观形容词改为可验收标准并注明参考来源。"
+          },
+          {
+            "criterion": "visualRules 与 qualityRules 明示镜头必须有主体、道具或环境的可见运动，禁止用静态图或定格帧放大、平移、补时；静图仅限分镜表、构图或生成参考。",
+            "evidence": "规则中出现动态镜头要求和静帧禁用条款，样例或检查项包含动态验收方式。",
+            "repair": "把动态镜头要求写入 visualRules/qualityRules，并更新样例与后续验收口径。"
+          },
+          {
+            "criterion": "规范与现有设备、软件及模板匹配，并为无对白、纯 AI、录屏等路线写明不适用规则或替代做法，不强制使用未接入模型。",
+            "evidence": "规则注明所需工具与限制、例外条件和记录方式；参考样片不冒充真实制作验收。",
+            "repair": "调整不可执行规则或补充例外与替代流程；缺少工具时记录人工交付方式，不假设已接入。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "DIRECTOR",
+            "reason": "核对制作规范能否落成可拆解、可拍可生成的镜头要求，尤其是动态镜头与样片验收。"
+          }
+        ]
+      }
     },
     {
       "id": "N08",
@@ -218,7 +367,28 @@
       "humanAction": "提供原始想法",
       "reworkAction": "回到原文纠正转写或理解",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "rawContent 保留用户原话、原意与关键细节，不用整理后的结论替换原始记录；语音转写须标明识别方式与不确定字词。",
+            "evidence": "候选含原始输入文本或逐字转写并标出存疑词，整理内容（如有）与原文分栏而非覆盖。",
+            "repair": "恢复原话并标注转写存疑处，必要时回听原语音；不把推测补写进原始记录。"
+          },
+          {
+            "criterion": "inputMode 与 capturedAt 记录实际录入方式（文字/语音/拍摄等）和时间，不用分析时间或虚构时间代替。",
+            "evidence": "inputMode 为具体方式，capturedAt 有合理时间或明确标未知；与用户提供的上下文一致。",
+            "repair": "补实际录入信息或标为未知并说明，不伪造时间戳。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "WRITER",
+            "reason": "检查原始表达是否被过度改写或丢失语气、上下文，避免后续脚本偏离原意。"
+          }
+        ]
+      }
     },
     {
       "id": "N09",
@@ -250,7 +420,28 @@
       "humanAction": "补充真实触发场景",
       "reworkAction": "追问缺失背景，禁止编造亲历",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "trigger 与 realScenario 来自用户补充或可核对材料，knownFacts 只写已知事实，推测单列；不得编造亲历场景。",
+            "evidence": "背景描述含具体时间/地点/人物关系或明确标注为推断，事实与疑问分属不同字段。",
+            "repair": "删除无法追溯的亲历细节，把推测移入 openQuestions，回问用户补充真实触发场景。"
+          },
+          {
+            "criterion": "openQuestions 列出会改变选题方向的具体待解问题，不泛泛写“需进一步了解”；能对应后续 N11/N12 的查证动作。",
+            "evidence": "问题可被来源、访谈或试验回答，并标明优先级或影响。",
+            "repair": "把空泛问题改写成可查证的疑问，补上需要什么材料或向谁确认。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "FACT_CHECK",
+            "reason": "核对已知事实与来源、区分推测，并检查待解问题是否能实际查证。"
+          }
+        ]
+      }
     },
     {
       "id": "N10",
@@ -283,7 +474,28 @@
       "humanAction": "确认表达意图",
       "reworkAction": "重新限定人群、场景和收益",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "audience、scenario、problem 描述一个具体人群在具体场景下会提出的问题，并与 N09 原意及 N03 批准受众保持一致。",
+            "evidence": "问题卡含人群、触发场景、核心问题与原话式表达，没有偷换成宽泛社会命题。",
+            "repair": "缩小人群或场景重新表述问题，回到 N09/N03 核对是否偏离原始想法与受众。"
+          },
+          {
+            "criterion": "expectedBenefit 与问题对应且可兑现，不夸大收益、不承诺无法验证的结果；问题范围足以支撑后续证据验证。",
+            "evidence": "收益描述具体且能由内容回答，不出现“必然成功/彻底解决”等绝对化承诺。",
+            "repair": "删改夸张收益或承诺，必要时把范围收回到一个可验证的小问题。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "WRITER",
+            "reason": "评估问题表述是否清晰、可回答且能自然承接后续开头与脚本，不偷换概念。"
+          }
+        ]
+      }
     },
     {
       "id": "N11",
@@ -315,7 +527,28 @@
       "humanAction": "判断证据是否足够",
       "reworkAction": "补采或降低需求结论强度",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "sources 记录来源链接、文件或访谈对象与日期，observations 与来源逐条对应，不编造评论量、搜索指数或用户反馈。",
+            "evidence": "每条观察可定位到具体来源或原始导入文件，含访问日期；无来源时明确写“未取得外部来源”。",
+            "repair": "补来源与日期，删去无依据的数字或观察；无法核实时改为假设并单列。"
+          },
+          {
+            "criterion": "sampleLimits 写明样本量、时间窗与选择偏差，hypotheses 单独列出未证实推断；允许小样本或纯假设作为待验证结论。",
+            "evidence": "样本局限具体而非套话，假设与观察不混用；若无外部验证条件，写清补采方式而不伪造数据。",
+            "repair": "补样本局限或降低结论强度；将推断移入 hypotheses，说明需要什么证据才能升级。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "FACT_CHECK",
+            "reason": "复核需求来源、样本局限与假设标注，防止把少量线索或编造数据当作已验证需求。"
+          }
+        ]
+      }
     },
     {
       "id": "N12",
@@ -347,7 +580,37 @@
       "humanAction": "判断有价值的差异",
       "reworkAction": "修订比较维度或替换参考样本",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "references 记录可分析的参考来源、作者与授权/使用范围；未获授权的视频、图文或素材不得以下载搬运方式使用。",
+            "evidence": "每条参考含链接/文件、可见日期或授权说明；若仅作公开观察须写明不复制内容和素材。",
+            "repair": "移除未授权参考或改为公开观察记录，补授权说明；需复用素材时单独登记权利信息。"
+          },
+          {
+            "criterion": "comparison 从结构、节奏、信息点或镜头等维度逐项对照，并给出对应时间段/原文依据，不抄袭他人表达、画面或音乐。",
+            "evidence": "比较项含原片时间点或可核对引文，结论落到可借鉴方法而非照搬内容；结论能解释后续差异化角度。",
+            "repair": "删去无依据比较，补充时间点/原文证据，并把可借鉴点改写为方法或结构而非复制表达。"
+          },
+          {
+            "criterion": "若使用 rea-video 等拆解报告，注明所选报告/下载 JSON、镜头时间段与人工回看核实范围，不把 OCR 或自动判定当最终事实。",
+            "evidence": "references 或 comparison 能对应到所选报告与人工复核记录，未复核的自动推断标明待核对。",
+            "repair": "补报告引用与人工回看结论，对自动识别错误在比较中更正；无报告时可用合法本地文件或手写时间点对照表。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "FACT_CHECK",
+            "reason": "核对参考来源、授权范围与比较依据，防止无依据比较或引用未授权素材。"
+          },
+          {
+            "role": "DIRECTOR",
+            "reason": "从镜头节奏和可执行性复核参考拆解，确保比较结论能转化为后续分镜方法。"
+          }
+        ]
+      }
     },
     {
       "id": "N13",
@@ -379,7 +642,28 @@
       "humanAction": "选择表达角度",
       "reworkAction": "调整角度，重估素材与成本",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "options 中每个切入角度写明与同类内容的差异和证据依据，recommendation 对应对选项且有理由，不凭空推荐。",
+            "evidence": "角度与 N11 需求、N03 受众及 N12 比较相连，evidence 字段可定位到来源或参考时间点。",
+            "repair": "补证据或删去无依据选项；推荐需说明为何优先于其他选项，不能只写“更好拍”。"
+          },
+          {
+            "criterion": "productionEstimates 按真实设备、工时、预算与 N07 规范估算，不假定未接入模型/工具或无限算力，并考虑难镜风险。",
+            "evidence": "每个备选含成本/工时区间、主要依赖与风险；与 N02 资源和 N14 预算口径相容。",
+            "repair": "重新估算或改为更可控角度（如口播+录屏替代复杂生成），并标明待验证的假设与成本。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "PRODUCER",
+            "reason": "从投入产出和可执行角度复核备选角度，避免推荐超出时间或预算的方案。"
+          }
+        ]
+      }
     },
     {
       "id": "N14",
@@ -411,7 +695,37 @@
       "humanAction": "通过 G02 作立项决定",
       "reworkAction": "暂存或调整选题，不启动生产",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "decision 明确制作/暂存/放弃，rationale 连接需求、角度与资源证据；scope 写清交付范围与不做事项，不把暂存写成通过。",
+            "evidence": "决定与 N13 推荐和 N02 资源一致，范围可对应后续 N19/N24；明确待 G02 人工批准。",
+            "repair": "重新论证或缩小范围；暂存/放弃时不启动生产，并说明需要补充什么条件再立项。"
+          },
+          {
+            "criterion": "budgetLimit 给出金额或工时/模型调用上限及超支处理，不包含未获授权的付费调用或未接入工具承诺。",
+            "evidence": "预算数字或上限具体、可核对，超支暂停或回退策略明确。",
+            "repair": "补全预算上限与超支处理；无法承担时改暂存或调整范围，不得以模糊“尽量省”替代。"
+          },
+          {
+            "criterion": "人工拍板边界：候选只提供建议，不得写成已获 G02 批准或自动进入生产；没有拍板记录时明确标待确认。",
+            "evidence": "rationale 或 scope 注明需人工走 G02，未伪造批准编号、时间或批准人。",
+            "repair": "去掉已批准表述，保留建议版本并提示由制作人完成 G02。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "POSITIONING",
+            "reason": "复核立项决定是否真正服务已批准受众与核心问题，防止偏离定位。"
+          },
+          {
+            "role": "QUALITY",
+            "reason": "核对预算、范围与证据的一致性，确认未把未授权或未验证投入写成既定承诺。"
+          }
+        ]
+      }
     },
     {
       "id": "N15",
@@ -444,7 +758,28 @@
       "humanAction": "通常无需逐条确认",
       "reworkAction": "按原立项信息重建，不擅自改范围",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "audience、problem、angle、promise、scope 与 G02 批准的立项内容一致，不新增承诺或扩大范围。",
+            "evidence": "字段可逐项对照 N14 决定与 N10 问题；若批准信息缺失，明确标注待补而非自行发挥。",
+            "repair": "按批准记录重建选题卡，标出与批准版的差异并回退超范围内容。"
+          },
+          {
+            "criterion": "选题卡字段完整且无自相矛盾，能直接支撑 N16 证据收集与 N22/N24 内容制作，承诺不超出可验证范围。",
+            "evidence": "angle 与 promise 可对应后续验证点，scope 明确边界；文字可读、无占位符。",
+            "repair": "消除字段矛盾，补齐空项并把不可验证承诺改为问题或边界说明。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "WRITER",
+            "reason": "核对选题卡的范围与承诺能否自然转化为大纲和脚本，避免下游误解。"
+          }
+        ]
+      }
     },
     {
       "id": "N16",
@@ -477,7 +812,37 @@
       "humanAction": "核查关键证据并提供真实案例",
       "reworkAction": "替换失效来源或删除无依据说法",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "sources 含标题/作者/日期/链接或文件定位，claims 每条对应来源与引用位置，cases 标注真实案例或改编并说明依据；不得编造来源、引文或数据。",
+            "evidence": "关键主张可回到原文逐字位置，案例有许可或改编声明；时间与访问日期明确。",
+            "repair": "回原始来源核对，删除无法核实的主张或降级为待验证；修正错误引文并补访问日期。"
+          },
+          {
+            "criterion": "rightsNotes 说明引用、图片、音乐、字体、肖像与案例的使用权限、署名与限制，涉及真人隐私有授权或匿名化处理。",
+            "evidence": "每项外部素材有权利说明或明确标不可用，真人案例去除未授权联系方式与敏感信息。",
+            "repair": "补授权/匿名化记录或替换素材；权利不清的素材不得进入后续制作。"
+          },
+          {
+            "criterion": "资料时效与缺口透明：标注过期风险、样本覆盖不足和待核实事项，不把搜索摘要、模型记忆或二手转述当作已核实事实。",
+            "evidence": "sources/claims 含日期或版本，未核实项单列；关键结论不只依赖单一摘要。",
+            "repair": "补采或交叉核对来源，无法核实的单列待核实并调整结论强度，不直接放行。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "TOPIC_RESEARCH",
+            "reason": "补充资料检索、来源覆盖与证据缺口检查，避免关键主张只依赖单一线索。"
+          },
+          {
+            "role": "QUALITY",
+            "reason": "独立复核引文、权利说明与隐私处理记录，防止无权或敏感素材流入制作。"
+          }
+        ]
+      }
     },
     {
       "id": "N17",
@@ -510,7 +875,37 @@
       "humanAction": "完成真实体验和关键验证",
       "reworkAction": "修正方法，保留失败记录再测试",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "method、inputs、results 记录实际验证环境、版本、参数、步骤与原始结果（含失败记录），evidenceRefs 指向可复查文件、路径或逐字引文，不用生成画面或推测冒充实测。",
+            "evidence": "每项结果有可复现方法或原始文件引用，路径在当前输入/依赖中可核对；失败与异常保留，不只有结论。",
+            "repair": "重跑验证或降级为“未验证/待验证”；修正 evidenceRefs 路径与引用，保留失败记录和版本。"
+          },
+          {
+            "criterion": "limitations 写明样本、环境、时间与适用边界，结论不外推到未测试场景；对无法验证的部分明确标出。",
+            "evidence": "限制项具体对应本次测试条件，结果措辞不超出测试覆盖范围。",
+            "repair": "补充局限或降低结论强度；没有可执行条件时说明未完成原因与补测计划，不虚构结果。"
+          },
+          {
+            "criterion": "证据引用真实：evidenceRefs 的路径与逐字引用确实存在于本次材料或依赖产物中，不引用流程元数据或空占位冒充实测；故事片可交代事实背景与创作设定的依据。",
+            "evidence": "引用可在输入、原始记录或依赖产物中定位，引文与原文一致；创作设定与事实核验分开标注。",
+            "repair": "修正路径和引文，缺材料时保留候选版本待补并标明缺项，不编造引用。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "QUALITY",
+            "reason": "独立复核验证方法、原始证据与结论强度，防止以模拟或推测冒充实测。"
+          },
+          {
+            "role": "WRITER",
+            "reason": "检查实测结论的表述边界，确保后续核心结论不夸大或脱离验证条件。"
+          }
+        ]
+      }
     },
     {
       "id": "N18",
@@ -542,7 +937,37 @@
       "humanAction": "确认立场和适用条件",
       "reworkAction": "降低结论强度或补验证",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "conclusion 与证据强度匹配，evidenceRefs 指向 N16/N17 可核对来源，conditions 写明适用前提，避免把个案或相关写成普遍因果。",
+            "evidence": "结论含限定词与适用条件，每条证据引用可定位，反例或未决问题未被隐藏。",
+            "repair": "降低绝对化措辞或补验证证据；条件缺失时补写适用前提，不能支撑的结论删除或改为假设。"
+          },
+          {
+            "criterion": "uncertainties 公开未解问题与影响，假设不混入结论；对阴性或模糊结果如实披露。",
+            "evidence": "不确定项具体影响结论范围，候选明确哪些已核实、哪些仍待验证。",
+            "repair": "单列待核实项并调整措辞，补验证计划；不得用模糊语言掩盖关键未知。"
+          },
+          {
+            "criterion": "evidenceRefs 中的引文能在来源中逐字找到，不拼接、改写引文或伪造出处。",
+            "evidence": "引用包含路径/来源、原文摘句与必要上下文，人工可复核。",
+            "repair": "回来源修正引用或移除无出处主张，无法核实的结论标待验证。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "FACT_CHECK",
+            "reason": "复核核心结论与来源证据链、限定条件和不确定项是否闭环。"
+          },
+          {
+            "role": "QUALITY",
+            "reason": "检查绝对化表述、遗漏反例与不确定披露，防止结论强于证据。"
+          }
+        ]
+      }
     },
     {
       "id": "N19",
@@ -575,7 +1000,28 @@
       "humanAction": "确认出镜、预算和形式",
       "reworkAction": "换更可控形式，不假定工具可用",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "contentMode、format、aspectRatio、targetDurationMs 与 N18 核心结论、N07 规范及目标平台匹配，并说明为何选口播/录屏/AI 故事等路线。",
+            "evidence": "形式选择有内容与资源理由，画幅/时长符合 N07 或平台要求，不假设未接入工具可用。",
+            "repair": "换成资源可控的形式或补充缺口说明，不要以尚未接入的生成/剪辑能力作为前提。"
+          },
+          {
+            "criterion": "targetDurationMs 合理并给出估算依据，超工时、预算或难镜能力时说明取舍与替代。",
+            "evidence": "时长估算对应内容量与制作方式，明确预算/周期约束和待确认项。",
+            "repair": "调整时长或形式，补充取舍理由；必要时回 N14 重看立项范围与预算。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "PRODUCER",
+            "reason": "核对呈现形式所需工时、预算与工具条件，避免选择无法持续执行的方案。"
+          }
+        ]
+      }
     },
     {
       "id": "N20",
@@ -606,7 +1052,28 @@
       "humanAction": "确认重点和信息顺序",
       "reworkAction": "删去重复，补缺失证据",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "sections 每段有明确叙事目的或信息作用，evidenceMapping 对应 N16–N18 的证据或标注原创说明，不遗漏关键条件与限制。",
+            "evidence": "段落可逐段映射到证据/来源或原创设定，无重复段或空段。",
+            "repair": "删去重复与无作用段落，为缺失证据的段落补映射或改为过渡/原创说明。"
+          },
+          {
+            "criterion": "estimatedDurationMs 与各段内容量、N19 targetDurationMs 大致对齐，空白/无对白段不虚报时长。",
+            "evidence": "总时长和分段估算有依据，与目标时长偏差有说明。",
+            "repair": "重估时长并写明偏差原因，必要时压缩段落或回 N19 调整目标。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "DIRECTOR",
+            "reason": "评估大纲的段落节奏能否拆成可执行镜头与对白段落。"
+          }
+        ]
+      }
     },
     {
       "id": "N21",
@@ -637,7 +1104,28 @@
       "humanAction": "选开场方向",
       "reworkAction": "修改误导承诺或无效铺垫",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "candidates 提供多个可选开场，selectedCandidateId 指向有效候选；promiseCheck 对照 N15 承诺与 N18 结论，不标题党或提前给出不实结论。",
+            "evidence": "候选编号唯一、采用项明确，承诺核对逐条说明开场是否兑现且不误导。",
+            "repair": "修正夸张或不对应的承诺，替换无效铺垫；回 N15/N18 核对后重写采用项。"
+          },
+          {
+            "criterion": "开场具体且可执行：用场景、问题或动作钩住观众，后文 sections 能兑现，不写空泛口号。",
+            "evidence": "采用候选包含具体表达或画面提示，能对应 N20 正文段落；无占位文字。",
+            "repair": "重写为具体开场，并标注对应正文位置；如正文无法兑现则调整开场或大纲。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "PACKAGING",
+            "reason": "核对开场钩子与后续标题、封面的承诺一致，避免用夸张包装误导观众。"
+          }
+        ]
+      }
     },
     {
       "id": "N22",
@@ -670,7 +1158,37 @@
       "humanAction": "保存草稿后，核对正文、来源与时长，再标记完成",
       "reworkAction": "按问题定位修改段落并标记下游",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "segments 每段包含 id、action、dialogue、speaker 与 transition，claims、sourceRefs、estimatedDurationMs 齐全，说话人与 N23/大纲一致；不完整空段不得通过。",
+            "evidence": "段落结构完整、对白有说话人及正文，字段与字段模板可对应；无对白时有 noDialogueReason 说明。",
+            "repair": "按段补齐字段并修正说话人；不要用文件引用或只有标题的稿件充数，回 N20/N21 核对结构。"
+          },
+          {
+            "criterion": "事实可追溯：claims 中每条事实主张能在 sourceRefs 对应到 N16/N17/N18 来源；虚构/原创内容须明确标注创作设定而非伪造出处。",
+            "evidence": "来源引用含原文位置或可核对文件，来源不明的表述标为创作设定或待核实。",
+            "repair": "补来源或把推断改为假设/创作设定；删去无法支撑的事实性断言，保留版本。"
+          },
+          {
+            "criterion": "estimatedDurationMs 与段落动作/台词量相称，动作、转场和说话人可被 N24 拆成镜头执行，没有静态朗读稿式占位。",
+            "evidence": "时长与段落数/对白长度基本匹配，动作描述具体可拍或可生成；无对白时说明原因。",
+            "repair": "调整时长或改写可执行动作/转场，必要时回 N20/N23 核对节奏与口语化版本。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "FACT_CHECK",
+            "reason": "核对 claims 与 sourceRefs 的来源链条，防止脚本把未核实信息写成事实。"
+          },
+          {
+            "role": "DIRECTOR",
+            "reason": "从可拍性、动作转场和分段时长检查脚本能否被 N24 拆解执行。"
+          }
+        ]
+      }
     },
     {
       "id": "N23",
@@ -703,7 +1221,28 @@
       "humanAction": "保存草稿后，试读或试听台词并核对口语、读音和版本，再标记完成",
       "reworkAction": "修改文稿和发音，重新估时",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "spokenScript 按行写「说话人：台词」，可含集标题，不提交文件引用或只有标题；口语改写不改变 N22 原意与事实，全片无对白时填写 noDialogueReason 且 spokenScript 留空。",
+            "evidence": "逐行可对应 N22 台词与说话人，无空行充数；无对白原因明确并被 N22 支持。",
+            "repair": "回 N22 核对原文后重写口语稿；缺行补行、改错别字，无对白时补原因而非编造台词。"
+          },
+          {
+            "criterion": "pronunciationGuide 覆盖专名、多音字、数字和专业术语读法；timingEstimate 为预计试读秒数，previewRefs 指向实际试听/试读记录或明确标待试听。",
+            "evidence": "发音表逐词给出读法，试听引用可打开或写明待处理；使用项目 MiMo TTS 试听时注明并保留音频引用。",
+            "repair": "补发音表与试听记录，或记录 MiMo 待处理；禁止用系统朗读或临时合成音冒充正式试听交付。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "TTS_QA",
+            "reason": "提前复核读音表、停顿标记和试听证据，确保可衔接 N28 的逐句试听签收。"
+          }
+        ]
+      }
     },
     {
       "id": "N24",
@@ -739,7 +1278,42 @@
       "humanAction": "保存草稿后核对脚本、分镜和样片，标记完成后交 G03",
       "reworkAction": "调整难镜方案后再投入批量生成",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "shots 每镜含唯一 id、action、framing、durationMs（正整数毫秒）、dialogue、source、transition；对白 line 对应 N23 行号、speaker 与 text，全稿台词分配到分镜，静默镜 dialogue 为空数组。",
+            "evidence": "逐镜字段完整可解析，line 序号与 N23 台词一致，同一句跨镜引用有据，无遗漏或重复分配。",
+            "repair": "回 N23/N22 核对台词行号并补齐字段；修正非整数/零时长，补分配遗漏台词并保留旧稿。"
+          },
+          {
+            "criterion": "动态镜头要求：每镜动作写明主体、道具或环境的可见运动与起落，禁止以静态图或定格帧放大、平移、补时；animaticRef、hardShotTest 记录真实预演/难镜结果或具体不适用原因；关键镜 productionSpec.endState 具体可判断。",
+            "evidence": "动作描述包含可见变化与结束画面，预演/难镜引用可打开或有不适用理由；无静态图推拉充数方案。",
+            "repair": "补写可见动作与具体 endState；难镜未过先改方案或换更可控镜法；缺动态素材时计划补拍、补生成或缩短镜头，不拿静帧补时。"
+          },
+          {
+            "criterion": "需要交接拍摄或生成的镜头填写 productionSpec（purpose、cameraPosition、composition、cameraMovement、continuity、startState、endState），人物表演顺序、视线、服饰、道具与主光方向可衔接。",
+            "evidence": "关键镜和制作镜头规格完整，performance 条目含 actor/cue/action，相邻镜连续性可核对。",
+            "repair": "补齐制作规格或调整相邻镜连续性；按表演记录顺序先写起始画面与触发，再写可见动作与结束状态。"
+          },
+          {
+            "criterion": "assetNeeds 逐镜列出实拍/生成/素材缺口，styleGuideRef 指向 N07 风格规范或参考样例；不假定未接入工具或生成能力可用。",
+            "evidence": "每项素材需求能对应镜号与来源计划，风格参考可打开；无对白或纯 AI 路线的适用性说明明确。",
+            "repair": "补素材缺口与来源计划，改用现有工具可完成的拍法；不适用项写明原因和替代设定后放行。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "WRITER",
+            "reason": "核对分镜对白行号、说话人与 N23 台词逐句对应，防止台词遗漏或错配。"
+          },
+          {
+            "role": "ART_CONTINUITY",
+            "reason": "核对人物、服装、场景、道具、视线与光色连续性是否在相邻镜衔接。"
+          }
+        ]
+      }
     },
     {
       "id": "N25",
@@ -770,7 +1344,28 @@
       "humanAction": "布置机位、灯光、收音与道具",
       "reworkAction": "修正环境并重测",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "setupChecklist 覆盖机位、灯光、收音、道具与现场安全，testClipRefs 指向实际试机试录文件且可打开；纯 AI 或无需实拍时在 applicabilityReason 写明替代设定并按不适用放行，不强制补拍。",
+            "evidence": "检查单逐项有结果或待办，测试文件可定位；不适用说明含替代场景/生成设定。",
+            "repair": "补测试记录或修正现场问题后重测；不适用时补具体原因与替代方案，不要只写“不适用”。"
+          },
+          {
+            "criterion": "适用性说明与 N24 拍摄路线一致：录屏或无实拍需求的路线说明替代环境与限制，不伪造现场测试或设备可用性。",
+            "evidence": "applicabilityReason 与分镜 source/assetNeeds 对应，测试记录不冒充正式素材。",
+            "repair": "补写替代设定与所需限制，或将路线改回可行实拍；缺文件标待补，不编造测试片段。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "DIRECTOR",
+            "reason": "核对现场准备与分镜机位、场景和拍摄路线一致，避免准备内容无法服务 N27。"
+          }
+        ]
+      }
     },
     {
       "id": "N26",
@@ -802,7 +1397,37 @@
       "humanAction": "确认账号、数据与演示范围",
       "reworkAction": "重置模拟环境或替换数据",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "scenario 写清演示步骤、软件/版本与预期结果，dataRefs 指向模拟数据或脱敏样本，readiness 如实记录通过项、阻塞与未完成项。",
+            "evidence": "步骤可由他人复现，数据文件可定位且标明模拟/脱敏，就绪结果不含虚假通过。",
+            "repair": "补步骤或重测环境；无法复现时更新 readiness 为未就绪并记录阻塞，不伪造演示成功。"
+          },
+          {
+            "criterion": "privacyCheck 逐项确认屏幕无真实账号、手机号、私信、密钥、客户资料等敏感信息；确需展示真实界面时说明脱敏范围与替代方式。",
+            "evidence": "隐私检查列出检查项与结果，演示数据不含真实敏感值；配置仅保存 credentialRef 或脱敏标识。",
+            "repair": "清除或替换敏感信息并重做演示环境，再更新隐私检查；不得把真实账号密码写入产物。"
+          },
+          {
+            "criterion": "无演示步骤时允许显式跳过，但须在 readiness 或适用性说明写明原因与替代方案，不伪造演示环境或测试数据。",
+            "evidence": "跳过原因具体对应内容形式（如纯讲述无需演示），无空壳场景或占位数据冒充就绪。",
+            "repair": "补适用性原因或准备真实模拟环境；跳过时记录替代说明供 N27/N31 参考。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "QUALITY",
+            "reason": "复核演示步骤、模拟数据与就绪记录的真实性，特别是屏幕隐私脱敏是否到位。"
+          },
+          {
+            "role": "FACT_CHECK",
+            "reason": "检查演示结果与复现步骤是否一致，防止把模拟或未执行步骤写成已验证。"
+          }
+        ]
+      }
     },
     {
       "id": "N27",
@@ -836,7 +1461,37 @@
       "humanAction": "实拍由人执行；纯 AI 转 B 选择候选",
       "reworkAction": "按镜头补拍或改生成要求",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "shotId 对应 N24 镜号，candidates 提供可播放原件引用与采用区间；画面须有主体、道具或环境的可见运动，禁止静态图、定格帧或静帧推拉补时，生成素材按分镜动作与结束状态验收。",
+            "evidence": "候选有原件路径/引用、实测视频轨时长与采用理由；动作与分镜对应，无静态图充数。",
+            "repair": "补拍、补生成或缩短镜头；缺动作的候选写明返工点回 N24/N27，不用静帧凑时长。"
+          },
+          {
+            "criterion": "method 区分实拍、录屏、生成与外部素材，记录设备/生成批次、参考图与参数来源；外部素材和参考须有授权，不搬运未授权画面、人物或音乐。",
+            "evidence": "sourceRecords/captureNotes 可追溯制作方式与批次/seed，外部素材有授权说明，credentialRef 不暴露密钥。",
+            "repair": "补来源与授权记录或替换素材；无法证明授权的候选不进入采用清单。"
+          },
+          {
+            "criterion": "candidates 标候选编号、原件引用、SHA-256 或可定位路径与实测时长，captureNotes 记录采用/弃用理由；可见对白镜头核对 N28 最终音轨的开口收口，口型难对齐时改用听者/眼神/手部镜头并保留同条音轨。",
+            "evidence": "哈希与实测时长绑定实际原件，采用理由具体；对白镜头有口型核对记录或替代镜法说明。",
+            "repair": "补哈希、时码与采用理由；口型持续偏差（如超过草案退回线）时改镜或重配，重导后复核相关镜。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "VIDEO",
+            "reason": "从生成候选、动作接点与分镜一致性复核主体素材，判断是否需要补抽或改镜。"
+          },
+          {
+            "role": "QUALITY",
+            "reason": "复核素材来源、授权、哈希与动态验收证据，防止无授权或静帧素材混入。"
+          }
+        ]
+      }
     },
     {
       "id": "N28",
@@ -871,7 +1526,42 @@
       "humanAction": "真人录音或确认合成声音",
       "reworkAction": "分段补录，更新对齐并标记相关镜头",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "audioRef 指向实际送审音轨并登记哈希/时长，transcript 与 N23 当前台词逐句一致，alignment 时标基于实际音轨；漏读、误读、错词或音画差异须修正或明确记录。",
+            "evidence": "音轨可打开且哈希匹配，台词逐句可对照，时标来自该音轨测量；ASR 仅为辅助，疑点有人工实听修正。",
+            "repair": "回 N23 改稿或重录/重配，更新旁白与对齐时标；音轨与台词版本不一致时不得签收。"
+          },
+          {
+            "criterion": "合成配音必须使用项目 MiMo TTS 配音工作台，按角色选角、以当前台词逐句生成并逐句试听，选定音轨加入作品素材后版本与哈希可核对；禁止系统朗读或临时合成音代替，MiMo 不可用时记录配音待处理。",
+            "evidence": "trackId/audioRef 关联作品配音素材与 MiMo 音色版本，含试听签收记录；无法生成时有待处理说明而非伪造音轨。",
+            "repair": "回配音工作台重新选角/生成或修稿重配；无 MiMo 条件时写“配音待处理”，不得以其他朗读冒充交付。"
+          },
+          {
+            "criterion": "授权与试听质量：记录声音授权/克隆许可与费用，不使用未授权真人声音；试听覆盖专名、数字、停顿、重音，测量报告（时长/声道/静音/响度/真峰值）绑定同一音轨哈希。",
+            "evidence": "授权或音色来源可查，试听记录与测量报告对应原件哈希，异常项有处理结论。",
+            "repair": "替换无授权音色或补授权；补试听签收与测量，未确认疑点保留待核对。"
+          },
+          {
+            "criterion": "全片无对白时凭 N22/N23 的 noDialogueReason 说明无音轨原因并放行，不强行生成空配音或误判缺失。",
+            "evidence": "N22/N23 无对白原因一致，候选明确记录无旁白；需要时仅保留环境声/音乐权利说明。",
+            "repair": "补无对白原因并核对上游；不要编造空音轨或系统朗读，若实际有旁白则回到 MiMo/录音流程。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "AUDIO",
+            "reason": "复核音轨响度、真峰值、声道与声音授权，确认交付的是可剪辑成片音轨。"
+          },
+          {
+            "role": "EDITOR",
+            "reason": "核对旁白时标与台词版本能否直接对接后续剪辑、字幕和混音时间线。"
+          }
+        ]
+      }
     },
     {
       "id": "N29",
@@ -907,7 +1597,37 @@
       "humanAction": "补拍或选用候选",
       "reworkAction": "替换不合适画面，避免重复盲重试",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "shotId 对应 N24 辅助画面缺口，candidates 的素材具有可见运动或明确动态用途，禁止静态图、定格帧拉伸平移补时；不重复 N27 已覆盖的主画面。",
+            "evidence": "候选与缺口镜号/用途一一对应，含原件引用与实测时长；画面描述包含动作或环境变化。",
+            "repair": "替换静帧或冗余画面并补真实动态镜头；素材仍不足时回 N24 缩小需求或安排补拍/补生成。"
+          },
+          {
+            "criterion": "sourceRecords 逐项记录实拍来源、生成批次/模型/seed 或外部素材的授权与许可范围，参考图、字体、音乐等有来源；不搬运未授权画面。",
+            "evidence": "每份候选有来源、授权说明与必要权利记录，生成候选带批次与哈希；无来源素材不采用。",
+            "repair": "补来源与授权记录或替换素材；授权不清的候选单列不采用并说明原因。"
+          },
+          {
+            "criterion": "continuityChecks 核对人物、服装、道具、视线、光色与相邻镜承接，辅助画面确实解释内容或补足动作衔接，不堆砌；对白/反应镜使用 N28 同一条音轨时标。",
+            "evidence": "连续性检查逐项到镜号/帧位或时间点，说明与前后镜关系及音轨时标依据。",
+            "repair": "调整接点或回 N24/N27 修正；缺连续性依据时补核对记录，不用无关素材填充。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "DIRECTOR",
+            "reason": "评估辅助画面的叙事必要性、动作衔接和与 N24 镜头的接点设计。"
+          },
+          {
+            "role": "QUALITY",
+            "reason": "复核来源、授权与动态镜头验收证据，防止无授权或静帧素材进入成片。"
+          }
+        ]
+      }
     },
     {
       "id": "N30",
@@ -939,7 +1659,28 @@
       "humanAction": "仅异常处理；删除原件另行确认",
       "reworkAction": "重新传输或校验，不覆盖原件",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "files 含原件类型、引用/路径与来源，checksums 提供实际 SHA-256 并与当前可读取文件核对一致，不写占位或重复哈希。",
+            "evidence": "原件可打开，校验值与文件内容匹配，异常文件有处理记录；不覆盖原件。",
+            "repair": "重新传输或计算校验，修复不可读文件；保留原件与旧记录，不直接覆盖或删除。"
+          },
+          {
+            "criterion": "backupStatus 记录实际备份位置、方式、时间与验证结果或待备份原因；shotLinks 将每份原件关联到镜号/音轨，失败候选不与采用版本混淆。",
+            "evidence": "备份状态有可核对位置/验证结论，镜头关联正确区分采用与参考素材。",
+            "repair": "补真实备份或标待处理，修正镜头关联；孤儿文件与失败候选单列并说明。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "QUALITY",
+            "reason": "独立核对文件校验、备份状态与采用记录的一致性，防止把未备份或未校验写成完成。"
+          }
+        ]
+      }
     },
     {
       "id": "N31",
@@ -969,7 +1710,28 @@
       "humanAction": "叙事重构或采访纪录转 B",
       "reworkAction": "保留旧时间线，按缺口局部重组",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "timelineRef 与 previewRef 指向实际时间线和可播放预览，按 N24 分镜及实际 N28 音轨组装，采用画面可追到 N27/N29 采用区间与哈希。",
+            "evidence": "预览可打开且非空壳，时间线引用含镜号/源区间/音轨对应关系；缺口与顺序可核对。",
+            "repair": "按分镜局部重组并保留旧时间线；补上传可播放预览或说明待接入，不声称已完成。"
+          },
+          {
+            "criterion": "missingAssets 如实列出缺镜、缺音轨、时长达不到或素材不可用问题，不用静态图或定格帧延长画面补时。",
+            "evidence": "缺口清单逐项对应镜号与时间范围，处理方式为补拍/补生成/缩短镜头而非静帧填充。",
+            "repair": "回 N24/N27/N29 补素材或回 N32 缩短重排；更新缺口状态后再交付精剪。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "DIRECTOR",
+            "reason": "复核粗剪结构、镜头顺序与分镜意图，确认缺口清单不影响叙事完整性。"
+          }
+        ]
+      }
     },
     {
       "id": "N32",
@@ -1001,7 +1763,28 @@
       "humanAction": "判断情绪、重点和节奏",
       "reworkAction": "按时间点修改并保留版本",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "timelineRef 保留旧版本，previewRef 可播放；动作接点、对白停顿、留白与 N24 设计对应，不误删关键动作结果或切点信息。",
+            "evidence": "预览可连续播放，修改处可对应原始镜号/时间点，节奏调整有理由。",
+            "repair": "按时间点修改并保留旧版本，异常接点回 N24/N27/N29 核对后重排。"
+          },
+          {
+            "criterion": "changeNotes 逐条记录改了什么、为什么及影响范围；成片镜头仍有主体/道具/环境可见运动，不以静帧或定格补时，不混入第二条未登记对白轨。",
+            "evidence": "变更记录可对应版本差异，抽查镜头有连续运动，音轨来源与 N28 一致。",
+            "repair": "回退问题镜头并补记变更；缺动作回 N27/N29，接点或漂移回 N32，混音问题交 N35。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "VIDEO_QA",
+            "reason": "提前按动态镜头与音画接点要求复核精剪预览，防止静帧补时或动作缺失流入母版。"
+          }
+        ]
+      }
     },
     {
       "id": "N33",
@@ -1036,7 +1819,28 @@
       "humanAction": "核查专名、数字和歧义",
       "reworkAction": "从最终音轨重新对齐，禁止沿用过期时标",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "audioRevision 绑定 N28 当前采用音轨版本/哈希，transcript 与最终台词一致，字幕时标确实基于该音轨而非过期版本。",
+            "evidence": "subtitleRef 可打开，音轨版本/哈希与 N28 签收一致，改词或重配后已重新对齐。",
+            "repair": "从最终音轨重新对齐，禁止沿用过期时标；文本差异回 N23/N28 核对并重做字幕。"
+          },
+          {
+            "criterion": "字幕内容、断句与平台安全区：专名、数字、歧义经人工核对，checks 记录内容/时标/安全区结果；字幕不遮挡关键人物、动作或图形文字。",
+            "evidence": "检查记录含具体问题与修正结果，字幕在目标画幅可读且无错字/漏句。",
+            "repair": "修正对应句并复查同句画面；遮挡时回 N32/N34 调整版式或镜位。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "TTS_QA",
+            "reason": "按最终配音逐句复核字幕文字、数字和专名，避免听写或 ASR 误差留存在成片。"
+          }
+        ]
+      }
     },
     {
       "id": "N34",
@@ -1066,7 +1870,28 @@
       "humanAction": "新设计或新解释内容转 B",
       "reworkAction": "修正文案或布局，重渲染受影响片段",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "textSourceRefs 对应已确认文案或来源，图形文字、数字、术语与来源一致，不擅自加入未核实信息或夸大解释。",
+            "evidence": "每条上屏文字能追溯到 N22/N16 等来源或已确认稿，图形内容无错字/断句错误。",
+            "repair": "修正文案或补来源；无法确认的文字删除或降级为示意并标注，回上游核对。"
+          },
+          {
+            "criterion": "timing 给出每个图形的入点/出点并与 N32 时间线对应，graphicsRefs 可打开；文字在目标分辨率与手机小屏可读，不遮挡人物、动作或字幕安全区。",
+            "evidence": "上屏时段与预览一致，图形原件可检查字号/对比/布局与安全区。",
+            "repair": "重排布局、调整时长或重渲染受影响片段；遮挡严重时回 N32 协调画面。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "VISUAL_QA",
+            "reason": "从可读性、构图与安全区角度复核说明画面，确认不遮挡关键画面信息。"
+          }
+        ]
+      }
     },
     {
       "id": "N35",
@@ -1100,7 +1925,37 @@
       "humanAction": "复杂修复或音乐情绪选择转 B",
       "reworkAction": "回退原音轨，避免过处理",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "mixSettings 记录分轨与参数，measurements 为实际测量值；对白清晰优先，参考目标约 −16 LUFS、真峰值低于 −1 dBTP（或说明项目目标差异），不编造测量或硬套通用平台响度。",
+            "evidence": "混音文件可打开，测量报告含响度/真峰值与测量工具或范围；对白可辨，无削波。",
+            "repair": "回退原音轨重混并复测，避免过处理；若参考目标不适配当前平台，写明依据后调整。"
+          },
+          {
+            "criterion": "rightsRefs 记录每条音乐、音效、环境声的来源与授权范围（平台、期限、署名等），无未授权音乐或授权不明素材。",
+            "evidence": "分轨权利记录逐项可查，授权条件覆盖发布平台与用途；来源不明素材标不可用。",
+            "repair": "替换有授权音乐/音效或补权利记录；无授权素材不得混入交付音轨。"
+          },
+          {
+            "criterion": "对白轨来自 N28 项目 MiMo 配音或真人签收音轨，禁止系统朗读或临时合成音；检查无第二条对白混入、无爆音或明显断层。",
+            "evidence": "对白来源与 N28 音轨哈希对应，混音设置与检查记录说明人声来源与异常处理。",
+            "repair": "回 N28 重配或补录，再回 N35 重混；发现第二条对白时核对 N32/N35 并移除。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "TTS_QA",
+            "reason": "复核最终对白音轨与 N28 签收版本一致，确认项目 MiMo/真人配音未被替换。"
+          },
+          {
+            "role": "EDITOR",
+            "reason": "核对混音时间线、对白同步与导出资源，确保可直接进入 N37 母版。"
+          }
+        ]
+      }
     },
     {
       "id": "N36",
@@ -1131,7 +1986,28 @@
       "humanAction": "确认视觉风格",
       "reworkAction": "逐镜修正，不改变已核实的事实",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "frameChecks 定位到具体镜号、帧位或时间点，并记录实测证据（分辨率、黑场、亮度/对比、并排对照等），不只写“调色自然”；有意黑场写明用途。",
+            "evidence": "帧检查含可复查时间码/帧位与判断结果，取样与相邻镜或角色参考可对照。",
+            "repair": "逐镜修正并重查受影响帧；有疑点回放连续播放核实，不以单帧代替看片。"
+          },
+          {
+            "criterion": "colorNotes 说明曝光、色彩、肤色、构图调整范围并与相邻镜/参考一致，不改变新闻或证据类画面的事实内容，不掩盖字幕遮挡。",
+            "evidence": "调色记录具体到镜或时间段，人物肤色与光色连续，原片/素材问题已回上游处理而非后期掩盖。",
+            "repair": "逐镜修正；素材问题回 N27/N29，字幕遮挡回 N33，画面处理问题回 N36，保留原片与旧版本。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "ART_CONTINUITY",
+            "reason": "复核人物、肤色、服饰、场景与光色在相邻镜之间的一致性，避免精剪后画面跳变。"
+          }
+        ]
+      }
     },
     {
       "id": "N37",
@@ -1164,7 +2040,42 @@
       "humanAction": "仅异常时处理",
       "reworkAction": "修正预设或缺失素材后重新导出",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "fileRef 指向实际可播放母版，checksum 为真实 SHA-256 并与回传文件一致；exportPreset 与 technicalReport 记录时长、画幅、帧率、音轨、字幕及黑场/静音等实测结果，不编造技术报告。",
+            "evidence": "母版可播放且哈希匹配，技术报告字段完整并绑定该母版；缺失项明确标出。",
+            "repair": "修正导出预设或缺失素材后重新导出并回传；重新计算校验并在 N37 重新签收，不沿用旧哈希。"
+          },
+          {
+            "criterion": "动态镜头与逐镜报告：technicalReport/frameChecks 逐镜核对主体、道具或环境可见运动，疑似定格或静帧推拉补时必须回查；缺口写明镜号与时间范围，不用静帧凑时长。",
+            "evidence": "逐镜记录含时间码与动态判断，疑似定格/低运动信号有看片复核结论；V1 主画面缺口清单闭合。",
+            "repair": "缺动作回 N27/N29，接点或漂移回 N32，混入第二条对白回 N35；处理后在 N37 重新复核并签收新母版。"
+          },
+          {
+            "criterion": "音画与对白核对：成片对白优先目标（约 −16 LUFS、真峰值低于 −1 dBTP 或项目声明）可核对，字幕/图形与母版同步；逐句检查可见口型与 N28 最终音轨，无可见对白时记录原因。",
+            "evidence": "混音版本/哈希与 N35 一致，字幕时间轴对母版；对白镜有逐句口型核对或改镜说明，无对白原因明确。",
+            "repair": "响度/峰值异常回 N35，字幕或接点问题回 N33/N32，口型偏差回 N27 或按手册改听者/手部镜并保留同条音轨；重导后复核。"
+          },
+          {
+            "criterion": "外部剪辑无工作台交接时补外部逐镜记录及核对依据；有意黑场、无对白或非对白镜头凭说明放行，不因自动检测信号误判为缺陷。",
+            "evidence": "外部母版附逐镜记录与依据；异常项有上下文说明并人工判断，非自动信号一概退回。",
+            "repair": "补外部记录或具体用途说明；确属缺陷才退回相应节点，避免无依据反复重导。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "EDITOR",
+            "reason": "复核时间线来源、导出设置与剪辑交接是否一致，确认母版对应已确认版本。"
+          },
+          {
+            "role": "AUDIO",
+            "reason": "复核母版响度、真峰值与对白可辨性，确认混音在导出后未失真。"
+          }
+        ]
+      }
     },
     {
       "id": "N38",
@@ -1197,7 +2108,28 @@
       "humanAction": "选择对外标题",
       "reworkAction": "修正夸张或不对应的承诺",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "platform 与目标发布平台一致，candidates 提供多个标题选项，selectedTitle 明确；consistencyCheck 对照 N15 承诺与 N37 成片实际内容，不夸大、不误导、不冒充官方。",
+            "evidence": "采用标题与成片/字幕/封面一致，核对记录逐项说明承诺兑现情况，无虚假数据或绝对化保证。",
+            "repair": "修正夸张或不对应承诺，替换采用项并保留旧版本；回 N15/N40 核对表述口径。"
+          },
+          {
+            "criterion": "标题长度、符号、敏感词等平台适配规则有核对依据或日期，不假定平台规则自动校验成功。",
+            "evidence": "标题符合目标平台可读长度与风格，附人工核对说明；如需平台工具/趋势数据，不伪造查询结果。",
+            "repair": "调整文案并记录平台规则依据或核对人；无法确认时交人工复核，不声称自动合规。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "QUALITY",
+            "reason": "复核标题事实、承诺一致性和平台合规风险，避免夸大或误导性表达进入发布包。"
+          }
+        ]
+      }
     },
     {
       "id": "N39",
@@ -1232,7 +2164,28 @@
       "humanAction": "选择封面",
       "reworkAction": "用排版工具修正文案与位置",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "imageRef 可打开，textLayout 与采用标题/成片一致，中文无错字、乱码或病句，缩小为平台小图后关键信息仍可读。",
+            "evidence": "封面原图可检查，文字与标题/主体对应；生成图不臆造乱码文字，排版可核对。",
+            "repair": "用排版工具修正文案与位置，必要时回 N38 核对标题；不要用生成图直接产出需精确显示的中文。"
+          },
+          {
+            "criterion": "cropChecks 覆盖目标平台各版位裁切（如竖屏、横屏、主页网格），主体与文字不被裁掉；肖像、字体、素材有授权或已替换。",
+            "evidence": "裁切检查逐版位说明结果与安全区，素材来源/授权可查，无未授权人物或品牌标识。",
+            "repair": "调整安全区并重导原图；补授权或替换素材，再复核各端裁切与小图清晰度。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "IMAGE",
+            "reason": "从封面原图制作、中文排版与裁切可读性复核成品，避免生成图文字失真。"
+          }
+        ]
+      }
     },
     {
       "id": "N40",
@@ -1266,7 +2219,37 @@
       "humanAction": "确认对外表述",
       "reworkAction": "修改不准确文案，保留版本",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "text 与 topics 同成片和采用标题一致，sourceRefs 标注引用来源或原创设定，declarations 按需披露合作、广告、AI 生成、引用许可等；不虚构数据、经历或效果承诺。",
+            "evidence": "每项声明与内容实际匹配，引用可追溯，未把创作设定写成真实事件。",
+            "repair": "补来源与声明或删改误导表述；涉及合作/广告如实披露，保留修改版本。"
+          },
+          {
+            "criterion": "topics 与内容实际相关，不蹭无关热点或敏感事件；platform 对应目标平台，声明口径经人工核对平台当前规则与日期。",
+            "evidence": "话题能由成片支撑，平台规则核对记录含时间或依据，不声称自动化校验或真实发布结果。",
+            "repair": "调整话题与声明，补平台规则核对依据；无法确认时交人工复核后再发布。"
+          },
+          {
+            "criterion": "配文不泄露他人隐私、未授权截图、联系方式或内部信息；涉及人物、品牌、音乐、引用素材时权利清晰或已说明授权范围。",
+            "evidence": "对外文本与配图去除敏感信息，第三方素材有授权说明或已替换。",
+            "repair": "删除或脱敏敏感内容，补授权或替换素材；有争议内容交人工判断。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "QUALITY",
+            "reason": "复核配文事实、声明完整性与发布合规风险，防止误导性披露或遗漏必要声明。"
+          },
+          {
+            "role": "FACT_CHECK",
+            "reason": "核对配文引用的来源、数据与原创/创作设定标注是否真实可查。"
+          }
+        ]
+      }
     },
     {
       "id": "N41",
@@ -1304,7 +2287,42 @@
       "humanAction": "确认事实、隐私、授权范围和整体成片",
       "reworkAction": "回到受影响节点，不全量重做",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "technicalChecks、contentChecks、rightsChecks 分别列出检查对象、结果与证据，对应 N37 母版哈希及 N38–N40 版本；问题项有处理状态，不用“已检查”一句话通过。",
+            "evidence": "三类检查项可逐条核对到实际文件/版本/时间码，发现问题已关闭或明确退回责任节点。",
+            "repair": "回受影响节点修复并更新对应检查项，不全量重做；问题未关闭前不得通过 G04。"
+          },
+          {
+            "criterion": "releaseManifestHash 绑定本次确定的母版、字幕、封面、标题、配文、声明与目标平台版本，任一材料更新都重新计算并复核。",
+            "evidence": "清单哈希与文件校验/版本记录一致，清单列出的每个交付物可定位；变更后有重新核对记录。",
+            "repair": "重建发布清单与哈希，逐项复查受影响材料；不得沿用过期哈希放行。"
+          },
+          {
+            "criterion": "权利与隐私检查覆盖画面、音乐、字体、肖像、引用与个人信息，授权范围匹配目标平台；未授权素材不得带病放行，无风险项或已记录豁免不误拦。",
+            "evidence": "rightsChecks 逐项有授权依据或豁免说明，隐私信息已脱敏；剩余风险明确交人工判断。",
+            "repair": "替换无授权素材或补授权/匿名化；确属合理使用或已授权时记录依据，不因缺少格式模板误退。"
+          },
+          {
+            "criterion": "抽样复核母版仍有主体/道具/环境可见运动，无静帧补时；对白可辨且字幕、封面、配文与所检版本一致。",
+            "evidence": "抽查记录含镜号/时间点与结果，N37 动态报告与 N41 内容检查可相互印证。",
+            "repair": "回 N27/N29 补动态素材，回 N32/N35/N37 修接点、声音或重导；更新清单后重检。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "VIDEO_QA",
+            "reason": "复核母版动态镜头、技术检查与真实文件一致性，防止发布检查停留在文字清单。"
+          },
+          {
+            "role": "PUBLISHER",
+            "reason": "从平台交付角度核对发布包组成、账号与版本绑定是否满足提交要求。"
+          }
+        ]
+      }
     },
     {
       "id": "N42",
@@ -1335,7 +2353,37 @@
       "humanAction": "授权/设置异常时处理",
       "reworkAction": "先查询远端状态，避免重复上传",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "只依据 G04 批准的发布包执行，platform 与 accountId 同批准记录一致；支持草稿时只上传草稿，不支持则提供 manualInstructions 交人工交付，不自动公开。",
+            "evidence": "uploadStatus 如实标明草稿/人工交付/失败/待确认及依据，manualInstructions 含可执行步骤；无绕过 G04 的公开动作。",
+            "repair": "停止公开动作，改为创建草稿或输出人工交付包；核对 G04 绑定版本后再操作。"
+          },
+          {
+            "criterion": "draftId 与上传状态来自平台真实返回或明确标未接入；不编造草稿号、上传成功或平台回执，失败先查询远端状态避免重复上传。",
+            "evidence": "产物记录含平台返回编号/时间或明确的手工登记说明，凭证仅引用 credentialRef，不含密码/cookie。",
+            "repair": "重新查询平台或按人工流程登记真实结果；未接入时保持手工交付并记录进度，不重复上传。"
+          },
+          {
+            "criterion": "上传内容与账号操作不泄露未脱敏隐私、测试密钥或内部资料，产物与日志中不写入真实凭据。",
+            "evidence": "上传清单与批准包一致，敏感信息已脱敏，凭据只以引用出现。",
+            "repair": "移除敏感信息并更正产物，必要时撤销未授权上传草稿并重新核对发布包。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "QUALITY",
+            "reason": "复核发布包、G04 授权与上传状态真实性，防止把草稿或人工交付写成已发布。"
+          },
+          {
+            "role": "PACKAGING",
+            "reason": "核对上传使用的标题、封面、配文与声明元数据是否与批准版本一致。"
+          }
+        ]
+      }
     },
     {
       "id": "N43",
@@ -1366,7 +2414,37 @@
       "humanAction": "通过 G05 明确授权；手工发布可导入凭证",
       "reworkAction": "不盲重发；变更目标或内容需重新确认",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "manifestHash 对应 G05 绑定的最终发布包版本，platform、accountId、可见范围与发布时间同授权一致，不发布未授权或过期版本。",
+            "evidence": "回执中的哈希/平台/账号/可见设置可核对 G05 记录，版本变更已重新确认。",
+            "repair": "停止提交并重新走 G05 或修正版本绑定；变更目标或内容必须重新授权，不盲重发。"
+          },
+          {
+            "criterion": "submissionStatus 如实记录实际提交结果（成功/审核中/失败/待确认），remoteId 为平台真实返回或明确为空并说明，不把提交成功写成已上线或可见。",
+            "evidence": "平台返回编号、状态与时间可查，失败/未知有后续核对说明；手工发布附真实凭证说明。",
+            "repair": "查询远端核实后更新状态；未知状态保留待确认，不伪造回执。"
+          },
+          {
+            "criterion": "重试与幂等：重复提交或网络失败先查询原任务和远端状态，避免重复发布；变更账号、内容、可见范围或时间须重新确认。",
+            "evidence": "记录原任务/回执与查询结果，未出现同包重复提交或未授权重发。",
+            "repair": "停止盲重试，核对原提交并记录处置；需重发时重新获得 G05 授权。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "QUALITY",
+            "reason": "复核 G05 授权、发布包哈希与提交回执真实性，防止未授权或过期版本被发布。"
+          },
+          {
+            "role": "PACKAGING",
+            "reason": "核对平台可见设置、标题封面配文等元数据与批准发布包一致。"
+          }
+        ]
+      }
     },
     {
       "id": "N44",
@@ -1397,7 +2475,32 @@
       "humanAction": "申诉或重新判断时介入",
       "reworkAction": "查询与对账，状态不明时保持待确认",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "status、visibility、workUrl、checkedAt 来自平台真实页面或接口核验，区分审核中、失败、可见与仅自己可见，保留实际检查时间，不把提交成功误记为已上线。",
+            "evidence": "状态记录含平台反馈、检查时间及链接（或登录限制说明），与 N43 提交回执可对应。",
+            "repair": "重新查询平台并记录真实状态与时间；无法确认时保持待确认，不臆测可见。"
+          },
+          {
+            "criterion": "失败或异常时记录原因、平台提示与后续处理，不删改历史记录；链接不可直接访问时说明原因与人工核对方式。",
+            "evidence": "异常项有平台提示原文/截图引用和处理记录，历史版本与检查时间保留。",
+            "repair": "补平台提示或人工核实记录，按申诉/修正流程处理；未恢复前不标记成功。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "QUALITY",
+            "reason": "复核平台状态证据、时间与记录真实性，确保发布结论可追溯。"
+          },
+          {
+            "role": "ANALYST",
+            "reason": "确认后续数据观察窗口有真实发布状态与时间依据，避免基于错误上线时间复盘。"
+          }
+        ]
+      }
     },
     {
       "id": "N45",
@@ -1429,7 +2532,37 @@
       "humanAction": "确认回复及合作、争议与承诺",
       "reworkAction": "修改草稿，不把草稿记录成已发送",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "comments 来自授权导入或人工整理的公开评论，个人信息去标识化，不伪造评论、批量爬取未授权数据或暴露用户隐私。",
+            "evidence": "评论来源与获取方式可说明，去标识处理到位，问题归类能回到原评论。",
+            "repair": "删除无来源或敏感评论，补授权说明或脱敏；仅使用可公开/获准导入的内容。"
+          },
+          {
+            "criterion": "replyDrafts 与 sentReceipts 严格区分发送状态，只有实际发出且获授权的回复才录回执并附时间/平台凭证，不把草稿记成已发送。",
+            "evidence": "草稿标待确认，回执有平台真实发送记录或人工凭证说明；授权范围与发送内容一致。",
+            "repair": "修正状态并补真实回执或移出 sentReceipts；未授权回复改为草稿交人工确认。"
+          },
+          {
+            "criterion": "对外回复不擅自承诺合作、赔偿、效果或处理时限，涉及争议、合作、订单与隐私的问题交人工确认，不泄露订单、联系方式等隐私。",
+            "evidence": "敏感问题单列为待人工，草稿措辞克制且基于已知事实；无未核实承诺。",
+            "repair": "改为内部待办或标准告知并提请人工；删除超出权限的承诺与隐私内容。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "QUALITY",
+            "reason": "复核评论/回复的对外事实、承诺边界与隐私风险，防止草稿被误发送或泄密。"
+          },
+          {
+            "role": "PUBLISHER",
+            "reason": "核对平台发送权限、凭证与账号操作边界，确保回执记录对应真实平台状态。"
+          }
+        ]
+      }
     },
     {
       "id": "N46",
@@ -1460,7 +2593,37 @@
       "humanAction": "异常口径时介入",
       "reworkAction": "保留原始导入，修正映射后重算",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "source 记录平台后台导出或人工导入的原始文件与获取方式，observedAt 与 window 明确观察时刻和统计窗口，metrics 口径与平台定义一致，缺失值留空或标明，不编造数据或把估算写成实测。",
+            "evidence": "原始导入文件或导出记录可定位，指标含定义/时间窗/缺失标记，与 N44 发布状态时间不矛盾。",
+            "repair": "回原始导入核对并重算，保留原文件；无法取得的指标删除或标缺失，不补造数值。"
+          },
+          {
+            "criterion": "口径可比性：同一指标在不同内容/时间窗比较时口径一致，缺失值不补零伪装完整，异常值有说明。",
+            "evidence": "快照记录指标版本/计算方式与窗口边界，后续 N47 可直接引用同口径数据。",
+            "repair": "补口径说明或修正映射后重算；不可比的数据标明差异，不强行合并统计。"
+          },
+          {
+            "criterion": "数据快照不包含账号密码、cookie、未脱敏用户个人信息，敏感字段聚合或脱敏处理，避免泄露用户隐私；产物只保留复盘必需指标。",
+            "evidence": "导入数据已去除个人标识与凭据，必要明细脱敏且仅保存引用。",
+            "repair": "删除敏感字段或改为聚合值，重新导入并更新快照；不在产物或日志留密钥。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "FACT_CHECK",
+            "reason": "核对原始数据、指标口径、时间窗与缺失值真实性，防止编造或误读平台数据。"
+          },
+          {
+            "role": "BUSINESS",
+            "reason": "评估数据能否支撑成本收益与经营复盘，并核对口径是否适用于经营判断。"
+          }
+        ]
+      }
     },
     {
       "id": "N47",
@@ -1493,7 +2656,33 @@
       "humanAction": "结合内容与背景判断",
       "reworkAction": "补样本或降低结论强度",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "comparisons 与 hypotheses 引用 N46 同口径指标及 N45 反馈，evidenceRefs 指向可核对数据，不把相关性直接写成因果。",
+            "evidence": "每条比较列出对比对象/时间窗/指标值与出处，因果表述有对照或明确标为假设。",
+            "repair": "补数据引用或把因果结论降为假设；删去无依据比较并标出需要补充的样本。"
+          },
+          {
+            "criterion": "confounders 列出发布时间、流量波动、内容版本差异、样本偏差等替代解释，样本不足时不强行归因。",
+            "evidence": "干扰因素与该内容背景相关，结论写明可能影响与无法排除项。",
+            "repair": "补充 confounders 或降低结论强度；需要时回 N48 设计对照而不是继续推断。"
+          },
+          {
+            "criterion": "防误拦：小样本或缺少对照时允许只作描述性观察并标“待验证”，不要求虚构统计显著性。",
+            "evidence": "候选明确样本量/局限与初步假设，不冒充统计显著或因果证明。",
+            "repair": "补观察窗口或对照条件，或将结论标记为初步假设供 N48 选择可验证改动。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "FACT_CHECK",
+            "reason": "复核数据引用、同口径比较与相关/因果表述边界，防止过度归因。"
+          }
+        ]
+      }
     },
     {
       "id": "N48",
@@ -1525,7 +2714,28 @@
       "humanAction": "选择优先改进方向；纳入 G06",
       "reworkAction": "创建新迭代，不覆盖已发布版本",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "STANDARD",
+        "checks": [
+          {
+            "criterion": "chosenChange 具体到可执行的单一主要改动（改哪段/哪镜/哪句文案等），reason 关联 N47 证据，不写“提升质量”等泛泛目标。",
+            "evidence": "改动有明确对象、预期影响与依据；一次迭代不同时堆叠多个未验证变量。",
+            "repair": "把改动收窄为一个可验证动作并补关联证据；难以取舍时回 N47 补全对照信息。"
+          },
+          {
+            "criterion": "measurementPlan 写清观察指标、对照方式、时间窗与判定条件，nextIterationRef 指向新迭代，不覆盖已发布版本。",
+            "evidence": "测量计划可执行，引用旧版本的历史记录完整；若暂时无法测量，记录缺口与人工判断条件。",
+            "repair": "补全计划或修正迭代引用；无法自动采集时写明人工记录方式，不伪造测量结果。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "PRODUCER",
+            "reason": "评估下一次改动的优先级、工时与预算可行性，防止计划超出当前投入边界。"
+          }
+        ]
+      }
     },
     {
       "id": "N49",
@@ -1556,7 +2766,37 @@
       "humanAction": "新增主观优秀标准时确认",
       "reworkAction": "修正标签，禁止把失败候选混为采用版本",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "assetRefs 关联实际采用的镜头、声音、模板原件与哈希，sourceLinks 保留原始来源及采用记录；不把失败候选或参考素材混入采用版本。",
+            "evidence": "每项资产有原件引用/哈希与采用依据，可追到 N27–N37 采用记录；失败候选单列。",
+            "repair": "修正标签与关联，移除错误版本并保留历史；缺来源的资产标待核实，不直接入库复用。"
+          },
+          {
+            "criterion": "reuseConstraints 明确每个资产的平台、期限、署名、肖像、音乐、字体与 AI 生成等授权限制，无授权或授权不清的资产标注不可复用。",
+            "evidence": "复用条件逐项可查并与来源记录一致，涉及真人/第三方内容有授权或匿名说明。",
+            "repair": "补授权范围或移出可复用清单；限制不明时标为仅内部参考，禁止对外复用。"
+          },
+          {
+            "criterion": "tags 支持按项目、镜号、角色、用途检索，资产与原件的对应关系清楚；不保存密钥、联系方式或未授权隐私信息。",
+            "evidence": "标签可定位具体资产且与作品编号/镜号一致，敏感信息已删除或脱敏。",
+            "repair": "重整标签并脱敏，移除与采用版本无关或不可检索的条目；保留复用限制说明。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "QUALITY",
+            "reason": "复核资产真实性、来源授权与隐私边界，防止把失败候选或未授权素材沉淀为可复用资产。"
+          },
+          {
+            "role": "EDITOR",
+            "reason": "从后续剪辑与创作复用角度检查资产标签、原件可读性和检索关联是否实用。"
+          }
+        ]
+      }
     },
     {
       "id": "N50",
@@ -1589,7 +2829,37 @@
       "humanAction": "通过 G06 决定下一周期投入",
       "reworkAction": "调整下一周期计划，不改变历史账目",
       "manualFallback": "上传或填写同类型产物并补齐来源、版本、制作方式和检查记录；不伪造执行成功。",
-      "implementationStatus": "DESIGNED"
+      "implementationStatus": "DESIGNED",
+      "reviewPolicy": {
+        "risk": "HIGH",
+        "checks": [
+          {
+            "criterion": "period、costs、revenue 记录真实账目与工时来源（订单、平台后台或人工记录），区分实际发生与估算，不虚构收入或漏记模型、工具、外包成本。",
+            "evidence": "收支与工时含来源/凭证或人工记录说明，计算过程可复核，历史账目不被改写。",
+            "repair": "回原始账目核对并保留历史，补记漏项或标为估算；无法核实的数字不写成实际收入。"
+          },
+          {
+            "criterion": "outcomes 使用可核实的业务结果（已交付订单、收入、客户反馈等），不以播放量等同收入或价值；样本或周期不足时写明。",
+            "evidence": "结果有凭证或来源可查，与内容表现和投入关联有合理说明，不夸大转化。",
+            "repair": "补凭证或降低结论强度，区分过程指标与业务结果；资料不足时交人工判断。"
+          },
+          {
+            "criterion": "decision 明确继续、调整或停止及理由，绑定下一周期投入上限，并提示由 G06 人工决定，不冒充已批准。",
+            "evidence": "决定与 N48 改进、成本收益证据一致，注明待 G06；无自动改变历史或资金承诺的表述。",
+            "repair": "补明确决定或投入上限，去掉已批准表述并交人工拍板；调整计划时保留旧版本。"
+          }
+        ],
+        "consultants": [
+          {
+            "role": "ANALYST",
+            "reason": "核对指标、成本与收入数据的口径一致性，确认经营结论能回到真实数据。"
+          },
+          {
+            "role": "PRODUCER",
+            "reason": "评估下一周期投入上限与执行范围是否可持续、是否超出当前资源。"
+          }
+        ]
+      }
     }
   ],
   "agents": [

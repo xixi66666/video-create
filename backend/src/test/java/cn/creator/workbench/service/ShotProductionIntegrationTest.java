@@ -59,6 +59,7 @@ class ShotProductionIntegrationTest {
     private static byte[] videoBytes;
     private static byte[] voiceBytes;
     private static byte[] outputBytes;
+    private String assetPrefix;
 
     private static Path writeConfig() {
         try {
@@ -113,6 +114,7 @@ class ShotProductionIntegrationTest {
 
     @BeforeEach
     void reset() {
+        assetPrefix = "asset_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12) + "_";
         jdbc.update("DELETE FROM comfy_run");
         jdbc.execute("CREATE TABLE IF NOT EXISTS creator_dub_run (id VARCHAR(32) PRIMARY KEY, project_id VARCHAR(90) NOT NULL, manifest_json LONGTEXT NOT NULL, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)");
         jdbc.execute("CREATE TABLE IF NOT EXISTS creator_dub_audio (run_id VARCHAR(32) NOT NULL, file_name VARCHAR(20) NOT NULL, sha256 CHAR(64) NOT NULL, content BLOB NOT NULL, PRIMARY KEY (run_id,file_name))");
@@ -125,22 +127,27 @@ class ShotProductionIntegrationTest {
     void characterArchiveToMultiReferenceGuidesLotteryCandidateAndPostHandoff() throws Exception {
         String projectId = newProject("h3_main");
         completeProduction(projectId, SPEAKER, LINE);
+        String frontAsset = assetId("asset_front");
+        String sideAsset = assetId("asset_side");
+        String styleAsset = assetId("asset_style");
+        String videoAsset = assetId("asset_video");
+        String voiceAsset = assetId("asset_voice");
 
-        String frontSha = addAsset(projectId, "asset_front", "front.png", "image/png", PNG_FRONT, "人工上传", null);
-        String sideSha = addAsset(projectId, "asset_side", "side.png", "image/png", PNG_SIDE, "人工上传", null);
-        String styleSha = addAsset(projectId, "asset_style", "style.png", "image/png", PNG_SIDE, "人工上传", null);
-        String videoSha = addAsset(projectId, "asset_video", "action.mp4", "video/mp4", videoBytes, "人工上传", null);
-        String voiceSha = addMimoAsset(projectId, "asset_voice", voiceBytes);
+        String frontSha = addAsset(projectId, frontAsset, "front.png", "image/png", PNG_FRONT, "人工上传", null);
+        String sideSha = addAsset(projectId, sideAsset, "side.png", "image/png", PNG_SIDE, "人工上传", null);
+        String styleSha = addAsset(projectId, styleAsset, "style.png", "image/png", PNG_SIDE, "人工上传", null);
+        String videoSha = addAsset(projectId, videoAsset, "action.mp4", "video/mp4", videoBytes, "人工上传", null);
+        String voiceSha = addMimoAsset(projectId, voiceAsset, voiceBytes);
 
         createNeed(projectId, "need_images", "角色设定", null, null);
         createBatch(projectId, "batch_images", "need_images", "IMAGE", "角色设定图", "fixture", new JsonObject());
-        importCandidate(projectId, "batch_images", "cand_front", "asset_front", null);
-        importCandidate(projectId, "batch_images", "cand_side", "asset_side", null);
-        importCandidate(projectId, "batch_images", "cand_style", "asset_style", null);
+        importCandidate(projectId, "batch_images", "cand_front", frontAsset, null);
+        importCandidate(projectId, "batch_images", "cand_side", sideAsset, null);
+        importCandidate(projectId, "batch_images", "cand_style", styleAsset, null);
 
         createNeed(projectId, "need_refvideo", "动作参考", null, null);
         createBatch(projectId, "batch_refvideo", "need_refvideo", "VIDEO", "动作参考", "fixture", new JsonObject());
-        importCandidate(projectId, "batch_refvideo", "cand_video", "asset_video", 3000L);
+        importCandidate(projectId, "batch_refvideo", "cand_video", videoAsset, 3000L);
 
         // A：角色建档，冻结角色与视图对应关系。
         command(projectId, "SAVE_VISUAL_CHARACTER", json("""
@@ -162,13 +169,13 @@ class ShotProductionIntegrationTest {
                 [{"candidateId":"cand_video"}]
                 """));
         create.add("audioReferences", arr("""
-                [{"assetId":"asset_voice"}]
-                """));
+                [{"assetId":"%s"}]
+                """.formatted(voiceAsset)));
         create.add("guides", arr("""
                 [{"kind":"IMAGE","candidateId":"cand_style","frameIndex":0},
                  {"kind":"TAIL","candidateId":"cand_video","frameIndex":24,"clipFrames":22},
-                 {"kind":"AUDIO","assetId":"asset_voice","frameIndex":24}]
-                """));
+                 {"kind":"AUDIO","assetId":"%s","frameIndex":24}]
+                """.formatted(voiceAsset)));
         command(projectId, "CREATE_VISUAL_BATCH", create);
         var batch = findBatch(projectId, "batch_main");
         assertEquals("燕道士", batch.getAsJsonArray("references").get(0).getAsJsonObject()
@@ -279,16 +286,18 @@ class ShotProductionIntegrationTest {
     void legacyBatchWithoutExtendedArraysStillSubmitsAndCollects() throws Exception {
         String projectId = newProject("h3_legacy");
         completeProduction(projectId, SPEAKER, LINE);
-        addAsset(projectId, "asset_front", "front.png", "image/png", PNG_FRONT, "人工上传", null);
-        addMimoAsset(projectId, "asset_voice", voiceBytes);
+        String frontAsset = assetId("asset_front");
+        String voiceAsset = assetId("asset_voice");
+        addAsset(projectId, frontAsset, "front.png", "image/png", PNG_FRONT, "人工上传", null);
+        addMimoAsset(projectId, voiceAsset, voiceBytes);
         createNeed(projectId, "need_images", "角色设定", null, null);
         createBatch(projectId, "batch_images", "need_images", "IMAGE", "角色设定图", "fixture", new JsonObject());
-        importCandidate(projectId, "batch_images", "cand_front", "asset_front", null);
+        importCandidate(projectId, "batch_images", "cand_front", frontAsset, null);
 
         createNeed(projectId, "need_legacy", "旧批次镜头", 0L, 2500L);
         var parameters = new JsonObject();
         parameters.addProperty("localComfyTemplateId", "local-h3-video-v1");
-        parameters.addProperty("dialogueAudioAssetId", "asset_voice");
+        parameters.addProperty("dialogueAudioAssetId", voiceAsset);
         var create = baseBatch("batch_legacy", "need_legacy", "VIDEO", "旧版 <Picture 1> 与 <Audio 1>", "本机 H3", parameters);
         create.add("references", arr("""
                 [{"candidateId":"cand_front","role":"CHARACTER"}]
@@ -338,15 +347,18 @@ class ShotProductionIntegrationTest {
     void crossProjectCandidatesAssetsCharactersAndBatchesAreRejected() throws Exception {
         String projectA = newProject("h3_scope_a");
         completeProduction(projectA, SPEAKER, LINE);
-        addAsset(projectA, "asset_front", "front.png", "image/png", PNG_FRONT, "人工上传", null);
-        addAsset(projectA, "asset_video", "action.mp4", "video/mp4", videoBytes, "人工上传", null);
-        addMimoAsset(projectA, "asset_voice", voiceBytes);
+        String frontAsset = assetId("asset_front");
+        String videoAsset = assetId("asset_video");
+        String voiceAsset = assetId("asset_voice");
+        addAsset(projectA, frontAsset, "front.png", "image/png", PNG_FRONT, "人工上传", null);
+        addAsset(projectA, videoAsset, "action.mp4", "video/mp4", videoBytes, "人工上传", null);
+        addMimoAsset(projectA, voiceAsset, voiceBytes);
         createNeed(projectA, "need_images", "角色设定", null, null);
         createBatch(projectA, "batch_images", "need_images", "IMAGE", "角色设定图", "fixture", new JsonObject());
-        importCandidate(projectA, "batch_images", "cand_front", "asset_front", null);
+        importCandidate(projectA, "batch_images", "cand_front", frontAsset, null);
         createNeed(projectA, "need_refvideo", "动作参考", null, null);
         createBatch(projectA, "batch_refvideo", "need_refvideo", "VIDEO", "动作参考", "fixture", new JsonObject());
-        importCandidate(projectA, "batch_refvideo", "cand_video", "asset_video", 3000L);
+        importCandidate(projectA, "batch_refvideo", "cand_video", videoAsset, 3000L);
         command(projectA, "SAVE_VISUAL_CHARACTER", json("""
                 {"id":"char1","name":"燕道士","description":"","views":{"front":"cand_front"}}
                 """));
@@ -361,12 +373,12 @@ class ShotProductionIntegrationTest {
         // 跨作品音频参考/引导、候选参考、角色视图和视频参考均拒绝。
         var crossAudio = baseBatch("batch_cross_audio", "need_images", "VIDEO", "用 <Audio 1>", "本机 H3", params);
         crossAudio.getAsJsonObject("parameters").addProperty("localComfyTemplateId", "local-h3-video-v1");
-        crossAudio.add("audioReferences", arr("[{\"assetId\":\"asset_voice\"}]"));
+        crossAudio.add("audioReferences", arr("[{\"assetId\":\"" + voiceAsset + "\"}]"));
         createNeed(projectB, "need_images", "辅助需求", null, null);
         assertEquals(400, fails(projectB, "CREATE_VISUAL_BATCH", crossAudio).getStatus());
 
         var crossGuide = baseBatch("batch_cross_guide", "need_images", "VIDEO", "镜头", "本机 H3", params.deepCopy());
-        crossGuide.add("guides", arr("[{\"kind\":\"AUDIO\",\"assetId\":\"asset_voice\",\"frameIndex\":0}]"));
+        crossGuide.add("guides", arr("[{\"kind\":\"AUDIO\",\"assetId\":\"" + voiceAsset + "\",\"frameIndex\":0}]"));
         assertEquals(400, fails(projectB, "CREATE_VISUAL_BATCH", crossGuide).getStatus());
 
         var crossImage = baseBatch("batch_cross_image", "need_images", "VIDEO", "用 <Picture 1>", "本机 H3", params.deepCopy());
@@ -397,6 +409,10 @@ class ShotProductionIntegrationTest {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    private String assetId(String name) {
+        return assetPrefix + name;
+    }
 
     private String newProject(String label) {
         String id = "proj_" + label + "_" + UUID.randomUUID().toString().substring(0, 8);

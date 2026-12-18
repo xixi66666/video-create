@@ -548,7 +548,9 @@ public class WorkspaceService {
             // 创作档案：整体替换，长度上限 50KB 防止把工作区文档撑爆。
             case "SAVE_PROFILE" -> {var profile=p.getAsJsonObject("profile");if(profile==null||profile.toString().length()>50000)throw bad("档案内容无效或过长");state.add("profile",profile.deepCopy());}
             // 新增素材：只接受本服务生成的文件引用，且文件必须已存在于 media_file。
-            case "ADD_ASSET" -> {var asset=p.getAsJsonObject("asset");if(asset==null)throw bad("缺少素材信息");String fileRef=required(asset,"fileRef",150);if(!fileRef.matches("/api/v1/files/[a-zA-Z0-9_-]+"))throw bad("只接受本机已上传文件引用");String fileId=fileRef.substring(fileRef.lastIndexOf('/')+1);if(mapper.findFile(fileId)==null)throw bad("素材原件不存在");prepend(state,"assets",asset.deepCopy());}
+            case "ADD_ASSET" -> addAsset(state,p);
+            // 素材库元数据与跨作品复用：由独立处理器校验授权链、保留根来源并在事务内写回。
+            case "UPDATE_ASSET_METADATA", "REUSE_ASSET" -> AssetLibrary.apply(state, command.type(), p, mapper);
             // 新增账目：金额必须是数字且非负，类型只允许 income/cost。
             case "ADD_LEDGER" -> {var amountElement=p.get("amount");if(amountElement==null||!amountElement.isJsonPrimitive()||!amountElement.getAsJsonPrimitive().isNumber())throw bad("金额无效");var amount=amountElement.getAsBigDecimal();if(amount.signum()<0||amount.doubleValue()>1e12)throw bad("金额无效");String kind=required(p,"kind",10);if(!Set.of("income","cost").contains(kind))throw bad("账目类型无效");var entry=new JsonObject();entry.addProperty("id",id("entry"));entry.addProperty("label",required(p,"label",200));entry.addProperty("amount",amount);entry.addProperty("kind",kind);entry.addProperty("createdAt",now());prepend(state,"ledger",entry);}
             // 生成制作计划任务：计算下一个可推进节点或待拍板门，并把结论写进任务列表。
@@ -638,7 +640,10 @@ public class WorkspaceService {
             if(productionScript){
                 ProductionScript.validate(project,key,text);
                 reviewProductionDraft(node,p,text);
-            }else validateStructuredFields(definition,text);
+            }else{
+                if(!alreadyReviewed(node,text))reviewAgentDraft(node,p,text);
+                NodeArtifactValidator.validate(definition,text);
+            }
             // 媒体类节点（N28/N36/N37）额外要求已完成人工签收，除非内容未变且没有换原件。
             if(MediaReview.NODES.contains(key) && (!alreadyReviewed(node,text) || p.has("mediaAssetId"))){
                 String id=MediaReview.field(p,"mediaAssetId",100);
@@ -653,7 +658,7 @@ public class WorkspaceService {
                 node.addProperty("acceptedMediaAssetId",id);
             }
             // 若本次内容来自专家草稿，必须已完成人工复核，否则把「未复核的 AI 文本」置为完成。
-            if(!alreadyReviewed(node,text))reviewAgentDraft(node,p,text);}
+            if(productionScript && !alreadyReviewed(node,text))reviewAgentDraft(node,p,text);}
         // 状态机：先写草稿；完成时写 output、revision+1、快照依赖修订号，并让下游失效。
         // 仅当「已完成的产物内容与本次完全一致」时才提前返回，避免重复完成把修订号推高。
         node.addProperty("draft",text);if(complete&&node.get("status").getAsString().equals("COMPLETED")&&node.get("output").getAsString().equals(text))return;if(complete){node.addProperty("output",text);node.addProperty("status","COMPLETED");node.addProperty("revision",node.get("revision").getAsInt()+1);var dependencies=new JsonObject();for(var dependency:definition.getAsJsonArray("dependsOn")){String dep=dependency.getAsString();dependencies.addProperty(dep,project.getAsJsonObject("nodes").getAsJsonObject(dep).get("revision").getAsInt());}node.add("dependencies",dependencies);workflowEngine.snapshotNodeDependencies(project,key);invalidate(project,key);}else if(node.get("status").getAsString().equals("NOT_STARTED"))node.addProperty("status","DRAFT");
@@ -722,18 +727,38 @@ public class WorkspaceService {
         try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}
         catch(Exception e){throw new IllegalStateException(e);}
     }
-    // 【边界】只校验「看起来是 JSON 对象」的产物；普通自由文本仍允许手工交付，
-    // 因为部分节点的产物是脚本、文案或说明，不是结构化数据。
-    /** 结构化 JSON 产物检查必填字段；普通自由文本仍保留手工交付能力。 */
-    private static void validateStructuredFields(JsonObject definition,String text){
-        // 只有首尾是花括号才进入结构化校验，避免把正文里的 JSON 片段误判为产物格式。
-        String trimmed=text.trim();if(!trimmed.startsWith("{")||!trimmed.endsWith("}"))return;
-        JsonObject object;try{var parsed=JsonParser.parseString(trimmed);if(!parsed.isJsonObject())return;object=parsed.getAsJsonObject();}catch(JsonParseException ignored){return;}
-        // 必填字段清单来自 catalog.json 的 output.requiredFields，与节点目录保持单一来源。
-        for(var field:definition.getAsJsonObject("output").getAsJsonArray("requiredFields")){
-            String key=field.getAsString();var value=object.get(key);
-            if(value==null||value.isJsonNull()||(value.isJsonPrimitive()&&value.getAsJsonPrimitive().isString()&&value.getAsString().isBlank()))throw bad("结构化产物缺少必填字段："+key);
+    // 新增素材：拒绝客户端伪造授权/标签/根来源字段、重复 ID/原件与非法关联作品，并以 media_file 为准。
+    private void addAsset(JsonObject state,JsonObject p){
+        var element=p.get("asset");if(element==null||!element.isJsonObject())throw bad("缺少素材信息");
+        var asset=element.getAsJsonObject();
+        for(String key:asset.keySet())if(Set.of("tags","rightsStatus","rightsNote","originAssetId").contains(key))throw bad("素材授权、标签或来源字段只能通过素材库命令维护："+key);
+        var idElement=asset.get("id");if(idElement==null||!idElement.isJsonPrimitive()||!idElement.getAsJsonPrimitive().isString())throw bad("素材 ID 无效");
+        String assetId=idElement.getAsString();if(!assetId.matches("[a-zA-Z0-9_-]{1,100}"))throw bad("素材 ID 格式无效");
+        String projectId="";
+        var projectElement=asset.get("projectId");
+        if(projectElement!=null&&!projectElement.isJsonNull()){
+            if(!projectElement.isJsonPrimitive()||!projectElement.getAsJsonPrimitive().isString())throw bad("素材所属作品无效");
+            String rawProject=projectElement.getAsString();if(!rawProject.equals(rawProject.trim()))throw bad("素材所属作品无效");
+            projectId=rawProject;
+            if(!projectId.isEmpty()&&find(state.getAsJsonArray("projects"),projectId)==null)throw new BusinessException(404,"作品不存在");
         }
+        var fileElement=asset.get("fileRef");if(fileElement==null||!fileElement.isJsonPrimitive()||!fileElement.getAsJsonPrimitive().isString())throw bad("缺少 fileRef");
+        String fileRef=required(asset,"fileRef",150);if(!fileRef.matches("/api/v1/files/[a-zA-Z0-9_-]+"))throw bad("只接受本机已上传文件引用");
+        for(var raw:state.getAsJsonArray("assets")){
+            if(raw==null||!raw.isJsonObject())continue;
+            var existing=raw.getAsJsonObject();
+            var existingId=existing.get("id");
+            if(existingId!=null&&existingId.isJsonPrimitive()&&existingId.getAsJsonPrimitive().isString()&&assetId.equals(existingId.getAsString().trim()))throw bad("素材 ID 已存在，不能重复添加");
+            var existingRef=existing.get("fileRef");
+            if(existingRef!=null&&existingRef.isJsonPrimitive()&&existingRef.getAsJsonPrimitive().isString()&&fileRef.equals(existingRef.getAsString().trim()))throw bad("该素材原件已登记，不能更换 ID 重复添加");
+        }
+        String fileId=fileRef.substring(fileRef.lastIndexOf('/')+1);
+        var file=mapper.findFile(fileId);if(file==null)throw bad("素材原件不存在");
+        var copy=asset.deepCopy();
+        copy.addProperty("type",file.getMediaType()==null||file.getMediaType().isBlank()?"application/octet-stream":file.getMediaType());
+        if(file.getSha256()==null||file.getSha256().isBlank())copy.remove("sha256");else copy.addProperty("sha256",file.getSha256());
+        copy.addProperty("size",file.getByteSize());
+        prepend(state,"assets",copy);
     }
     // 失效传播：从变更节点出发，沿依赖关系把「已完成」的下游节点逐个降级为 NEEDS_REVALIDATION。
     // 用定点迭代而不是递归，避免环形依赖导致栈溢出；已处理的节点不会重复入队。
