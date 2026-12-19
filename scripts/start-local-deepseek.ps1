@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)][string[]]$ApprovedModelId,
     [Parameter(Mandatory = $true)][switch]$EnableLive,
     [string]$JavaHome = ''

@@ -832,61 +832,116 @@ onBeforeUnmount(()=>{
 </template>
 
 <style scoped>
-.workflow-market{display:grid;gap:14px;font-size:13px;color:#20283a;min-width:0}
-.market-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
-.market-kicker{display:block;font-size:11px;letter-spacing:.04em;color:#6261da;font-weight:600;margin-bottom:4px}
-.market-head h3{margin:0;font-size:17px;line-height:1.35}
-.market-note{font-size:12px;line-height:1.7;color:#555d6c;margin:0}
-.market-hint{font-size:11px;color:#6a7285;margin:0}
-.market-form{display:grid;gap:12px}
-.market-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.market-form label,.market-import-box label{display:grid;gap:6px;font-size:12px;color:#35405a;min-width:0}
-.workflow-market input,.workflow-market textarea{width:100%;min-width:0;box-sizing:border-box;padding:9px 10px;border:1px solid var(--line,#dfe3ec);border-radius:8px;background:#fff;color:inherit;font:inherit}
-.workflow-market input[type=file]{padding:7px;background:#fff}
-.workflow-market textarea{resize:vertical;line-height:1.55}
-.workflow-market input:focus-visible,.workflow-market textarea:focus-visible,.workflow-market summary:focus-visible{outline:2px solid #6261da;outline-offset:2px}
-.market-import-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:12px}
-.market-import-box{display:grid;gap:7px;align-content:start;padding:12px;border:1px solid var(--line,#dfe3ec);border-radius:10px;background:#f9fafc;min-width:0}
-.market-import-box small{font-size:11px;color:#6a7285;line-height:1.5}
-.market-import-box .btn{justify-self:start}
-.market-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.market-error{color:#8b402d;background:#fdf3ef;border:1px solid #efd3c7;border-radius:8px;padding:9px 11px;margin:0;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
-.market-status{color:#256248;background:#eef8f2;border:1px solid #cde7d8;border-radius:8px;padding:9px 11px;margin:0;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
-.market-empty{margin:0;padding:16px;border:1px dashed var(--line,#dfe3ec);border-radius:10px;color:#6a7285;font-size:12px;line-height:1.7;background:#fafbfd}
-.market-preview{display:grid;gap:8px}
-.market-preview-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:#555d6c}
-.market-table-wrap{max-height:320px;overflow:auto;border:1px solid var(--line,#dfe3ec);border-radius:10px;background:#fff;max-width:100%}
-.market-table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
-.market-table th{position:sticky;top:0;background:#f4f6fa;text-align:left;padding:9px 10px;font-weight:600;color:#35405a;border-bottom:1px solid var(--line,#dfe3ec);white-space:nowrap}
-.market-table td{padding:8px 10px;border-bottom:1px solid #edf0f5;white-space:nowrap}
-.market-table tr:last-child td{border-bottom:0}
-.market-table .num{text-align:right}
-.up{color:#25704f}
-.down{color:#a53f30}
-.market-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:0}
-.market-meta>div{padding:10px 12px;border:1px solid var(--line,#dfe3ec);border-radius:10px;background:#f9fafc;min-width:0}
-.market-meta dt{font-size:11px;color:#6a7285;margin-bottom:4px}
-.market-meta dd{margin:0;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
-.market-summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
-.market-summary-grid article{display:grid;gap:4px;padding:12px 14px;border:1px solid var(--line,#dfe3ec);border-radius:10px;background:#fff;min-width:0}
-.market-summary-grid span{font-size:11px;color:#6a7285}
-.market-summary-grid strong{font-size:20px;line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.market-summary-grid small{font-size:11px;color:#6a7285;line-height:1.5;overflow-wrap:anywhere}
-.market-details{border:1px solid var(--line,#dfe3ec);border-radius:10px;padding:10px 12px;background:#fff;min-width:0}
-.market-details summary{cursor:pointer;font-size:12px;font-weight:600;color:#35405a}
-.market-details pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font-size:11px;background:#f7f8fb;padding:10px;border-radius:8px;margin:10px 0 0}
-.market-details .market-table-wrap{margin-top:10px}
-.market-list{margin:10px 0 0;padding-left:18px;font-size:12px;line-height:1.7;color:#555d6c}
-.market-limits{color:#8b5a2d}
-.market-hash{display:grid;gap:5px;font-size:11px;color:#6a7285;min-width:0}
-.market-hash code{font-size:10px;word-break:break-all;color:#35405a;background:#f5f6fa;padding:2px 4px;border-radius:4px}
-.market-chart-card{display:grid;gap:10px;padding:12px;border:1px solid var(--line,#dfe3ec);border-radius:12px;background:#fff;min-width:0}
-.market-canvas{display:block;width:100%;height:auto;max-width:100%;border-radius:8px;background:#fbfcff;border:1px solid #edf0f5}
+.workflow-market{--bg:#F4F6FA;--ink:#18213D;--surface:#fff;--muted:#596781;--line:#DFE5F0;--accent:#5146E5;--soft:#EEEDFF;--green:#08775D;--radius:14px;display:grid;gap:14px;min-width:0;font-size:14px;line-height:1.6;color:#2B3350}
+
+/* 标题与说明 */
+.workflow-market .market-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px 12px;flex-wrap:wrap}
+.workflow-market .market-kicker{display:block;margin-bottom:2px;font-size:12px;font-weight:600;letter-spacing:.06em;color:#6D66C9}
+.workflow-market .market-head h3{margin:0;font-size:18px;font-weight:650;line-height:1.4;letter-spacing:-.01em;color:var(--ink);overflow-wrap:anywhere}
+.workflow-market .badge.neutral{display:inline-flex;align-items:center;flex:none;padding:3px 9px;border-radius:999px;background:#EEF1F7;color:#46526E;font-size:12px;font-weight:600;line-height:1.45;white-space:nowrap}
+.workflow-market .market-note{margin:0;font-size:13px;line-height:1.7;color:#596781;overflow-wrap:anywhere}
+.workflow-market .market-hint{margin:0;font-size:12px;line-height:1.6;color:#6B7387;overflow-wrap:anywhere}
+.workflow-market .required{margin-left:2px;color:#C2412D}
+
+/* 表单与按钮 */
+.workflow-market .market-form{display:grid;gap:12px;min-width:0}
+.workflow-market .market-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.workflow-market .market-form label,.workflow-market .market-import-box label{display:block;min-width:0;font-size:13px;font-weight:600;line-height:1.5;color:#3A4560}
+.workflow-market input:not([type=checkbox]),.workflow-market textarea,.workflow-market select{display:block;width:100%;min-width:0;min-height:40px;margin:6px 0 0;padding:8px 12px;border:1px solid #DCE1EC;border-radius:10px;background:#FAFBFD;color:var(--ink);font:inherit;font-size:14px;font-weight:400;line-height:1.5;box-sizing:border-box;transition:border-color .15s ease,box-shadow .15s ease,background .15s ease}
+.workflow-market input:not([type=checkbox]):hover,.workflow-market textarea:hover{border-color:#C7CDDE}
+.workflow-market input:not([type=checkbox]):focus,.workflow-market textarea:focus,.workflow-market select:focus{outline:none;border-color:var(--accent);background:#fff;box-shadow:0 0 0 3px rgba(81,70,229,.12)}
+.workflow-market input[type=file]{padding:6px 8px;background:#fff;font-size:13px;line-height:1.5;color:#4B5875}
+.workflow-market input[type=file]::file-selector-button{margin-right:10px;padding:6px 10px;border:1px solid #DCE1EC;border-radius:8px;background:#fff;color:#2B3350;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.workflow-market textarea{resize:vertical;line-height:1.6}
+.workflow-market input::placeholder,.workflow-market textarea::placeholder{color:#8A93A8}
+
+.workflow-market .market-import-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:12px}
+.workflow-market .market-import-box{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;padding:12px 14px;border:1px solid #E3E8F2;border-radius:12px;background:#F8F9FC}
+.workflow-market .market-import-box label{font-size:13px;font-weight:600;color:#3A4560}
+.workflow-market .market-import-box input[type=file],.workflow-market .market-import-box textarea{width:100%;margin-top:0}
+.workflow-market .market-import-box small{display:block;margin:0;font-size:12px;line-height:1.6;color:#6B7387;overflow-wrap:anywhere}
+.workflow-market .market-import-box .btn{align-self:flex-start;margin-top:2px}
+
+.workflow-market .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:0 15px;border:1px solid #DCE1EC;border-radius:10px;background:#fff;color:#2B3350;font-size:14px;font-weight:600;line-height:1.2;white-space:nowrap;transition:background .15s ease,border-color .15s ease,box-shadow .15s ease}
+.workflow-market .btn:hover:not(:disabled){background:#F5F6FB;border-color:#C7CDDE;transform:none}
+.workflow-market .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 4px 12px rgba(81,70,229,.2)}
+.workflow-market .btn.primary:hover:not(:disabled){background:#4338D1;border-color:#4338D1}
+.workflow-market .btn.primary:disabled{box-shadow:none}
+.workflow-market .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.workflow-market .market-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.workflow-market .market-actions .btn{min-height:38px;padding:0 14px}
+
+.workflow-market .market-error{display:block;margin:0;padding:10px 12px;border:1px solid #F5DAD2;border-radius:10px;background:#FFF3EF;color:#9A3A2A;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.workflow-market .market-status{display:block;margin:0;padding:10px 12px;border:1px solid #CFEBE0;border-radius:10px;background:#ECF8F3;color:#1F6F58;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.workflow-market .market-empty{margin:0;padding:18px 16px;border:1px dashed #C9D1E3;border-radius:12px;background:#FAFBFE;color:#6B7387;font-size:13px;line-height:1.7}
+
+/* 行情预览与数据表 */
+.workflow-market .market-preview{display:grid;gap:8px;min-width:0}
+.workflow-market .market-preview-head{display:flex;align-items:center;justify-content:space-between;gap:6px 10px;flex-wrap:wrap;font-size:13px;line-height:1.5;color:#596781}
+.workflow-market .market-preview-head b{font-weight:600;color:var(--ink)}
+.workflow-market .market-table-wrap{max-width:100%;max-height:320px;overflow:auto;border:1px solid #E3E8F2;border-radius:12px;background:#fff;-webkit-overflow-scrolling:touch}
+.workflow-market .market-table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.5;font-variant-numeric:tabular-nums}
+.workflow-market .market-table th{position:sticky;top:0;z-index:1;padding:9px 12px;border-bottom:1px solid #E3E8F2;background:#F5F7FB;color:#46526E;font-size:12px;font-weight:600;text-align:left;white-space:nowrap}
+.workflow-market .market-table td{padding:8px 12px;border-bottom:1px solid #F0F2F7;color:#2B3350;white-space:nowrap}
+.workflow-market .market-table tr:last-child td{border-bottom:0}
+.workflow-market .market-table tbody tr:hover td{background:#FAFBFE}
+.workflow-market .market-table .num{text-align:right}
+.workflow-market .up{color:var(--green);font-weight:600}
+.workflow-market .down{color:#B0463C;font-weight:600}
+
+/* 指标与图表 */
+.workflow-market .market-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0}
+.workflow-market .market-meta>div{min-width:0;padding:10px 12px;border:1px solid #E3E8F2;border-radius:12px;background:#F8F9FC}
+.workflow-market .market-meta dt{margin:0 0 3px;font-size:12px;font-weight:500;line-height:1.5;color:#6B7387}
+.workflow-market .market-meta dd{margin:0;font-size:13px;line-height:1.55;color:var(--ink);overflow-wrap:anywhere}
+.workflow-market .market-summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.workflow-market .market-summary-grid article{display:flex;flex-direction:column;gap:3px;min-width:0;padding:12px 14px;border:1px solid #E3E8F2;border-radius:12px;background:#fff}
+.workflow-market .market-summary-grid span{font-size:12px;font-weight:500;line-height:1.5;color:#6B7387;overflow-wrap:anywhere}
+.workflow-market .market-summary-grid strong{font-size:21px;font-weight:650;line-height:1.25;letter-spacing:-.01em;color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.workflow-market .market-summary-grid strong.up{color:var(--green)}
+.workflow-market .market-summary-grid strong.down{color:#B0463C}
+.workflow-market .market-summary-grid small{font-size:12px;line-height:1.55;color:#6B7387;overflow-wrap:anywhere}
+
+.workflow-market .market-details{min-width:0;padding:10px 14px;border:1px solid #E3E8F2;border-radius:12px;background:#fff}
+.workflow-market .market-details summary{cursor:pointer;border-radius:6px;font-size:13px;font-weight:600;line-height:1.5;color:#3A4560}
+.workflow-market .market-details summary:hover{color:var(--accent)}
+.workflow-market .market-details summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.workflow-market .market-details pre{max-height:220px;margin:10px 0 0;padding:10px 12px;border-radius:10px;background:#F5F7FB;font-size:12px;line-height:1.6;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;color:#3A4560}
+.workflow-market .market-details .market-table-wrap{margin-top:10px}
+.workflow-market .market-list{margin:10px 0 0;padding-left:18px;font-size:13px;line-height:1.7;color:#596781}
+.workflow-market .market-limits{color:#8A5A14}
+.workflow-market .market-hash{display:grid;gap:4px;min-width:0;font-size:12px;line-height:1.6;color:#6B7387;overflow-wrap:anywhere}
+.workflow-market .market-hash code{padding:1px 5px;border-radius:5px;background:#F1F3F9;color:#3A4560;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;word-break:break-all}
+
+.workflow-market .market-chart-card{display:grid;gap:10px;min-width:0;padding:12px 14px;border:1px solid #E3E8F2;border-radius:16px;background:#fff;box-shadow:0 1px 2px rgba(24,33,61,.04)}
+.workflow-market .market-canvas{display:block;width:100%;height:auto;max-width:100%;border:1px solid #E3E8F2;border-radius:10px;background:#FBFCFE}
+.workflow-market .market-chart-card .market-status{margin:0}
+.workflow-market .market-chart-card .market-note{padding:0}
+
+/* 窄屏与减少动态 */
 @media(max-width:700px){
- .market-grid-2,.market-import-grid{grid-template-columns:1fr}
- .market-head{gap:8px}
- .market-summary-grid strong{font-size:18px}
- .market-actions .btn{flex:1 1 auto}
- .market-chart-card{padding:9px}
+ .workflow-market{gap:12px}
+ .workflow-market .market-head{gap:8px}
+ .workflow-market .market-head h3{font-size:17px}
+ .workflow-market .market-grid-2,.workflow-market .market-import-grid{grid-template-columns:minmax(0,1fr)}
+ .workflow-market input:not([type=checkbox]),.workflow-market textarea,.workflow-market select{min-height:44px;font-size:16px}
+ .workflow-market input[type=file]{font-size:13px}
+ .workflow-market .market-actions .btn{flex:1 1 auto;min-height:42px}
+ .workflow-market .market-summary-grid{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+ .workflow-market .market-summary-grid strong{font-size:19px}
+ .workflow-market .market-meta{grid-template-columns:minmax(0,1fr)}
+ .workflow-market .market-chart-card{padding:10px}
+ .workflow-market .market-details{padding:10px 12px}
+ .workflow-market .market-table th,.workflow-market .market-table td{padding:8px 10px}
+}
+@media(max-width:420px){
+ .workflow-market .market-summary-grid{grid-template-columns:minmax(0,1fr)}
+ .workflow-market .market-actions{flex-direction:column;align-items:stretch}
+ .workflow-market .market-actions .btn{width:100%}
+ .workflow-market .market-import-box .btn{align-self:stretch}
+ .workflow-market .market-import-box{width:100%;box-sizing:border-box}
+}
+@media(prefers-reduced-motion:reduce){
+ .workflow-market .btn,.workflow-market input,.workflow-market textarea{transition:none}
 }
 </style>

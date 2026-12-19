@@ -1,4 +1,4 @@
-param([string]$JavaHome = '')
+﻿param([string]$JavaHome = '')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'workspace-database.ps1')

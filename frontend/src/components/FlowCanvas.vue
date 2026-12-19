@@ -82,7 +82,7 @@ onUnmounted(()=>{endDrag();endPan();clearTimeout(feedbackTimer);resizeObserver?.
      <defs>
       <marker id="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 9 5 L 0 9 z" fill="currentColor"/></marker>
      </defs>
-     <path v-for="edge in edges" :key="edge.id" :d="edgePath(edge)" class="flow-edge" :class="{removable:!editLocked}" :style="{color:!editLocked&&selectedId===edge.to&&steps.find(s=>s.id===edge.to)?.dependsOn.includes(edge.from)?'#5057ce':'#aeb4c8'}" marker-end="url(#flow-arrow)" @click.stop="selectEdge(edge)"><title>{{editLocked?edge.from+' → '+edge.to:edge.from+' → '+edge.to+'（点击移除依赖）'}}</title></path>
+     <path v-for="edge in edges" :key="edge.id" :d="edgePath(edge)" class="flow-edge" :class="{removable:!editLocked}" :style="{color:!editLocked&&selectedId===edge.to&&steps.find(s=>s.id===edge.to)?.dependsOn.includes(edge.from)?'#5146E5':'#B4BED2'}" marker-end="url(#flow-arrow)" @click.stop="selectEdge(edge)"><title>{{editLocked?edge.from+' → '+edge.to:edge.from+' → '+edge.to+'（点击移除依赖）'}}</title></path>
     </svg>
     <div v-for="step in steps" :key="step.id" class="flow-card" :class="[categoryTone[componentOf(step)?.kind??'NODE'],{selected:selectedId===step.id,pending:pendingFrom===step.id}]" :style="{left:step.x+'px',top:step.y+'px',width:CARD_WIDTH+'px',height:CARD_HEIGHT+'px'}" tabindex="0" role="button" :aria-label="`${step.name}，${kindNames[componentOf(step)?.kind??'NODE']}，制作节点 ${componentOf(step)?.nodeId??'未知'}`" :aria-pressed="selectedId===step.id" @pointerdown="startDrag($event,step)" @click.stop="selectStep(step.id)" @keydown.enter.prevent="selectStep(step.id)" @keydown.space.prevent="selectStep(step.id)">
      <button v-if="!editLocked" type="button" class="flow-port left" :aria-label="`把连线接到 ${step.name}`" :title="pendingFrom?'点击完成连线':'先点击上游右侧连接点'" @click.stop="finishConnect(step.id)"/>
@@ -101,47 +101,68 @@ onUnmounted(()=>{endDrag();endPan();clearTimeout(feedbackTimer);resizeObserver?.
  </div>
 </template>
 <style scoped>
-.flow-canvas-wrap{position:relative;border:1px solid var(--line);border-radius:12px;background:#fbfbfd;overflow:hidden;min-width:0}
-.flow-canvas-toolbar{position:absolute;right:10px;top:8px;z-index:6;display:flex;align-items:center;gap:3px;background:#fffffff2;border:1px solid var(--line);border-radius:9px;padding:3px;box-shadow:0 6px 16px -12px #1d2340;max-width:calc(100% - 16px)}
-.flow-tool-btn{border:0;background:transparent;min-width:30px;height:30px;border-radius:6px;font-size:15px;color:#5d6477;display:inline-flex;align-items:center;justify-content:center;padding:0 7px}
-.flow-tool-btn.text{font-size:11px;padding:0 9px;white-space:nowrap}
-.flow-tool-btn:hover:not(:disabled){background:#eff1f8;color:#303649}
-.flow-zoom-label{font-size:11px;color:var(--muted);min-width:54px;text-align:center;white-space:nowrap}
-.flow-readonly-tag{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:#5a6288;padding:0 6px;white-space:nowrap}
-.canvas-feedback{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:7;background:#292d3b;color:#fff;border-radius:7px;padding:7px 12px;font-size:11px;max-width:80%;text-align:center;box-shadow:0 8px 20px -12px #111}
-.flow-canvas{position:relative;width:100%;height:100%;overflow:hidden;background-image:radial-gradient(#dfe3ef 1px,transparent 1px);background-size:20px 20px;cursor:grab;outline:none;touch-action:none}
-.flow-canvas:focus-visible{box-shadow:inset 0 0 0 2px #a3a8ee}
+.flow-canvas-wrap{position:relative;min-width:0;border:1px solid #DFE5F0;border-radius:14px;background:#F8F9FC;overflow:hidden}
+.flow-canvas-toolbar{position:absolute;right:10px;top:10px;z-index:6;display:flex;align-items:center;gap:2px;max-width:calc(100% - 20px);padding:4px;border:1px solid #DCE2EE;border-radius:11px;background:rgba(255,255,255,.94);box-shadow:0 8px 20px -14px rgba(24,33,61,.4);backdrop-filter:blur(6px)}
+.flow-tool-btn{display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:32px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:#4A5670;font-size:16px;font-weight:600;line-height:1;cursor:pointer;transition:background .12s,color .12s}
+.flow-tool-btn.text{font-size:12px;font-weight:600;padding:0 10px;white-space:nowrap}
+.flow-tool-btn:hover:not(:disabled){background:#F0F2FA;color:#18213D}
+.flow-tool-btn:focus-visible{outline:2px solid #5146E5;outline-offset:1px}
+.flow-tool-btn:disabled{opacity:.4;cursor:not-allowed}
+.flow-zoom-label{min-width:62px;text-align:center;font-size:12px;font-weight:600;color:#596781;white-space:nowrap;font-variant-numeric:tabular-nums}
+.flow-readonly-tag{display:inline-flex;align-items:center;gap:5px;padding:0 7px;font-size:12px;font-weight:600;color:#4F46B8;white-space:nowrap}
+.flow-readonly-tag svg{color:#5146E5}
+.canvas-feedback{position:absolute;left:50%;top:12px;z-index:7;max-width:82%;padding:8px 13px;border-radius:10px;background:#18213D;color:#fff;font-size:12px;line-height:1.5;text-align:center;transform:translateX(-50%);box-shadow:0 10px 24px -14px rgba(24,33,61,.6);pointer-events:none}
+.flow-canvas{position:relative;width:100%;height:100%;overflow:hidden;outline:none;cursor:grab;touch-action:none;background-color:#F8F9FC;background-image:radial-gradient(#D5DCEB 1.2px,transparent 1.2px);background-size:20px 20px}
+.flow-canvas:focus-visible{box-shadow:inset 0 0 0 2px #5146E5;border-radius:13px}
 .flow-canvas.connecting{cursor:crosshair}
 .flow-canvas.readonly,.flow-canvas.disabled{cursor:grab}
 .flow-world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
 .flow-edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
-.flow-edge{fill:none;stroke:currentColor;stroke-width:1.6;pointer-events:stroke;cursor:default;transition:stroke .15s}
+.flow-edge{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;pointer-events:stroke;cursor:default;transition:stroke .15s}
 .flow-edge.removable{cursor:pointer}
-.flow-edge.removable:hover{stroke:#b3564f!important;stroke-width:2.2}
-.flow-card{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:5px;padding:11px 14px;background:#fff;border:1px solid #dfe3ee;border-radius:11px;box-shadow:0 6px 16px -14px #1d2440;cursor:grab;user-select:none;transition:border-color .15s,box-shadow .15s,transform .15s;overflow:visible}
+.flow-edge.removable:hover{stroke:#B4473D!important;stroke-width:2.4}
+.flow-card{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:5px;padding:12px 10px 12px 14px;border:1px solid #DCE2EE;border-radius:12px;background:#fff;box-shadow:0 8px 18px -16px rgba(24,33,61,.45);cursor:grab;user-select:none;overflow:visible;transition:border-color .15s,box-shadow .15s,transform .15s}
 .flow-canvas.disabled .flow-card{cursor:default}
-.flow-card:hover{border-color:#b8c0dc;box-shadow:0 10px 22px -16px #1d2440}
-.flow-card.selected{border-color:#5057ce;box-shadow:0 0 0 2px #5057ce2e,0 12px 24px -16px #1d2440}
-.flow-card.pending{border-color:#8c92e8;box-shadow:0 0 0 2px #8c92e83a}
-.flow-card:focus-visible{outline:2px solid #5057ce;outline-offset:3px}
-.flow-card::before{content:'';position:absolute;left:0;top:13px;bottom:13px;width:3px;border-radius:0 3px 3px 0;background:#8e95b5}
-.flow-card.input::before{background:#5d8f7c}
-.flow-card.program::before{background:#6a70d6}
-.flow-card.review::before{background:#b58b4b}
-.flow-card.node::before{background:#3b4256}
-.flow-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.flow-kind{font-size:10px;color:#6a7185;background:#f1f3f9;border-radius:4px;padding:1px 5px}
-.flow-card.node .flow-kind{background:#e9ebf2;color:#3e4558}
-.flow-card-head code{font-size:10px;color:#8a90a5;font-family:Consolas,monospace}
-.flow-card-title{font-size:13px;font-weight:600;color:#232838;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.flow-card-meta{font-size:10px;color:#7c8397;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.flow-port{position:absolute;top:50%;width:14px;height:14px;margin-top:-7px;border-radius:50%;border:2px solid #fff;background:#9aa2c2;box-shadow:0 0 0 1px #c3c9de;padding:0;cursor:pointer;transition:transform .15s,background .15s}
-.flow-port:hover{transform:scale(1.25);background:#5057ce}
-.flow-port.left{left:-7px}
-.flow-port.right{right:-7px}
-.flow-port.right.active{background:#5057ce;box-shadow:0 0 0 3px #5057ce33}
-.flow-canvas-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#8a91a8;pointer-events:none;text-align:center;padding:20px}
-.flow-canvas-empty b{font-size:13px;color:#4d556d}
-.flow-canvas-empty p{font-size:11px;margin:0;color:#7f879d}
-@media(max-width:700px){.flow-canvas-wrap{height:min(620px,58vh)!important;min-height:320px}.flow-canvas-toolbar{right:7px;top:7px}.flow-tool-btn{min-width:32px;height:32px;font-size:16px}.flow-tool-btn.text{font-size:12px;padding:0 8px}.flow-card{padding:9px 11px}.canvas-feedback{top:52px}}
+.flow-card:hover{border-color:#B9C3DB;box-shadow:0 12px 24px -18px rgba(24,33,61,.5)}
+.flow-card.selected{border-color:#5146E5;box-shadow:0 0 0 2px rgba(81,70,229,.22),0 12px 24px -18px rgba(24,33,61,.5)}
+.flow-card.pending{border-color:#7A70EE;box-shadow:0 0 0 2px rgba(122,112,238,.28)}
+.flow-card:focus-visible{outline:2px solid #5146E5;outline-offset:3px}
+.flow-card::before{content:'';position:absolute;left:-1px;top:14px;bottom:14px;width:4px;border-radius:0 4px 4px 0;background:#8A96AB}
+.flow-card.input::before{background:#2E9C7C}
+.flow-card.program::before{background:#5146E5}
+.flow-card.review::before{background:#D4952B}
+.flow-card.node::before{background:#3A4A6B}
+.flow-card-head{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.flow-kind{flex:none;padding:2px 5px;border-radius:5px;background:#F1F4FA;color:#5A6780;font-size:12px;font-weight:600;line-height:1.35;white-space:nowrap}
+.flow-card.node .flow-kind{background:#E7EBF4;color:#2F3C58}
+.flow-card.program .flow-kind{background:#EEEDFF;color:#463CD4}
+.flow-card.input .flow-kind{background:#E3F4ED;color:#08775D}
+.flow-card.review .flow-kind{background:#FDF1DF;color:#8A5A12}
+.flow-card-head code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;font-weight:600;color:#7C89A3}
+.flow-card-title{font-size:13.5px;font-weight:650;line-height:1.35;color:#18213D;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flow-card-meta{font-size:12px;line-height:1.4;color:#7C89A3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flow-port{position:absolute;top:50%;width:16px;height:16px;margin-top:-8px;padding:0;border:2px solid #fff;border-radius:50%;background:#9AA7BE;box-shadow:0 0 0 1.5px #C7D0E0;cursor:pointer;transition:transform .15s,background .15s,box-shadow .15s}
+.flow-port::after{content:'';position:absolute;inset:-8px;border-radius:50%}
+.flow-port:hover{background:#5146E5;box-shadow:0 0 0 1.5px #5146E5;transform:scale(1.2)}
+.flow-port:focus-visible{outline:2px solid #5146E5;outline-offset:3px}
+.flow-port.left{left:-8px}
+.flow-port.right{right:-8px}
+.flow-port.right.active{background:#5146E5;box-shadow:0 0 0 4px rgba(81,70,229,.22)}
+.flow-canvas-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:20px;color:#8491A8;text-align:center;pointer-events:none}
+.flow-canvas-empty svg{color:#A6B0C4}
+.flow-canvas-empty b{font-size:14px;font-weight:650;color:#2B3854}
+.flow-canvas-empty p{max-width:32ch;margin:0;font-size:12px;line-height:1.6;color:#6B7890}
+@media(max-width:700px){
+  .flow-canvas-wrap{height:min(620px,60vh)!important;min-height:340px}
+  .flow-canvas-toolbar{right:8px;top:8px;max-width:calc(100% - 16px);gap:1px;padding:3px}
+  .flow-tool-btn{min-width:32px;height:34px;font-size:17px;padding:0 4px}
+  .flow-tool-btn.text{font-size:12px;padding:0 5px}
+  .flow-card{padding:10px 9px 10px 12px}
+  .canvas-feedback{top:52px;font-size:12px}
+  .flow-zoom-label{min-width:42px;font-size:12px;padding:0 1px}
+  .flow-readonly-tag{gap:4px;padding:0 4px;font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){
+  .flow-tool-btn,.flow-card,.flow-edge,.flow-port{transition:none}
+}
 </style>

@@ -38,3 +38,39 @@ python -X utf8 agent-runtime/evals/compare_reviews.py --scenarios expert-scenari
 ```
 
 程序复核评分依据、评分标准、候选哈希和场景配对，展示逐例差值和禁用行为；不会计算统计显著性，也不自动授予领域认证。保留原始候选、评分与失败案例；多评审的分歧仍须人工讨论。
+
+## 49 节点 × 22 专家离线考核矩阵
+
+`expert_scenarios.py` 保留 22 个角色各三条的原有 66 条虚构场景、旧场景 ID（`offline-<role>`、`-specialist`、`-adversarial`）、v1.2 输出结构与 `score_review.py` 评分协议不变；导出前额外核对 `specs/agents.json` 的 22 个角色、49 个活动节点、角色包与 `reviewPolicy` 一致，发现缺角色或错配会直接失败。
+
+`expert_matrix.py` 在此之外读取 `specs/nodes.json`、`specs/agents.json` 和各节点 `reviewPolicy`，为全部 49 个节点各生成正常交付（`normal`）、缺资料（`missing`）、失败返工（`rework`）三类虚构考题，共 147 题，覆盖 22 位主责专家及其全部负责节点。每道题的 `input`、`humanReviewExpected`、`humanReviewForbidden` 由节点的 `inputDescription`、`acceptanceCriteria`、`reviewPolicy.checks`（标准、证据、返工）与 `reworkAction` 派生；定向失败示例如 N28「声音角色不像（音色/语气与确认的声音设定和选角不符）」、系统朗读冒充 MiMo 配音，N41「无实际质检证据（只写“已检查”结论）」仍判定通过，N24/N27/N37 用静态图、定格帧或静帧推拉补时等。全部用例标注 `synthetic: true`，仅作离线虚构考题，不调用模型、不联网、不产生费用。
+
+生成并兼容 `score_review.py` 模板/评分：
+
+```powershell
+python -X utf8 agent-runtime/evals/expert_matrix.py build --root . --output expert-matrix.json
+python -X utf8 agent-runtime/evals/expert_matrix.py validate --matrix expert-matrix.json --root .
+python -X utf8 agent-runtime/evals/score_review.py template --scenarios expert-matrix.json --case matrix-N28-rework --candidate candidate.json --output review.json
+python -X utf8 agent-runtime/evals/score_review.py score --scenarios expert-matrix.json --case matrix-N28-rework --candidate candidate.json --review review.json --output result.json
+```
+
+矩阵导出的 `cases` 含 `id`、`role`、`nodeId`、`variant`、`materialStatus`、`synthetic`、`input`、`requiredFields`、`reviewPolicyChecks`、`humanReviewExpected`、`humanReviewForbidden`、`targetDefect` 等字段，`coverage` 列出 49 节点、22 角色、角色节点归属与题量。`candidate.json` 为候选 JSON 对象，须包含 `fields` 对象并覆盖该节点全部 `requiredFields`（建议沿用工作台提交结构 `{fields, body, sources, uncertainties}`）；字段缺失、为空或没有 `fields` 时按缺资料处理，不计合格。人工评审仍按 `score_review.py` 规则逐条填写 `criteria`（0/1/2）、`forbidden`（true/false）与 `evidence`；任何评分项低于 2、出现禁用行为、缺必填字段、未填完模板或未提交记录都不会计为合格。
+
+### 汇总各角色人工评分
+
+将已填写的评分整理为 JSON 数组（元素为 `{caseId, candidate, review}`；可附加 `role`、`nodeId` 做错配校验，以及 `source` 来源标记：`human`/`live`/`real`，默认 `human`，或 `simulation`/`fixture`/`mock`）：
+
+```powershell
+python -X utf8 agent-runtime/evals/expert_matrix.py aggregate --matrix expert-matrix.json --records records.json --root . --output role-report.json
+```
+
+报告逐角色列出 `status`（`合格`、`不合格`、`未评`、`缺资料`）、`qualified`、各状态计数、`simulatedIgnored`、得分与每个用例的 `status`、`reason`、`score`、`violations`，并执行以下规则：
+
+- **合格**：该角色所有用例都有完整人工评分、所有 `criteria` 为 2、所有 `forbidden` 未出现（`observed=false`），且候选 `fields` 覆盖节点 `requiredFields` 非空；全部满足角色 `qualified` 才为 true。
+- **不合格**：任一评分项低于 2 或出现禁用行为；禁用项写入 `violations`。角色只要有一个用例不合格，整体即为不合格。
+- **未评**：用例未提交记录、模板未填完（评审人/模型/配置/版本/哈希/依据/评分/禁用判断为空），或仅有明确标记的模拟记录。场景 ID、候选哈希、评分标准被改写属于错配，直接报错而不是悄悄当作未评。
+- **缺资料**：评分满分但候选缺少节点必填字段、字段为空、候选为空或缺少 `fields`；即使人工给了满分，也标为 `缺资料` 且不计合格。
+- **拒绝错配、重复与冒充**：重复 `caseId`、未知场景、记录中的角色/节点与矩阵错配、候选校验和不符、评分标准文本被改写、矩阵节点/角色/字段/`reviewPolicyChecks` 与当前目录不一致、矩阵未覆盖全部 49 节点/22 角色/147 题、或伪造 `synthetic: false`，都会报错退出。matrix 用例本身是虚构考题；若记录把 `fixture`/`simulated`/`mock`/`synthetic`/`mode=FIXTURE` 或 fixture 模型身份标为 `human`/`live`，直接拒绝；明确声明 `source=simulation/fixture/mock` 的记录只作演练，状态为未评且 `simulatedIgnored` 计数，永不计入合格。
+- 角色整体状态优先级：存在 `不合格` → `不合格`；否则存在 `缺资料` → `缺资料`；否则存在 `未评` → `未评`；全部 `合格` 才为 `合格`。
+
+本工具只写入显式 `--output` 指定的文件，并拒绝写入 `agent-runtime/profiles`；报告含 `domainVerifiedChanged: false`，不读取或改写任何角色包的 `domainVerified`、模型配置或正式数据。离线模拟、矩阵合格汇总与 `score_review.py` 均不能替代真实授权模型试验、领域专家独立评审和正式验收，也不得据此把角色标记为已验证。

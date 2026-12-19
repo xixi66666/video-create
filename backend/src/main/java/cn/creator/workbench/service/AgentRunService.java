@@ -3,6 +3,8 @@ package cn.creator.workbench.service;
 import cn.creator.workbench.api.WorkspaceCommand;
 import cn.creator.workbench.persistence.*;
 import com.google.gson.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -11,12 +13,16 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** 业务快照、命令 outbox、采纳事务与模型继承规则。Agent 无权直接修改业务状态。 */
 @Service
 public class AgentRunService {
     private static final int MAX_INPUT_BYTES=400_000;
+    private static final Logger LOG=LoggerFactory.getLogger(AgentRunService.class);
+    private volatile long lastAutomationErrorAt=0L;
     private final WorkspaceService workspace;
     private final AgentRunMapper mapper;
     private final AgentRuntimeClient runtime;
@@ -24,6 +30,8 @@ public class AgentRunService {
     private final TransactionTemplate transaction;
     private final Gson gson=new Gson();
     private final AtomicBoolean dispatching=new AtomicBoolean();
+    private final AtomicBoolean automating=new AtomicBoolean();
+    private final ExecutorService automationExecutor=Executors.newSingleThreadExecutor(r->{var thread=new Thread(r,"expert-automation");thread.setDaemon(true);return thread;});
     // 同一运行的投递和控制操作必须串行；固定分段锁避免逐运行永久占用内存。
     private final Object[] runLocks=new Object[64];
     public AgentRunService(WorkspaceService workspace,AgentRunMapper mapper,AgentRuntimeClient runtime,PlatformTransactionManager manager,MediaQualityService quality){this.workspace=workspace;this.mapper=mapper;this.runtime=runtime;this.transaction=new TransactionTemplate(manager);this.quality=quality;Arrays.setAll(runLocks,i->new Object());}
@@ -40,6 +48,7 @@ public class AgentRunService {
         String assetId = request.has("mediaAssetId") ? text(request, "mediaAssetId", 100) : "";
         String id = text(request, "id", 100);
         if (!id.matches("run_[a-zA-Z0-9_-]{8,90}")) throw bad("运行 ID 无效");
+        if (ExpertAutomationConfig.isAutoId(id)) throw bad("自动调度运行 ID 为保留前缀，不能由客户端创建");
         JsonObject evidence = null;
         var requestedFrames=frameSelection(request,assetId);
         var frames=new JsonArray();
@@ -59,18 +68,27 @@ public class AgentRunService {
             }
         }
         var snapshot = evidence;
+        JsonObject liveReady = null;
+        if ("LIVE".equals(stringValue(request, "mode", "")) && mapper.find(id) == null) liveReady = readiness();
+        JsonObject readySnapshot = liveReady;
         // 事务需在同步锁内提交，否则相同 ID 的请求可能在提交前读取不到记录。
-        synchronized (this) { return transaction.execute(status->createInTransaction(request, assetId, snapshot,requestedFrames,frames)); }
+        synchronized (this) { return transaction.execute(status->createInTransaction(request, assetId, snapshot,requestedFrames,frames,false,readySnapshot)); }
     }
     private JsonObject createInTransaction(JsonObject request, String assetId, JsonObject evidence, JsonArray requestedFrames,JsonArray frames){
-        String id=text(request,"id",100),projectId=text(request,"projectId",90),nodeId=text(request,"nodeId",5),mode=text(request,"mode",10);
-        if(!id.matches("run_[a-zA-Z0-9_-]{8,90}"))throw bad("运行 ID 无效");
+        return createInTransaction(request,assetId,evidence,requestedFrames,frames,false,null);
+    }
+    private JsonObject createInTransaction(JsonObject request, String assetId, JsonObject evidence, JsonArray requestedFrames,JsonArray frames,boolean automation,JsonObject liveReady){
+        String id=automation?null:text(request,"id",100),projectId=text(request,"projectId",90),nodeId=text(request,"nodeId",5),mode=text(request,"mode",10);
+        if(!automation&&!id.matches("run_[a-zA-Z0-9_-]{8,90}"))throw bad("运行 ID 无效");
+        if(!automation&&ExpertAutomationConfig.isAutoId(id))throw bad("自动调度运行 ID 为保留前缀，不能由客户端创建");
         if(!Set.of("FIXTURE","LIVE").contains(mode))throw bad("运行模式无效");
         var consultationRoles=consultationRoles(request);
-        var existing=mapper.find(id);
-        if(existing!=null){var saved=JsonParser.parseString(existing.getPayload()).getAsJsonObject();var previous=saved.has("consultationRoles")?saved.getAsJsonArray("consultationRoles"):new JsonArray();if(!existing.getProjectId().equals(projectId)||!existing.getNodeId().equals(nodeId)||!saved.get("mode").getAsString().equals(mode)||!previous.equals(consultationRoles)||!mediaAssetId(saved).equals(assetId)||!frameDescriptors(saved,false).equals(requestedFrames))throw new BusinessException(409,"运行 ID 已用于不同请求");return summary(existing);}
+        if(!automation){
+            var existing=mapper.find(id);
+            if(existing!=null){var saved=JsonParser.parseString(existing.getPayload()).getAsJsonObject();var previous=saved.has("consultationRoles")?saved.getAsJsonArray("consultationRoles"):new JsonArray();if(!existing.getProjectId().equals(projectId)||!existing.getNodeId().equals(nodeId)||!saved.get("mode").getAsString().equals(mode)||!previous.equals(consultationRoles)||!mediaAssetId(saved).equals(assetId)||!frameDescriptors(saved,false).equals(requestedFrames))throw new BusinessException(409,"运行 ID 已用于不同请求");return summary(existing);}
+        }
         if(mode.equals("LIVE")){
-            var ready=readiness();if(!ready.get("online").getAsBoolean()||!ready.get("liveModelsEnabled").getAsBoolean())throw new BusinessException(409,"真实模型调用已关闭，本轮只允许测试模型验收。");
+            var ready=liveReady!=null?liveReady:readiness();if(!ready.get("online").getAsBoolean()||!ready.get("liveModelsEnabled").getAsBoolean())throw new BusinessException(409,"真实模型调用已关闭，本轮只允许测试模型验收。");
         }
         var state=workspace.load();var project=find(state.getAsJsonArray("projects"),projectId);var node=find(workspace.catalog().getAsJsonArray("nodes"),nodeId);
         if(project==null||node==null)throw bad("作品或节点不存在");
@@ -81,6 +99,17 @@ public class AgentRunService {
         var input=input(state,project,node);
         addMediaEvidence(state, projectId, nodeId, input, evidence);
         if(input.toString().getBytes(StandardCharsets.UTF_8).length>MAX_INPUT_BYTES)throw new BusinessException(413,"节点输入过大，请缩减依赖产物或材料后再运行。");
+        if(automation){
+            String fingerprint=sha(input);
+            id=ExpertAutomationPlanner.autoId(projectId,nodeId,mode,fingerprint);
+            var existing=mapper.find(id);
+            if(existing!=null){
+                var saved=JsonParser.parseString(existing.getPayload()).getAsJsonObject();
+                var previous=saved.has("consultationRoles")?saved.getAsJsonArray("consultationRoles"):new JsonArray();
+                if(!existing.getProjectId().equals(projectId)||!existing.getNodeId().equals(nodeId)||!saved.get("mode").getAsString().equals(mode)||!previous.equals(consultationRoles)||!fingerprint.equals(existing.getInputFingerprint()))throw new BusinessException(409,"自动运行 ID 已用于不同请求");
+                return summary(existing);
+            }
+        }
         var effectiveNode=node.deepCopy();
         if(!effectiveRole.equals(node.get("agentRole").getAsString()))effectiveNode.addProperty("agentRole",effectiveRole);
         var payload=new JsonObject();payload.addProperty("id",id);payload.addProperty("projectId",projectId);payload.addProperty("mode",mode);
@@ -120,7 +149,7 @@ public class AgentRunService {
     }
 
     /** 事务提交后再投递。超时重投相同 run ID，由运行服务持久幂等，不新建计费任务。 */
-    @Scheduled(fixedDelay=2000)
+    @Scheduled(fixedDelayString="${workbench.agent.dispatch-ms:2000}")
     public void dispatch(){
         // 调度器本身是单线程；这里再防止测试或手工调用重叠。HTTP 调用不再持有 create/decide 的锁。
         if(!dispatching.compareAndSet(false,true))return;
@@ -132,6 +161,11 @@ public class AgentRunService {
                 if(record==null)continue;
                 try{
                     if(record.getState().equals("PENDING_SUBMISSION")){
+                        if(ExpertAutomationConfig.isAutoId(record.getId())){
+                            String decision=autoDispatchGuard(record);
+                            if("EXPIRE".equals(decision)){mapper.state(record.getId(),"CANCELLED");continue;}
+                            if(!"OK".equals(decision))continue;
+                        }
                         // 发送之前持久记录尝试：服务端受理后本进程崩溃，取消也不能误判为从未投递。
                         String at=Instant.now().toString();
                         if(mapper.bumpDispatch(record.getId(),"投递结果尚未确认",at)==0)mapper.insertDispatch(record.getId(),"投递结果尚未确认",at);
@@ -166,6 +200,384 @@ public class AgentRunService {
         }finally{dispatching.set(false);}
     }
     private static boolean permanent(int status){return Set.of(400,401,403,404,409,413,422).contains(status);}
+
+    @Scheduled(fixedDelayString="${workbench.automation.poll-ms:2000}",initialDelayString="${workbench.automation.initial-delay-ms:0}")
+    public void automationPump(){
+        if(workspace==null||mapper==null)return;
+        if(!automating.compareAndSet(false,true))return;
+        try{automationExecutor.submit(()->{try{automationTick();}catch(Throwable error){logAutomationFailure(error);}finally{automating.set(false);}});}
+        catch(RuntimeException e){logAutomationFailure(e);automating.set(false);}
+    }
+
+    private void logAutomationFailure(Throwable error){
+        long now=System.currentTimeMillis();
+        if(now-lastAutomationErrorAt<60_000)return;
+        lastAutomationErrorAt=now;
+        String name=error==null?"unknown":error.getClass().getSimpleName();
+        if(name.isEmpty())name=error.getClass().getName();
+        LOG.warn("专家自动调度扫描异常：{}",name);
+    }
+
+    void automationTick(){
+        if(workspace==null||mapper==null)return;
+        if(mapper.smartAutomationMarkers()==0)return;
+        var state=workspace.load();
+        var catalog=workspace.catalog();
+        JsonObject liveReady=null;
+        for(var rawProject:state.getAsJsonArray("projects")){
+            if(rawProject==null||!rawProject.isJsonObject())continue;
+            var project=rawProject.getAsJsonObject();
+            var config=ExpertAutomationConfig.read(project);
+            if(!config.smart()||config.paused)continue;
+            if(boolValue(project,"sample",false)||!activeProject(project))continue;
+            String projectId=stringValue(project,"id","");
+            if(projectId.isEmpty())continue;
+            var runs=mapper.byProject(projectId);if(runs==null)runs=List.of();
+            int used=Math.max(mapper.countAutoRuns(projectId),countAuto(runs));
+            if(used>=config.maxRuns)continue;
+            var runtimeCache=new HashMap<String,JsonObject>();
+            int active=countActiveRuns(runs,runtimeCache,true);
+            if(active>=2)continue;
+            if("LIVE".equals(config.runMode)){
+                if(!liveSwitchOn())continue;
+                if(liveReady==null)liveReady=readiness();
+                if(!boolValue(liveReady,"online",false)||!boolValue(liveReady,"liveModelsEnabled",false))continue;
+            }
+            for(var rawDefinition:catalog.getAsJsonArray("nodes")){
+                if(active>=2||used>=config.maxRuns)break;
+                if(rawDefinition==null||!rawDefinition.isJsonObject())continue;
+                var definition=rawDefinition.getAsJsonObject();
+                String nodeId=stringValue(definition,"id","");
+                if(nodeId.isEmpty()||ExpertAutomationPlanner.hasConflictingRun(runs,nodeId,config.runMode))continue;
+                var nodeState=nodeState(project,nodeId);
+                if(!freshNode(nodeState))continue;
+                String role;
+                JsonArray consultationRoles;
+                try{
+                    role=workspace.workflowEffectiveRole(project,definition);
+                    consultationRoles=ExpertAutomationPlanner.consultants(catalog,definition,role);
+                    workspace.requireExecutable(project,nodeId);
+                }catch(BusinessException e){continue;}
+                if("LIVE".equals(config.runMode)&&liveNodeUnavailableReason(state,project,definition,role,consultationRoles)!=null)continue;
+                if(launchAutoRun(projectId,nodeId,config.runMode,consultationRoles,liveReady,runtimeCache)){
+                    active++;used++;
+                }
+            }
+        }
+    }
+
+    private boolean launchAutoRun(String projectId,String nodeId,String mode,JsonArray consultationRoles,JsonObject liveReady,Map<String,JsonObject> runtimeCache){
+        synchronized(this){
+            try{
+                Boolean created=transaction.execute(status->{
+                    var state=workspace.load();
+                    var project=find(state.getAsJsonArray("projects"),projectId);
+                    if(project==null)return false;
+                    var config=ExpertAutomationConfig.read(project);
+                    if(!config.smart()||config.paused||!config.runMode.equals(mode))return false;
+                    if(boolValue(project,"sample",false)||!activeProject(project))return false;
+                    var runs=mapper.byProject(projectId);if(runs==null)runs=List.of();
+                    int used=Math.max(mapper.countAutoRuns(projectId),countAuto(runs));
+                    if(used>=config.maxRuns)return false;
+                    if(countActiveRuns(runs,runtimeCache,false)>=2)return false;
+                    if(ExpertAutomationPlanner.hasConflictingRun(runs,nodeId,mode)||!freshNode(nodeState(project,nodeId)))return false;
+                    var request=new JsonObject();
+                    request.addProperty("projectId",projectId);
+                    request.addProperty("nodeId",nodeId);
+                    request.addProperty("mode",mode);
+                    request.add("consultationRoles",consultationRoles.deepCopy());
+                    try{createInTransaction(request,"",null,new JsonArray(),new JsonArray(),true,liveReady);return true;}
+                    catch(BusinessException e){return false;}
+                });
+                return Boolean.TRUE.equals(created);
+            }catch(BusinessException e){return false;}
+        }
+    }
+
+    private String autoDispatchGuard(AgentRunRecord record){
+        try{
+            var state=workspace.load();
+            var project=find(state.getAsJsonArray("projects"),record.getProjectId());
+            if(project==null)return "EXPIRE";
+            var config=ExpertAutomationConfig.read(project);
+            if(!config.smart()||config.paused)return "DEFER";
+            if(boolValue(project,"sample",false)||!activeProject(project))return "DEFER";
+            var saved=JsonParser.parseString(record.getPayload()).getAsJsonObject();
+            String mode=stringValue(saved,"mode","");
+            if(!config.runMode.equals(mode))return "EXPIRE";
+            if("LIVE".equals(mode)&&(!liveSwitchOn()||liveModelsUnavailableReason(saved.get("models"))!=null))return "DEFER";
+            var catalog=workspace.catalog();
+            var definition=find(catalog.getAsJsonArray("nodes"),record.getNodeId());
+            if(definition==null||nodeState(project,record.getNodeId())==null)return "EXPIRE";
+            String role;
+            JsonArray roles;
+            try{
+                role=workspace.workflowEffectiveRole(project,definition);
+                roles=ExpertAutomationPlanner.consultants(catalog,definition,role);
+            }catch(BusinessException e){return "EXPIRE";}
+            var savedRoles=saved.has("consultationRoles")&&saved.get("consultationRoles").isJsonArray()?saved.getAsJsonArray("consultationRoles"):new JsonArray();
+            if(!savedRoles.equals(roles))return "EXPIRE";
+            if(!saved.has("node")||!saved.get("node").isJsonObject()||!role.equals(stringValue(saved.getAsJsonObject("node"),"agentRole","")))return "EXPIRE";
+            workspace.requireExecutable(project,record.getNodeId());
+            var input=input(state,project,definition);
+            if(input.toString().getBytes(StandardCharsets.UTF_8).length>MAX_INPUT_BYTES)return "EXPIRE";
+            if(!sha(input).equals(record.getInputFingerprint()))return "EXPIRE";
+            return "OK";
+        }catch(BusinessException e){return "EXPIRE";}
+        catch(RuntimeException e){return "DEFER";}
+    }
+
+    public JsonObject automation(String projectId){
+        if(projectId==null||projectId.isBlank()||projectId.length()>90)throw bad("作品 ID 无效");
+        var state=workspace.load();
+        var project=find(state.getAsJsonArray("projects"),projectId);
+        if(project==null)throw new BusinessException(404,"作品不存在");
+        var catalog=workspace.catalog();
+        var config=ExpertAutomationConfig.read(project);
+        var runs=mapper.byProject(projectId);if(runs==null)runs=List.of();
+        int used=Math.max(mapper.countAutoRuns(projectId),countAuto(runs));
+        var result=new JsonObject();result.addProperty("used",used);
+        var items=new JsonArray();result.add("items",items);
+        var runtimeCache=new HashMap<String,JsonObject>();
+        String globalStatus=null,globalReason=null;
+        if(!config.smart()){globalStatus="MANUAL";globalReason=config.malformed?"自动调度配置无效或不完整，已按手动处理":"未启用智能自动调度";}
+        else if(boolValue(project,"sample",false)){globalStatus="BLOCKED";globalReason="示例作品不参与智能自动调度";}
+        else if(config.paused){globalStatus="PAUSED";globalReason="自动调度已暂停";}
+        else if(!activeProject(project)){globalStatus="PAUSED";globalReason="作品当前不是进行中";}
+        String liveGlobalReason=null;
+        if(globalStatus==null&&"LIVE".equals(config.runMode))liveGlobalReason=liveGlobalUnavailableReason();
+        int activeCount=globalStatus==null?countActiveRuns(runs,runtimeCache,true):0;
+        for(var rawDefinition:catalog.getAsJsonArray("nodes")){
+            if(rawDefinition==null||!rawDefinition.isJsonObject())continue;
+            var definition=rawDefinition.getAsJsonObject();
+            String nodeId=stringValue(definition,"id","");
+            String role=stringValue(definition,"agentRole","");
+            JsonArray consultations=new JsonArray();
+            String roleError=null;
+            try{
+                role=workspace.workflowEffectiveRole(project,definition);
+                consultations=ExpertAutomationPlanner.consultants(catalog,definition,role);
+            }catch(BusinessException e){roleError=e.getMessage();}
+            var item=new JsonObject();
+            item.addProperty("nodeId",nodeId);
+            item.addProperty("role",role);
+            item.add("consultationRoles",consultations);
+            if(globalStatus!=null){addAutomationStatus(item,globalStatus,globalReason,null);items.add(item);continue;}
+            if(roleError!=null){addAutomationStatus(item,"BLOCKED",roleError,null);items.add(item);continue;}
+            var nodeState=nodeState(project,nodeId);
+            String nodeStatus=nodeState==null?"":stringValue(nodeState,"status","");
+            if("COMPLETED".equals(nodeStatus)||"SKIPPED".equals(nodeStatus)){
+                addAutomationStatus(item,"DONE","COMPLETED".equals(nodeStatus)?"节点已完成":"节点已跳过",null);items.add(item);continue;
+            }
+            AgentRunRecord latestAuto=null,latestAutoAny=null,latestManual=null;
+            for(var run:runs){
+                if(run==null||!nodeId.equals(run.getNodeId()))continue;
+                String runMode=ExpertAutomationPlanner.runMode(run);
+                if(ExpertAutomationConfig.isAutoId(run.getId())){
+                    if(latestAutoAny==null||compareRunOrder(run,latestAutoAny)>0)latestAutoAny=run;
+                    if(config.runMode.equals(runMode)&&(latestAuto==null||compareRunOrder(run,latestAuto)>0))latestAuto=run;
+                }else if(run.getDeletedAt()==null&&config.runMode.equals(runMode)){
+                    if(latestManual==null||compareRunOrder(run,latestManual)>0)latestManual=run;
+                }
+            }
+            if(latestAuto==null)latestAuto=latestAutoAny;
+            if(latestAuto!=null){
+                var view=runView(latestAuto,true,state,project,definition,runtimeCache);
+                String status=view.status,reason=view.reason;
+                if("QUEUED".equals(status)&&"LIVE".equals(config.runMode)){
+                    String liveReason=liveGlobalReason!=null?liveGlobalReason:liveNodeUnavailableReason(state,project,definition,role,consultations);
+                    if(liveReason!=null){status="BLOCKED";reason=liveReason;}
+                }
+                addAutomationStatus(item,status,reason,latestAuto.getId());items.add(item);continue;
+            }
+            if(latestManual!=null){
+                var view=runView(latestManual,false,state,project,definition,runtimeCache);
+                addAutomationStatus(item,view.status,view.reason,latestManual.getId());items.add(item);continue;
+            }
+            if(!freshNode(nodeState)){addAutomationStatus(item,"BLOCKED","节点已有草稿、产物或需人工处理",null);items.add(item);continue;}
+            try{workspace.requireExecutable(project,nodeId);}catch(BusinessException e){addAutomationStatus(item,"BLOCKED",e.getMessage(),null);items.add(item);continue;}
+            if("LIVE".equals(config.runMode)){
+                String liveReason=liveGlobalReason!=null?liveGlobalReason:liveNodeUnavailableReason(state,project,definition,role,consultations);
+                if(liveReason!=null){addAutomationStatus(item,"BLOCKED",liveReason,null);items.add(item);continue;}
+            }
+            if(used>=config.maxRuns){addAutomationStatus(item,"BLOCKED","已达到自动运行累计上限",null);items.add(item);continue;}
+            if(activeCount>=2){addAutomationStatus(item,"READY","项目并发已满，等待调度空位",null);items.add(item);continue;}
+            addAutomationStatus(item,"READY",null,null);items.add(item);
+        }
+        return result;
+    }
+
+    private record RunView(String status,String reason){}
+
+    private static void addAutomationStatus(JsonObject item,String status,String reason,String runId){
+        item.addProperty("status",status==null||status.isBlank()?"BLOCKED":status);
+        if(runId!=null&&!runId.isBlank())item.addProperty("runId",runId);
+        String cleaned=reasonOr(reason,"");
+        if(!cleaned.isEmpty())item.addProperty("reason",cleaned);
+    }
+
+    private RunView runView(AgentRunRecord run,boolean auto,JsonObject state,JsonObject project,JsonObject definition,Map<String,JsonObject> runtimeCache){
+        String st=run.getState()==null?"":run.getState();
+        if(run.getDeletedAt()!=null){
+            if(Set.of("ACCEPT_PENDING_SYNC","ADOPTED","ADOPTED_SYNC_FAILED").contains(st))return new RunView("DONE","候选已采纳为草稿，请人工核对");
+            return new RunView("STALE","自动运行记录已删除，请到协作页核对或手动处理");
+        }
+        if(auto&&("PENDING_SUBMISSION".equals(st)||"SUBMITTED".equals(st))){
+            var config=ExpertAutomationConfig.read(project);
+            String savedMode="";
+            try{savedMode=stringValue(JsonParser.parseString(run.getPayload()).getAsJsonObject(),"mode","");}catch(RuntimeException ignored){}
+            if(!config.runMode.equals(savedMode))return new RunView("STALE","自动运行模式已变化，请到协作页手动处理");
+            String fingerprint=currentFingerprint(state,project,definition);
+            if(fingerprint==null||!fingerprint.equals(run.getInputFingerprint()))return new RunView("STALE","输入已变化，自动候选已过期，请到协作页手动处理");
+        }
+        if("PENDING_SUBMISSION".equals(st))return new RunView("QUEUED","");
+        if("SUBMISSION_FAILED".equals(st))return new RunView("FAILED",reasonOr(run.getDispatchError(),"投递失败，请到协作页手动处理"));
+        if("SUBMITTED".equals(st)){
+            var snapshot=runtimeSnapshot(run.getId(),runtimeCache,true);
+            if(snapshot==null)return new RunView("RUNNING","运行状态暂不可达，请稍后刷新或到协作页核对");
+            String status=stringValue(snapshot,"status","");
+            return switch(status){
+                case "QUEUED","RUNNING" -> new RunView("RUNNING","");
+                case "WAITING_ACCEPTANCE" -> new RunView("WAITING_ACCEPTANCE","");
+                case "ACCEPTED" -> new RunView("DONE","候选已采纳为草稿，请人工核对");
+                case "CANCELLED" -> new RunView("STALE","运行已取消，请到协作页手动处理");
+                case "REJECTED" -> new RunView("FAILED","候选已拒绝，请到协作页手动处理");
+                case "REWORK_EXHAUSTED" -> new RunView("FAILED","返工次数已用完，请到协作页手动处理");
+                case "FAILED","UNKNOWN" -> new RunView("FAILED",reasonOr(stringValue(snapshot,"error",""),"运行失败或结果未知，请到协作页手动处理"));
+                default -> new RunView("RUNNING","运行状态待核对");
+            };
+        }
+        if(Set.of("ACCEPT_PENDING_SYNC","ADOPTED","ADOPTED_SYNC_FAILED").contains(st))return new RunView("DONE","候选已采纳为草稿，请人工核对");
+        if(Set.of("REJECT_PENDING_SYNC","REJECTED","REJECTED_SYNC_FAILED").contains(st))return new RunView("FAILED","候选已拒绝，请到协作页手动处理");
+        if(Set.of("CANCEL_PENDING_SYNC","CANCELLED","CANCEL_SYNC_FAILED").contains(st))return new RunView("STALE",auto?"自动运行已过期或已取消，请到协作页手动处理":"运行已取消，请到协作页手动处理");
+        return new RunView("FAILED","运行状态需在协作页人工核对");
+    }
+
+    private String currentFingerprint(JsonObject state,JsonObject project,JsonObject node){
+        try{return sha(input(state,project,node));}catch(RuntimeException e){return null;}
+    }
+
+    private static String reasonOr(String value,String fallback){
+        if(value==null||value.isBlank())return fallback==null?"":fallback;
+        String trimmed=value.trim();
+        return trimmed.length()>500?trimmed.substring(0,500):trimmed;
+    }
+
+    private int countAuto(List<AgentRunRecord> runs){
+        int count=0;
+        for(var run:runs)if(run!=null&&ExpertAutomationConfig.isAutoId(run.getId()))count++;
+        return count;
+    }
+
+    private int countActiveRuns(List<AgentRunRecord> runs,Map<String,JsonObject> runtimeCache,boolean allowHttp){
+        int count=0;
+        for(var run:runs){
+            if(run==null||run.getDeletedAt()!=null)continue;
+            String st=run.getState();
+            if("PENDING_SUBMISSION".equals(st)){count++;continue;}
+            if(!"SUBMITTED".equals(st))continue;
+            var snapshot=runtimeSnapshot(run.getId(),runtimeCache,allowHttp);
+            if(snapshot!=null){
+                String remoteStatus=stringValue(snapshot,"status","");
+                if(Set.of("WAITING_ACCEPTANCE","ACCEPTED","REJECTED","FAILED","UNKNOWN","REWORK_EXHAUSTED","CANCELLED").contains(remoteStatus))continue;
+            }
+            count++;
+        }
+        return count;
+    }
+
+    private JsonObject runtimeSnapshot(String runId,Map<String,JsonObject> cache,boolean allowHttp){
+        if(cache!=null&&cache.containsKey(runId))return cache.get(runId);
+        if(!allowHttp){if(cache!=null)cache.put(runId,null);return null;}
+        JsonObject result=null;
+        try{
+            var value=runtime.get("/runs/"+runId);
+            if(value!=null&&value.isJsonObject())result=value.getAsJsonObject();
+        }catch(BusinessException ignored){}
+        if(cache!=null)cache.put(runId,result);
+        return result;
+    }
+
+    private static boolean liveSwitchOn(){
+        return "true".equalsIgnoreCase(System.getenv().getOrDefault("CREATOR_ENABLE_LIVE_MODELS","false"));
+    }
+
+    private String liveGlobalUnavailableReason(){
+        if(!liveSwitchOn())return "真实模型调用已关闭：需要 CREATOR_ENABLE_LIVE_MODELS=true";
+        var ready=readiness();
+        if(!boolValue(ready,"online",false))return "协作运行服务不可用，无法启用 LIVE 自动运行";
+        if(!boolValue(ready,"liveModelsEnabled",false))return "真实模型调用已关闭：运行服务未开启 LIVE";
+        return null;
+    }
+
+    private String liveNodeUnavailableReason(JsonObject state,JsonObject project,JsonObject definition,String role,JsonArray consultationRoles){
+        try{
+            var workflowModel=workspace.workflowWorkerModel(state,project,definition);
+            var models=new JsonObject();
+            models.add("worker",workflowModel!=null?workflowModel:resolveModel(state,project,role,stringValue(definition,"id","")));
+            models.add("supervisor",resolveModel(state,project,"PRODUCER",null));
+            models.add("reviewer",resolveModel(state,project,"QUALITY",null));
+            for(var item:consultationRoles)models.add("consultant_"+item.getAsString(),resolveModel(state,project,item.getAsString(),null));
+            return liveModelsUnavailableReason(models);
+        }catch(BusinessException e){return e.getMessage();}
+    }
+
+    private static String liveModelsUnavailableReason(JsonElement modelsValue){
+        if(modelsValue==null||!modelsValue.isJsonObject())return "模型配置无效";
+        var authorized=new HashSet<>(Arrays.asList(System.getenv().getOrDefault("CREATOR_APPROVED_AGENT_MODELS","").split(",")));
+        for(var entry:modelsValue.getAsJsonObject().entrySet()){
+            var modelValue=entry.getValue();
+            if(modelValue==null||!modelValue.isJsonObject())return "模型配置无效";
+            var model=modelValue.getAsJsonObject();
+            if(!model.has("id")||!model.get("id").isJsonPrimitive()||!model.get("id").getAsJsonPrimitive().isString()||!authorized.contains(model.get("id").getAsString()))return "模型未获操作者白名单授权："+entry.getKey();
+            String protocol=stringValue(model,"protocol","");
+            if(!Set.of("CHAT_COMPLETIONS_COMPATIBLE","RESPONSES").contains(protocol))return "所选协议尚无 Agent 调用适配器。";
+            try{ModelParameterPolicy.validateLiveAgent(model.get("parameters"),protocol);}catch(BusinessException e){return e.getMessage();}
+        }
+        return null;
+    }
+
+    private static boolean activeProject(JsonObject project){
+        if(project==null||!project.has("status"))return true;
+        var value=project.get("status");
+        return value==null||value.isJsonNull()||(value.isJsonPrimitive()&&value.getAsJsonPrimitive().isString()&&"ACTIVE".equals(value.getAsString()));
+    }
+
+    private static JsonObject nodeState(JsonObject project,String nodeId){
+        if(project==null||!project.has("nodes")||!project.get("nodes").isJsonObject())return null;
+        var nodes=project.getAsJsonObject("nodes");
+        var raw=nodes.get(nodeId);
+        return raw!=null&&raw.isJsonObject()?raw.getAsJsonObject():null;
+    }
+
+    private static boolean freshNode(JsonObject node){
+        if(node==null||!node.isJsonObject())return false;
+        String status=stringValue(node,"status","");
+        if(!status.isEmpty()&&!"NOT_STARTED".equals(status))return false;
+        if(!stringValue(node,"draft","").isEmpty())return false;
+        if(!stringValue(node,"output","").isEmpty())return false;
+        if(node.has("agentDraftReview")&&!node.get("agentDraftReview").isJsonNull())return false;
+        return true;
+    }
+
+    private static int compareRunOrder(AgentRunRecord a,AgentRunRecord b){
+        String ca=a.getCreatedAt()==null?"":a.getCreatedAt(),cb=b.getCreatedAt()==null?"":b.getCreatedAt();
+        int compared=ca.compareTo(cb);
+        if(compared!=0)return compared;
+        return (a.getId()==null?"":a.getId()).compareTo(b.getId()==null?"":b.getId());
+    }
+
+    private static String stringValue(JsonObject object,String key,String fallback){
+        if(object==null||!object.has(key))return fallback;
+        var value=object.get(key);
+        return value!=null&&value.isJsonPrimitive()&&value.getAsJsonPrimitive().isString()?value.getAsString():fallback;
+    }
+
+    private static boolean boolValue(JsonObject object,String key,boolean fallback){
+        if(object==null||!object.has(key))return fallback;
+        var value=object.get(key);
+        return value!=null&&value.isJsonPrimitive()&&value.getAsJsonPrimitive().isBoolean()?value.getAsBoolean():fallback;
+    }
 
     public JsonArray list(){var list=new JsonArray();mapper.list().forEach(r->list.add(summary(r)));return list;}
     public JsonObject detail(String id){var record=require(id);var result=summary(record);var evidence=mediaEvidence(JsonParser.parseString(record.getPayload()).getAsJsonObject());if(evidence!=null)result.add("mediaEvidence",evidence);try{result.add("runtime",runtime.get("/runs/"+id));result.add("events",runtime.get("/runs/"+id+"/events"));}catch(BusinessException e){result.addProperty("runtimeMessage",e.getMessage());}return result;}
@@ -336,6 +748,7 @@ public class AgentRunService {
         var currentNode=project.getAsJsonObject("nodes").getAsJsonObject(nodeId).deepCopy();currentNode.remove("mediaReviews");result.add("currentNode",currentNode);result.add("approvals",project.get("approvals"));
         if ("N37".equals(nodeId)) result.add("reviewTimeline",ReviewTimeline.from(project));
         var visuals=VisualCandidateService.inputs(project,nodeId);if(visuals!=null)result.add("visualInputs",visuals);
+        if("N27".equals(nodeId)){var castingReference=CastingReference.from(project);if(castingReference!=null)result.add("castingReference",castingReference);}
         if (Set.of("N12", "N24").contains(nodeId) && project.has("referenceVideo")) {
             result.add("referenceVideo", project.get("referenceVideo").deepCopy());
         }

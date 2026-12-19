@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory=$true)][string]$TextFile,
     [Parameter(Mandatory=$true)][string]$Output,
     [string]$Voice = '茉莉',

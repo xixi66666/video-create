@@ -827,6 +827,9 @@ export async function speechVoiceRequest<T=any>(body:object,fetcher:(url:string,
  const response=await fetcher(SPEECH_VOICE_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
  let result:any=null
  try{result=await response.json()}catch{}
- if(!response.ok)throw new Error(typeof result?.message==='string'&&result.message?result.message:'配音服务请求失败')
+ if(!response.ok){
+  const message=typeof result?.message==='string'&&result.message?result.message:'配音服务请求失败'
+  throw Object.assign(new Error(message),{status:response.status})
+ }
  return result?.data as T
 }

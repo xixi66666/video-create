@@ -529,6 +529,8 @@ public class WorkspaceService {
             }
             // 保存个人素材库角色档案：新增 revision=0，更新按当前 revision 乐观锁递增，跨作品共享。
             case "SAVE_CHARACTER_PROFILE" -> CharacterProfileService.save(state,p,mapper);
+            // 保存项目级专家自动协作设置：严格类型、LIVE 显式确认与服务端门禁，只持久化四项设置，不含确认标记。
+            case "SET_EXPERT_AUTOMATION" -> ExpertAutomationSettings.apply(project(state,p),p);
             // 项目状态：ACTIVE/PAUSED/ABANDONED，非 ACTIVE 时多数写命令会被拒绝。
             case "SET_PROJECT_STATUS" -> setProjectStatus(state,p);
             // 保存节点草稿或产物（最核心的节点写路径，含完成校验）。
@@ -581,6 +583,8 @@ public class WorkspaceService {
     private JsonObject createProject(JsonObject s,JsonObject data){
         // 反过来注入流程快照与结果属于伪造，一律拒绝；只能由服务端按 ID 与版本解析。
         if(data.has("workflow")||data.has("workflowResults"))throw bad("不能直接提交工作流快照或结果");
+        // 新建作品可选仅 SMART FIXTURE 自动协作设置；缺省保持手动且不写入字段，失败在改动状态前抛出。
+        var expertAutomation=ExpertAutomationSettings.fromCreateProject(data);
         // id 规则与前端路由、文件引用保持一致；重复 id 直接拒绝而不是覆盖。
         var p=new JsonObject();String projectId=data.has("id")?required(data,"id",90):id("project");if(!projectId.matches("[a-zA-Z0-9_-]+"))throw bad("作品 ID 无效");if(find(s.getAsJsonArray("projects"),projectId)!=null)throw bad("作品 ID 已存在");
         // 解析可选工作流：必须同时给出 ID 与版本，预置/自建历史均可选，复制后与库解耦。
@@ -617,11 +621,14 @@ public class WorkspaceService {
         // 节点骨架来自 catalog.json：49 个节点全部初始化为 NOT_STARTED，依赖在执行时再快照。
         var nodes=new JsonObject();for(String key:definitions.keySet()){var n=new JsonObject();n.addProperty("status","NOT_STARTED");n.addProperty("draft","");n.addProperty("output","");n.addProperty("revision",0);n.add("dependencies",new JsonObject());nodes.add(key,n);}p.add("nodes",nodes);p.add("approvals",new JsonObject());p.add("bindings",new JsonObject());p.add("nodeBindings",new JsonObject());
         if(selectedWorkflow!=null){p.add("workflow",selectedWorkflow.deepCopy());p.add("workflowResults",new JsonObject());p.add("workflowHistory",new JsonObject());}
+        if(expertAutomation!=null)p.add("expertAutomation",expertAutomation);
         prepend(s,"projects",p);
         return p;
     }
     // 更新作品元信息：只处理请求里出现的字段，未出现的保持原值。
     private void updateProject(JsonObject s,JsonObject p){
+        // 自动协作设置只能经专用命令或新建作品校验写入，拒绝从通用项目更新注入。
+        if(p.has("expertAutomation")||p.has("confirmLive")||p.has("mode")||p.has("paused")||p.has("runMode")||p.has("maxRuns"))throw bad("自动协作设置须通过专用命令修改");
         var project=project(s,p);
         if(p.has("title"))project.addProperty("title",required(p,"title",100));
         if(p.has("brief"))project.addProperty("brief",optional(p,"brief",10000));
@@ -633,7 +640,10 @@ public class WorkspaceService {
     private void setProjectStatus(JsonObject s,JsonObject p){
         var project=project(s,p);String status=required(p,"status",20);
         if(!Set.of("ACTIVE","PAUSED","ABANDONED").contains(status))throw bad("项目状态无效");
+        boolean wasActive=active(project);
         project.addProperty("status",status);project.addProperty("updatedAt",now());
+        // 转为暂停/放弃，或从非活动状态恢复时，自动暂停已启用的 LIVE 自动协作；恢复 LIVE 仍须显式确认与开关校验。
+        if(!status.equals("ACTIVE")||!wasActive)ExpertAutomationSettings.pauseLiveForInactiveProject(project);
     }
     // 保存节点：complete=false 只存草稿；complete=true 需要满足全部业务前提才允许置为完成。
     private void saveNode(JsonObject s,JsonObject p){

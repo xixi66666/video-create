@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import ssl
+from datetime import datetime
 from pathlib import Path
 
 import pymysql
@@ -44,19 +45,43 @@ def parse_manifest(row):
     return manifest
 
 
+def _iso_timestamp(value):
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            parsed = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
+            return parsed.isoformat()
+        except ValueError:
+            return None
+    return None
+
+
 def list_roles():
     with connect() as db:
         with db.cursor() as cur:
             cur.execute("SELECT character_id,name,version,selected_candidate,manifest_json FROM voice_character ORDER BY created_at,character_id")
             records = cur.fetchall()
-            cur.execute("SELECT character_id,file_name FROM voice_audio WHERE kind=%s ORDER BY file_name", ("sample",))
+            cur.execute("SELECT character_id,file_name,created_at FROM voice_audio WHERE kind=%s ORDER BY created_at DESC,file_name DESC", ("sample",))
             samples = cur.fetchall()
     by_role = {}
     for sample in samples:
-        by_role.setdefault(sample["character_id"], []).append({"file": sample["file_name"]})
-    return [{"id": r["character_id"], "name": r["name"], "version": r["version"],
-             "selected": r["selected_candidate"], "clips": parse_manifest(r).get("clips", []),
-             "samples": by_role.get(r["character_id"], [])} for r in records]
+        created = _iso_timestamp(sample.get("created_at"))
+        entry = {"file": sample["file_name"]}
+        if created is not None:
+            entry["createdAt"] = created
+        by_role.setdefault(sample["character_id"], []).append((created is not None, created or "", entry["file"], entry))
+    roles = []
+    for r in records:
+        items = by_role.get(r["character_id"], [])
+        items.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        roles.append({"id": r["character_id"], "name": r["name"], "version": r["version"],
+                      "selected": r["selected_candidate"], "clips": parse_manifest(r).get("clips", []),
+                      "samples": [item[3] for item in items]})
+    return roles
 
 
 def get_record(db, role_id, lock=False):

@@ -282,14 +282,26 @@ onMounted(()=>window.addEventListener('beforeunload',unload));onBeforeUnmount(()
 </script>
 
 <template><div class="page-content video-workbench">
- <div class="page-heading"><div><h1>画面抽卡</h1><p>为主体内容和辅助画面抽取候选，选好后交给剪辑。</p></div><button class="btn primary" :disabled="!project" @click="editNeed()"><Icon name="Plus"/>新建画面需求</button></div>
- <div class="candidate-context"><label>作品<select v-model="projectId" aria-label="作品" @change="context"><option value="">选择作品</option><option v-for="p in store.state.projects" :key="p.id" :value="p.id">{{p.title}}</option></select></label><label>制作任务<select v-model="productionFilter" aria-label="制作任务筛选"><option value="">全部制作任务</option><option value="N27">主体内容 · N27</option><option value="N29">辅助画面 · N29</option><option value="UNASSIGNED">旧需求 · 待归类</option></select></label><label>查找画面需求<input v-model="search" placeholder="表情、开场、12 秒…"></label><p>画面需求归属视频制作任务；支持远程执行接口和手工导入。成片任意时间区间都可单独选片。</p></div>
- <div v-if="!project" class="empty-state"><Icon name="Images" :size="40"/><h2>先选择作品，再描述你想要的画面</h2><p>可以先选参考图，也可以直接优化视频中的某个时间区间。</p></div>
+ <header class="wb-heading">
+  <div class="wb-heading-main">
+   <p class="wb-kicker"><Icon name="Film" :size="13"/>视觉工作台</p>
+   <div class="wb-heading-line"><h1>画面抽卡</h1><span v-if="project" class="wb-summary"><b>{{workbench.needs.length}}</b> 个画面需求<i aria-hidden="true"></i>{{activePlacements.length}} 处已采用</span></div>
+   <p class="wb-subtitle">为主体内容和辅助画面抽取候选，选好后交给剪辑。</p>
+  </div>
+  <button class="btn primary" type="button" :disabled="!project" @click="editNeed()"><Icon name="Plus" :size="16"/>新建画面需求</button>
+ </header>
+ <section class="wb-context" aria-label="作品与制作任务">
+  <label class="wb-field">作品<select v-model="projectId" aria-label="作品" @change="context"><option value="">选择作品</option><option v-for="p in store.state.projects" :key="p.id" :value="p.id">{{p.title}}</option></select></label>
+  <label class="wb-field">制作任务<select v-model="productionFilter" aria-label="制作任务筛选"><option value="">全部制作任务</option><option value="N27">主体内容 · N27</option><option value="N29">辅助画面 · N29</option><option value="UNASSIGNED">旧需求 · 待归类</option></select></label>
+  <label class="wb-field">查找画面需求<span class="wb-search-wrap"><Icon name="Search" :size="15"/><input v-model="search" aria-label="查找画面需求" placeholder="表情、开场、12 秒…"></span></label>
+  <p class="wb-context-note">画面需求归属视频制作任务；支持远程执行接口和手工导入。成片任意时间区间都可单独选片。</p>
+ </section>
+ <div v-if="!project" class="empty-state"><span class="wb-empty-icon"><Icon name="Images" :size="28"/></span><h2>先选择作品，再描述你想要的画面</h2><p>可以先选参考图，也可以直接优化视频中的某个时间区间。</p></div>
  <template v-else>
   <section class="project-visual-tools" aria-label="作品级画面制作">
    <div class="project-tools-head">
-    <div><h2>作品角色与后期工具</h2><p>角色库、视频后期合成与视觉特效默认折叠，按需展开后再加载。</p></div>
-    <button class="btn" type="button" :aria-expanded="toolsOpen" @click="toolsOpen=!toolsOpen">{{toolsOpen?'收起作品角色与后期工具':'展开作品角色与后期工具'}}</button>
+    <div><h2><Icon name="UserRoundCheck" :size="17"/>作品角色与后期工具</h2><p>角色库、视频后期合成与视觉特效默认折叠，按需展开后再加载。</p></div>
+    <button class="btn" type="button" :aria-expanded="toolsOpen" @click="toolsOpen=!toolsOpen"><Icon :name="toolsOpen?'ChevronsUpDown':'SlidersHorizontal'" :size="15"/>{{toolsOpen?'收起作品角色与后期工具':'展开作品角色与后期工具'}}</button>
    </div>
    <div v-if="toolsOpen" class="project-tools-body">
     <VisualCharacterPanel :key="'characters-'+project.id" :project-id="project.id" :characters="projectCharacters" :candidates="workbench.candidates" :assets="store.state.assets" :urls="urls"/>
@@ -299,23 +311,127 @@ onMounted(()=>window.addEventListener('beforeunload',unload));onBeforeUnmount(()
     </div>
    </div>
   </section>
-  <p v-if="workbench.legacyAdoptions.length" class="candidate-notice">已保留旧版镜头、候选和采用历史；旧的整段采用未被猜测成时间区间，请按需要重新指定采用位置。</p>
-  <div class="candidate-layout"><aside class="shot-list" aria-label="画面需求列表"><h2>画面需求 <span>{{needs.length}}</span></h2><button v-for="n in needs" :key="n.id" :class="['shot-row',{active:n.id===need?.id}]" @click="chooseNeed(n.id)"><b>{{n.title}}</b><small>{{n.desiredStartMs!==undefined?seconds(n.desiredStartMs)+'–'+seconds(n.desiredEndMs)+' 秒':'位置待定 / 参考画面'}}</small></button></aside>
-   <section v-if="need" class="candidate-content"><div class="candidate-heading"><div><h2>{{need.title}}</h2><p>{{need.description||'先收集候选，再决定怎样使用。'}}</p><p>{{need.productionNodeId==='N27'?'主体内容 · N27':need.productionNodeId==='N29'?'辅助画面 · N29':'旧需求待归类，请编辑归属'}} · 采用 {{needPlacements.length}} 处</p></div><div class="heading-actions"><button class="btn" @click="editNeed(need)">编辑需求</button><button class="btn" :disabled="!!batches.length" @click="removeEmpty">删除空需求</button><button class="btn" @click="newBatch()">新建候选批次</button><button class="btn primary" :disabled="!batches.length" @click="newImport"><Icon name="Upload"/>导入候选</button></div></div>
-    <p v-if="coverageGaps.length" class="candidate-notice" role="status">已选视频未覆盖：<span v-for="gap in coverageGaps" :key="gap.startMs"> {{seconds(gap.startMs)}}–{{seconds(gap.endMs)}} 秒。</span> 可补抽动态镜头，或缩短目标时间。</p>
+  <p v-if="workbench.legacyAdoptions.length" class="candidate-notice"><Icon name="Info" :size="15"/><span>已保留旧版镜头、候选和采用历史；旧的整段采用未被猜测成时间区间，请按需要重新指定采用位置。</span></p>
+  <div class="candidate-layout">
+   <aside class="shot-list" aria-label="画面需求列表">
+    <div class="shot-list-head"><h2>画面需求 <span>{{needs.length}}</span></h2></div>
+    <div class="shot-list-items">
+     <button v-for="n in needs" :key="n.id" type="button" :class="['shot-row',{active:n.id===need?.id}]" :aria-current="n.id===need?.id?'true':undefined" @click="chooseNeed(n.id)"><b>{{n.title}}</b><small>{{n.desiredStartMs!==undefined?seconds(n.desiredStartMs)+'–'+seconds(n.desiredEndMs)+' 秒':'位置待定 / 参考画面'}}</small></button>
+     <p v-if="!needs.length" class="shot-list-empty">暂无匹配的画面需求。</p>
+    </div>
+   </aside>
+   <section v-if="need" class="candidate-content">
+    <div class="candidate-heading">
+     <div class="candidate-heading-main">
+      <div class="candidate-title-row"><h2>{{need.title}}</h2><span class="wb-pill">{{need.productionNodeId==='N27'?'主体内容 · N27':need.productionNodeId==='N29'?'辅助画面 · N29':'旧需求待归类'}}</span></div>
+      <p class="candidate-desc">{{need.description||'先收集候选，再决定怎样使用。'}}</p>
+      <div class="candidate-meta">
+       <span><Icon name="Images" :size="13"/>{{need.productionNodeId==='N27'?'主体内容 · N27':need.productionNodeId==='N29'?'辅助画面 · N29':'旧需求待归类，请编辑归属'}}</span>
+       <span><Icon name="CheckCircle2" :size="13"/>采用 {{needPlacements.length}} 处</span>
+       <span><Icon name="Boxes" :size="13"/>候选批次 {{batches.length}}</span>
+      </div>
+     </div>
+     <div class="heading-actions">
+      <button class="btn" type="button" @click="editNeed(need)"><Icon name="Pencil" :size="14"/>编辑需求</button>
+      <button class="btn" type="button" :disabled="!!batches.length" @click="removeEmpty"><Icon name="Trash2" :size="14"/>删除空需求</button>
+      <button class="btn" type="button" @click="newBatch()"><Icon name="Plus" :size="15"/>新建候选批次</button>
+      <button class="btn soft-accent" type="button" :disabled="!batches.length" @click="newImport"><Icon name="Upload" :size="15"/>导入候选</button>
+     </div>
+    </div>
+    <p v-if="coverageGaps.length" class="candidate-notice" role="status"><Icon name="AlertCircle" :size="15"/><span>已选视频未覆盖：<span v-for="gap in coverageGaps" :key="gap.startMs"> {{seconds(gap.startMs)}}–{{seconds(gap.endMs)}} 秒。</span> 可补抽动态镜头，或缩短目标时间。</span></p>
     <div v-if="localBatches.length > 1" class="candidate-filters"><label>本机抽卡批次<select v-model="localBatchId"><option value="">最新本机批次</option><option v-for="b in localBatches" :key="b.id" :value="b.id">{{b.modelSnapshot.name}} · {{b.prompt.slice(0,30)}}</option></select></label></div>
     <ComfyPanel v-if="need.productionNodeId&&localBatch" :key="project.id+localBatch.id" :project-id="project.id" :node-id="need.productionNodeId" :batch="localBatch" :reasons="localReasons"/>
-    <VisualGenerationPanel v-if="!localBatches.length||remoteBatches.length" :key="project.id+need.id" :project-id="project.id" :need="need" :batches="remoteBatches"/><div class="candidate-filters"><label>批次<select v-model="batchId" aria-label="批次"><option value="">全部批次</option><option v-for="(b,i) in batches" :key="b.id" :value="b.id">第 {{batches.length-i}} 批 · {{b.mediaKind==='IMAGE'?'图片':'视频'}} · {{b.modelSnapshot.name}}</option></select></label><label>状态<select v-model="filter" aria-label="候选状态"><option value="ALL">全部候选</option><option value="PENDING">待选</option><option value="KEPT">已保留</option><option value="REJECTED">已淘汰</option><option value="USED">正在使用</option></select></label></div>
-    <div v-if="compared.length" class="compare-panel"><div class="section-heading"><h3>候选对比 · {{compared.length}} / 2</h3><button class="text-link" @click="compare=[]">清空对比</button></div><div class="compare-grid"><article v-for="c in compared" :key="c.id"><VisualPreview :src="urls[c.id]??''" :kind="c.mediaKind" :label="asset(c)?.name??'候选'" @metadata="ms=>metadata(c.id,ms)"/><b>{{asset(c)?.name}}</b><p>{{c.mediaKind==='IMAGE'?'图片':'视频'}} · seed {{c.seed||'未记录'}}</p></article></div></div>
-<div class="video-candidate-grid"><article v-for="c in candidates" :key="c.id" :class="['video-candidate',{adopted:used(c)}]" :data-candidate-id="c.id"><VisualPreview :src="urls[c.id]??''" :kind="c.mediaKind" :label="asset(c)?.name??'候选'" @metadata="ms=>metadata(c.id,ms)"/><div class="candidate-description"><div class="candidate-name"><h3>{{asset(c)?.name}}</h3><span class="badge neutral">{{used(c)?'已用 '+used(c)+' 处':statusNames[c.status]}}</span></div><p>{{c.mediaKind==='IMAGE'?'图片':'视频'}} · {{batch(c)?.modelSnapshot.name}} · seed {{c.seed||'未记录'}} · {{c.costBasis==='RESERVED'?'预留 ':''}}¥{{money(c.costCents)}}<template v-if="c.costBasis==='RESERVED'">（待核账单）</template></p><p v-if="performanceSummary(batch(c))" class="candidate-performance">表演快照：{{performanceSummary(batch(c))}}</p><details><summary>提示词与生成记录</summary><p>{{batch(c)?.prompt}}</p><template v-if="batch(c)?.storyboardShot&&(batchPerformance(batch(c)).length||productionRows(batch(c)?.storyboardShot).length||specText(batch(c)?.storyboardShot,'startState')||specKeyShot(batch(c)?.storyboardShot))"><p><b>建立批次时的分镜快照 {{batch(c)?.storyboardShot?.id}} · 制作要求</b></p><p v-if="specKeyShot(batch(c)?.storyboardShot)" class="key-shot-end"><b>关键镜 · 结束画面（选片核对）</b>{{specText(batch(c)?.storyboardShot,'endState')||'未记录'}}</p><p v-if="specText(batch(c)?.storyboardShot,'startState')">起始画面：{{specText(batch(c)?.storyboardShot,'startState')}}</p><p v-for="row in productionRows(batch(c)?.storyboardShot)" :key="row.key">{{row.label}}：{{row.value}}</p><template v-if="batchPerformance(batch(c)).length"><p><b>表演要求（按记录顺序）</b></p><ol class="shot-performance"><li v-for="(entry,index) in batchPerformance(batch(c))" :key="index">人物：{{entry.actor}}；触发时机：{{entry.cue}}；可见动作：{{entry.action}}</li></ol></template></template><H3ReferenceSummary :batch="batch(c)" :candidate-names="candidateNames" :asset-names="assetNames" :fps="24"/><pre>{{JSON.stringify(batch(c)?.parameters,null,2)}}</pre><p class="file-checksum">SHA-256 {{c.sha256}}</p><a v-if="urls[c.id]" class="text-link" :href="urls[c.id]" :download="asset(c)?.name">下载原件</a><button class="text-link" @click="newBatch(c.batchId)">沿用设置建立下一批</button></details><div class="video-candidate-actions"><button class="btn" :aria-pressed="compare.includes(c.id)" @click="toggleCompare(c.id)">{{compare.includes(c.id)?'移出对比':'加入对比'}}</button><button class="btn" :disabled="store.saving||!!used(c)" @click="status(c,c.status==='KEPT'?'PENDING':'KEPT')">{{c.status==='KEPT'?'取消保留':'保留'}}</button><button class="btn" :disabled="store.saving||!!used(c)" @click="status(c,c.status==='REJECTED'?'PENDING':'REJECTED')">{{c.status==='REJECTED'?'恢复候选':'淘汰'}}</button><button class="btn primary" :disabled="store.saving||c.status==='REJECTED'" @click="requestAdopt(c)">选择采用范围</button><KitsuReviewPanel :project-id="project.id" :node-id="need?.productionNodeId||'N27'" kind="CANDIDATE" :source-id="c.id" :local-shot-id="need?.shotId||''" label="Kitsu 审片" compact /></div></div></article></div>
-    <div v-if="!candidates.length" class="empty-state"><Icon name="Images" :size="36"/><h3>为这幅画面积累选择</h3><p>新建图片或视频批次，导入候选后进行比较。</p></div>
-    <section v-if="needPlacements.length" class="placement-section"><h3>此需求的采用决定</h3><article v-for="p in needPlacements" :key="p.id" class="placement-row" :data-placement-id="p.id"><div class="placement-preview"><VisualPreview v-if="candidate(p)" :src="urls[p.candidateId]??''" :kind="candidate(p)!.mediaKind" :label="'采用片段 '+location(p)" :start-ms="p.sourceInMs" :end-ms="p.sourceOutMs"/></div><div><b>{{location(p)}}</b><p>{{candidate(p)?asset(candidate(p)!)?.name:''}}<span v-if="p.sourceInMs!==undefined"> · 取素材 {{seconds(p.sourceInMs)}}–{{seconds(p.sourceOutMs)}} 秒</span></p><p>{{p.reason}}</p><button class="text-link" @click="requestAdopt(candidate(p)!,p)">调整范围</button><button class="text-link danger-text" @click="requestRemove(p)">撤销采用</button></div></article></section>
+    <VisualGenerationPanel v-if="!localBatches.length||remoteBatches.length" :key="project.id+need.id" :project-id="project.id" :need="need" :batches="remoteBatches"/>
+    <div class="candidate-filters candidate-filter-bar">
+     <label>批次<select v-model="batchId" aria-label="批次"><option value="">全部批次</option><option v-for="(b,i) in batches" :key="b.id" :value="b.id">第 {{batches.length-i}} 批 · {{b.mediaKind==='IMAGE'?'图片':'视频'}} · {{b.modelSnapshot.name}}</option></select></label>
+     <label>状态<select v-model="filter" aria-label="候选状态"><option value="ALL">全部候选</option><option value="PENDING">待选</option><option value="KEPT">已保留</option><option value="REJECTED">已淘汰</option><option value="USED">正在使用</option></select></label>
+     <span class="candidate-count"><Icon name="Images" :size="14"/>当前显示 {{candidates.length}} 条</span>
+    </div>
+    <div v-if="compared.length" class="compare-panel">
+     <div class="section-heading"><div><h3>候选对比 · {{compared.length}} / 2</h3><p class="section-sub">并排核对表情、动作与构图后再决定采用。</p></div><button class="text-link" type="button" @click="compare=[]">清空对比</button></div>
+     <div class="compare-grid">
+      <article v-for="c in compared" :key="c.id">
+       <VisualPreview :src="urls[c.id]??''" :kind="c.mediaKind" :label="asset(c)?.name??'候选'" @metadata="ms=>metadata(c.id,ms)"/>
+       <b>{{asset(c)?.name}}</b>
+       <p>{{c.mediaKind==='IMAGE'?'图片':'视频'}} · seed {{c.seed||'未记录'}}</p>
+      </article>
+     </div>
+    </div>
+    <div class="video-candidate-grid">
+     <article v-for="c in candidates" :key="c.id" :class="['video-candidate',{adopted:used(c)}]" :data-candidate-id="c.id">
+      <div class="candidate-stage">
+       <VisualPreview :src="urls[c.id]??''" :kind="c.mediaKind" :label="asset(c)?.name??'候选'" @metadata="ms=>metadata(c.id,ms)"/>
+       <span class="candidate-media-tag"><Icon :name="c.mediaKind==='VIDEO'?'Film':'Image'" :size="12"/>{{c.mediaKind==='IMAGE'?'图片':'视频'}}</span>
+      </div>
+      <div class="candidate-description">
+       <div class="candidate-name"><h3>{{asset(c)?.name}}</h3><span :class="['badge',used(c)?'success':c.status==='REJECTED'?'warning':c.status==='KEPT'?'accent':'neutral']">{{used(c)?'已用 '+used(c)+' 处':statusNames[c.status]}}</span></div>
+       <p>{{c.mediaKind==='IMAGE'?'图片':'视频'}} · {{batch(c)?.modelSnapshot.name}} · seed {{c.seed||'未记录'}} · {{c.costBasis==='RESERVED'?'预留 ':''}}¥{{money(c.costCents)}}<template v-if="c.costBasis==='RESERVED'">（待核账单）</template></p>
+       <p v-if="performanceSummary(batch(c))" class="candidate-performance">表演快照：{{performanceSummary(batch(c))}}</p>
+       <details>
+        <summary>提示词与生成记录</summary>
+        <div class="candidate-details">
+         <p>{{batch(c)?.prompt}}</p>
+         <template v-if="batch(c)?.storyboardShot&&(batchPerformance(batch(c)).length||productionRows(batch(c)?.storyboardShot).length||specText(batch(c)?.storyboardShot,'startState')||specKeyShot(batch(c)?.storyboardShot))">
+          <p><b>建立批次时的分镜快照 {{batch(c)?.storyboardShot?.id}} · 制作要求</b></p>
+          <p v-if="specKeyShot(batch(c)?.storyboardShot)" class="key-shot-end"><b>关键镜 · 结束画面（选片核对）</b>{{specText(batch(c)?.storyboardShot,'endState')||'未记录'}}</p>
+          <p v-if="specText(batch(c)?.storyboardShot,'startState')">起始画面：{{specText(batch(c)?.storyboardShot,'startState')}}</p>
+          <p v-for="row in productionRows(batch(c)?.storyboardShot)" :key="row.key">{{row.label}}：{{row.value}}</p>
+          <template v-if="batchPerformance(batch(c)).length">
+           <p><b>表演要求（按记录顺序）</b></p>
+           <ol class="shot-performance"><li v-for="(entry,index) in batchPerformance(batch(c))" :key="index">人物：{{entry.actor}}；触发时机：{{entry.cue}}；可见动作：{{entry.action}}</li></ol>
+          </template>
+         </template>
+         <H3ReferenceSummary :batch="batch(c)" :candidate-names="candidateNames" :asset-names="assetNames" :fps="24"/>
+         <pre>{{JSON.stringify(batch(c)?.parameters,null,2)}}</pre>
+         <p class="file-checksum">SHA-256 {{c.sha256}}</p>
+         <div class="candidate-detail-links">
+          <a v-if="urls[c.id]" class="text-link" :href="urls[c.id]" :download="asset(c)?.name"><Icon name="Download" :size="13"/>下载原件</a>
+          <button class="text-link" type="button" @click="newBatch(c.batchId)"><Icon name="RotateCcw" :size="13"/>沿用设置建立下一批</button>
+         </div>
+        </div>
+       </details>
+      </div>
+      <div class="video-candidate-actions">
+       <div class="candidate-secondary-actions">
+        <button class="btn subtle" type="button" :aria-pressed="compare.includes(c.id)" @click="toggleCompare(c.id)"><Icon name="PanelsTopLeft" :size="14"/>{{compare.includes(c.id)?'移出对比':'加入对比'}}</button>
+        <button class="btn subtle" type="button" :disabled="store.saving||!!used(c)" @click="status(c,c.status==='KEPT'?'PENDING':'KEPT')"><Icon :name="c.status==='KEPT'?'RotateCcw':'Check'" :size="14"/>{{c.status==='KEPT'?'取消保留':'保留'}}</button>
+        <button class="btn subtle danger" type="button" :disabled="store.saving||!!used(c)" @click="status(c,c.status==='REJECTED'?'PENDING':'REJECTED')"><Icon :name="c.status==='REJECTED'?'RotateCcw':'Trash2'" :size="14"/>{{c.status==='REJECTED'?'恢复候选':'淘汰'}}</button>
+       </div>
+       <div class="candidate-primary-actions">
+        <button class="btn primary" type="button" :disabled="store.saving||c.status==='REJECTED'" @click="requestAdopt(c)"><Icon name="CheckCircle2" :size="15"/>选择采用范围</button>
+        <KitsuReviewPanel :project-id="project.id" :node-id="need?.productionNodeId||'N27'" kind="CANDIDATE" :source-id="c.id" :local-shot-id="need?.shotId||''" label="Kitsu 审片" compact/>
+       </div>
+      </div>
+     </article>
+    </div>
+    <div v-if="!candidates.length" class="empty-state"><span class="wb-empty-icon"><Icon name="Images" :size="26"/></span><h3>为这幅画面积累选择</h3><p>新建图片或视频批次，导入候选后进行比较。</p></div>
+    <section v-if="needPlacements.length" class="placement-section">
+     <div class="section-heading"><div><h3>此需求的采用决定</h3><p class="section-sub">采用只记录方案和采用范围，不会直接渲染成片或完成制作步骤。</p></div><span class="wb-pill">{{needPlacements.length}} 处使用中</span></div>
+     <div class="placement-list">
+      <article v-for="p in needPlacements" :key="p.id" class="placement-row" :data-placement-id="p.id">
+       <div class="placement-preview"><VisualPreview v-if="candidate(p)" :src="urls[p.candidateId]??''" :kind="candidate(p)!.mediaKind" :label="'采用片段 '+location(p)" :start-ms="p.sourceInMs" :end-ms="p.sourceOutMs"/></div>
+       <div class="placement-body">
+        <div class="placement-title"><b>{{location(p)}}</b><span class="badge success">使用中</span></div>
+        <p>{{candidate(p)?asset(candidate(p)!)?.name:''}}<span v-if="p.sourceInMs!==undefined"> · 取素材 {{seconds(p.sourceInMs)}}–{{seconds(p.sourceOutMs)}} 秒</span></p>
+        <p class="placement-reason">{{p.reason}}</p>
+        <div class="placement-actions">
+         <button class="btn subtle" type="button" @click="requestAdopt(candidate(p)!,p)"><Icon name="Pencil" :size="13"/>调整范围</button>
+         <button class="btn subtle danger" type="button" @click="requestRemove(p)"><Icon name="Trash2" :size="13"/>撤销采用</button>
+        </div>
+       </div>
+      </article>
+     </div>
+    </section>
     <details v-if="history.length" class="adoption-history"><summary>采用历史 · {{history.length}} 条</summary><article v-for="p in history" :key="p.id"><b>{{p.active?'使用中':p.supersededBy?'已替换':'已撤销'}} · {{location(p)}}</b><p>{{p.reason}}</p><p v-if="p.removeReason">撤销原因：{{p.removeReason}}</p></article></details>
-   </section><section v-else class="empty-state"><Icon name="Images" :size="40"/><h2>从你想改善的画面开始</h2><p>例如人物表情、开场氛围，或成片第 12～15 秒。</p></section>
+   </section>
+   <section v-else class="empty-state"><span class="wb-empty-icon"><Icon name="Images" :size="28"/></span><h2>从你想改善的画面开始</h2><p>例如人物表情、开场氛围，或成片第 12～15 秒。</p></section>
   </div>
-  <section v-if="activePlacements.length" class="project-plan"><div class="section-heading"><div><h2>作品画面采用方案</h2><p>已记录素材与区间，尚未渲染为新成片。</p></div><button class="btn" @click="exportPlan"><Icon name="Download"/>导出采用方案</button></div><div class="plan-scroll"><table><thead><tr><th>画面需求</th><th>采用位置 / 用途</th><th>素材范围</th><th>候选</th></tr></thead><tbody><tr v-for="p in activePlacements" :key="p.id"><td>{{workbench.needs.find(n=>n.id===p.needId)?.title}}</td><td>{{location(p)}}</td><td>{{p.sourceInMs===undefined?'图片':seconds(p.sourceInMs)+'–'+seconds(p.sourceOutMs)+' 秒'}}</td><td>{{candidate(p)?asset(candidate(p)!)?.name:''}}</td></tr></tbody></table></div></section>
-  <details v-if="workbench.legacyAdoptions.length" class="adoption-history"><summary>旧版整段采用归档 · {{workbench.legacyAdoptions.length}} 条</summary><pre>{{JSON.stringify(workbench.legacyAdoptions,null,2)}}</pre></details>
+  <section v-if="activePlacements.length" class="project-plan">
+   <div class="section-heading"><div><h2>作品画面采用方案</h2><p>已记录素材与区间，尚未渲染为新成片。</p></div><button class="btn" type="button" @click="exportPlan"><Icon name="Download" :size="15"/>导出采用方案</button></div>
+   <div class="plan-scroll"><table><thead><tr><th>画面需求</th><th>采用位置 / 用途</th><th>素材范围</th><th>候选</th></tr></thead><tbody><tr v-for="p in activePlacements" :key="p.id"><td>{{workbench.needs.find(n=>n.id===p.needId)?.title}}</td><td>{{location(p)}}</td><td>{{p.sourceInMs===undefined?'图片':seconds(p.sourceInMs)+'–'+seconds(p.sourceOutMs)+' 秒'}}</td><td>{{candidate(p)?asset(candidate(p)!)?.name:''}}</td></tr></tbody></table></div>
+  </section>
  </template>
+ <details v-if="workbench.legacyAdoptions.length" class="adoption-history"><summary>旧版整段采用归档 · {{workbench.legacyAdoptions.length}} 条</summary><pre>{{JSON.stringify(workbench.legacyAdoptions,null,2)}}</pre></details>
  <Dialog :open="needOpen" :title="editingNeed?'编辑画面需求':'新建画面需求'" @close="needOpen=false"><form class="form-stack" @submit.prevent="saveNeed"><label>画面需求名称<input v-model="title" required maxlength="120" placeholder="例如：第 12 秒的人物表情"></label><label>画面描述<textarea v-model="description" maxlength="10000" rows="3"/></label><label class="checkbox-label"><input v-model="stillShot" type="checkbox">有意静止（如标题卡）</label><label class="checkbox-label"><input v-model="hasRange" type="checkbox">已确定成片中的目标时间范围</label><div v-if="hasRange" class="form-row"><label>目标起点（秒）<input v-model.number="desiredStart" type="number" min="0" step="0.001" required></label><label>目标终点（秒）<input v-model.number="desiredEnd" type="number" min="0.001" step="0.001" required></label></div><label>所属制作任务<select v-model="productionNodeId" aria-label="所属制作任务"><option value="N27">主体内容 · N27</option><option value="N29">辅助画面 · N29</option></select></label><label>分镜编号（可选）<input v-model="shotId" list="storyboard-shot-ids" maxlength="100" placeholder="不按分镜组织时留空"><datalist id="storyboard-shot-ids"><option v-for="shot in storyboard" :key="shot.id" :value="shot.id">{{shot.action}}</option></datalist></label><div class="dialog-actions"><button class="btn primary" :disabled="store.saving">保存画面需求</button></div></form></Dialog>
  <Dialog :open="batchOpen" title="新建候选批次" @close="batchOpen=false"><form class="form-stack" @submit.prevent="saveBatch"><label>候选类型<select v-model="batchKind" aria-label="候选类型"><option value="VIDEO">视频片段</option><option value="IMAGE">图片 / 参考帧</option></select></label><template v-if="need?.shotId">
  <p v-if="!batchShot" role="alert">{{storyboardIssue || '请在 N24 核对这个分镜编号。'}}</p>
@@ -387,6 +503,267 @@ onMounted(()=>window.addEventListener('beforeunload',unload));onBeforeUnmount(()
 </div></template>
 
 <style scoped>
-.video-workbench{color:#293245}.candidate-context{display:grid;grid-template-columns:minmax(180px,1fr) minmax(160px,1fr) 1.5fr;gap:20px;align-items:end;margin-bottom:28px}.candidate-context label,.candidate-filters label,.existing-assets label{display:grid;gap:8px;font-size:13px}.video-workbench select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:7px;background:#fff;padding:10px;min-width:0;max-width:100%}.candidate-context p,.candidate-heading p{font-size:13px;line-height:1.7;color:#555d6c;margin:0}.candidate-hint{font-size:12px;line-height:1.7;color:#555d6c;margin:0}.candidate-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:28px}.shot-list h2{font-size:15px;margin:0 0 15px}.shot-list h2 span{font-size:12px;color:#555d6c;margin-left:6px}.shot-list>p{font-size:13px;color:#555d6c;line-height:1.7}.shot-row{display:block;width:100%;padding:14px;text-align:left;border:1px solid transparent;border-radius:8px;background:transparent;color:inherit;cursor:pointer;margin-bottom:6px;overflow-wrap:anywhere}.shot-row b{font-size:13px;font-weight:500}.shot-row small{display:block;font-size:12px;color:#555d6c;margin-top:7px}.shot-row.active{background:#eeedfc;border-color:#b7b3ed}.candidate-content{min-width:0}.candidate-heading{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:20px}.candidate-heading h2{font-size:22px;margin-bottom:7px;overflow-wrap:anywhere}.candidate-filters{display:flex;flex-wrap:wrap;gap:16px;margin:20px 0}.candidate-filters label{min-width:160px}.candidate-notice{padding:13px 16px;background:#f7f1e8;color:#754b22;border-radius:8px;font-size:13px;line-height:1.7}.project-visual-tools{border:1px solid var(--line);border-radius:12px;background:#fff;padding:14px 16px;margin-bottom:24px}.project-tools-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}.project-tools-head h2{margin:0 0 4px;font-size:16px}.project-tools-head p{font-size:12px;line-height:1.6;color:#555d6c;margin:0}.project-tools-body{min-width:0;margin-top:14px}.project-tool-mounts{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:16px;min-width:0}.project-tool-mounts>:deep(*){min-width:0;max-width:100%;width:100%;box-sizing:border-box;overflow-wrap:anywhere;word-break:break-word}.project-tool-mounts :deep(.video-post-panel),.project-tool-mounts :deep(.vfx-panel),.project-tool-mounts :deep(.visual-effects-panel){min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;word-break:break-word}.project-tool-mounts :deep(.video-post-panel *),.project-tool-mounts :deep(.vfx-panel *),.project-tool-mounts :deep(.visual-effects-panel *){min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;word-break:break-word}.project-tool-mounts :deep(.vp-table),.project-tool-mounts :deep(table){width:100%;table-layout:fixed}.project-tool-mounts :deep(.btn){max-width:100%;white-space:normal}.project-tool-mounts :deep(code){overflow-wrap:anywhere;word-break:break-all}.video-candidate-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-bottom:26px}.video-candidate{border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden;min-width:0}.video-candidate.adopted{border-color:#69876e}.candidate-preview{background:#20242c;aspect-ratio:16/9;display:grid;place-items:center}.candidate-preview video,.compare-grid video{display:block;width:100%;height:100%;max-height:300px;object-fit:contain;background:#20242c}.preview-error{color:#f0f1f5;text-align:center;font-size:13px;padding:16px}.candidate-description{padding:17px}.candidate-name{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.candidate-name h3{font-size:14px;margin:0;overflow-wrap:anywhere}.candidate-name .badge{flex-shrink:0}.candidate-description p,.compare-grid p{font-size:13px;line-height:1.7;color:#555d6c;margin:10px 0;overflow-wrap:anywhere}.candidate-description summary,.adoption-history summary,.existing-assets summary{font-size:13px;cursor:pointer;line-height:1.7}.candidate-description pre,.adoption-history pre{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;background:#f7f8fa;padding:12px;border-radius:6px}.file-checksum{font-size:12px!important;word-break:break-all}.video-candidate-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:15px}.video-candidate-actions .btn{font-size:12px;padding:8px 10px}.video-candidate-actions .btn[aria-pressed=true]{background:#eeedfc;border-color:#6261da}.compare-panel{padding:18px;background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:22px}.compare-panel h3{font-size:15px}.compare-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.compare-grid article{min-width:0}.compare-grid video{aspect-ratio:16/9}.compare-grid b{display:block;font-size:13px;margin-top:10px;overflow-wrap:anywhere}.adoption-history{margin:20px 0}.adoption-history article{padding:15px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.7}.existing-assets{border-top:1px solid var(--line);margin-top:20px;padding-top:16px}.existing-assets label{margin:12px 0}.import-results{max-height:180px;overflow:auto;font-size:13px;line-height:1.7;overflow-wrap:anywhere}.shot-row:focus-visible{outline:2px solid #6261da;outline-offset:2px}@media(max-width:1100px){.candidate-layout{grid-template-columns:180px minmax(0,1fr)}.candidate-heading{flex-direction:column}.candidate-context{grid-template-columns:1fr 1fr}.candidate-context p{grid-column:1/-1}.video-candidate-grid{grid-template-columns:1fr}}@media(max-width:700px){.candidate-layout{grid-template-columns:1fr;gap:18px}.shot-list{display:flex;gap:8px;overflow:auto;padding-bottom:8px}.shot-list h2{align-self:center;flex-shrink:0;margin:0}.shot-row{min-width:150px;width:170px;flex-shrink:0}.candidate-context{grid-template-columns:1fr;gap:12px}.compare-grid{grid-template-columns:1fr}.candidate-heading .heading-actions{flex-direction:row;flex-wrap:wrap}.candidate-filters label{flex:1;min-width:130px}.candidate-name{flex-wrap:wrap}}
-.candidate-context input{font:inherit;padding:10px;border:1px solid var(--line);border-radius:7px;min-width:0}.consumer-options{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-height:190px;overflow:auto;margin-top:12px}.placement-section{margin:24px 0}.placement-section h3{font-size:16px}.placement-row{display:grid;grid-template-columns:200px 1fr;gap:18px;padding:18px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.7}.placement-row .text-link{margin-right:15px}.placement-preview{min-width:0}.project-plan{margin-top:32px;padding-top:24px;border-top:1px solid var(--line)}.project-plan h2{font-size:18px}.project-plan p{font-size:13px;color:#555d6c}.plan-scroll{overflow:auto}.project-plan table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}.project-plan th,.project-plan td{padding:12px;border-bottom:1px solid var(--line);min-width:110px;overflow-wrap:anywhere}.project-plan th{font-weight:500}.adoption-history pre{max-height:300px;overflow:auto}.compare-grid :deep(.visual-preview){height:auto;max-height:none}.shot-performance{margin:8px 0 0 18px;padding:0;font-size:12px;line-height:1.7}.shot-performance li{margin:4px 0}.candidate-performance{font-size:11px!important;line-height:1.7;color:#5d6473!important;background:#f4f5fa;border-radius:6px;padding:7px 9px;margin-top:6px!important}.key-shot-end{display:grid;gap:3px;padding:9px 11px;border:1px solid #d9b36c;border-radius:7px;background:#fff8e8;color:#6f4d12;font-size:12px;line-height:1.7}.key-shot-end b{font-size:11px;color:#9a5b1f}@media(max-width:700px){.placement-row{grid-template-columns:1fr}.consumer-options{grid-template-columns:1fr}.candidate-heading .heading-actions{display:flex}.project-plan .section-heading{align-items:flex-start;gap:12px}}
+.video-workbench{max-width:1440px;margin:0 auto;padding-top:18px;padding-bottom:56px;font-size:14px;color:var(--ink,#18213D);min-width:0}
+.video-workbench *{min-width:0}
+.video-workbench h1,.video-workbench h2,.video-workbench h3,.video-workbench h4{margin:0;color:var(--ink,#18213D)}
+
+.wb-heading{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;margin-bottom:16px;min-width:0}
+.wb-heading-main{flex:1;min-width:0}
+.wb-kicker{display:inline-flex;align-items:center;gap:6px;margin:0 0 3px;font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--accent,#5146E5)}
+.wb-heading-line{display:flex;align-items:baseline;gap:6px 12px;flex-wrap:wrap;min-width:0}
+.wb-heading h1{margin:0;font-size:26px;line-height:1.25;letter-spacing:-.02em;font-weight:650;color:var(--ink,#18213D)}
+.wb-summary{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;line-height:1.4;color:var(--muted,#596781)}
+.wb-summary b{font-size:14px;font-weight:700;color:var(--ink,#18213D);font-variant-numeric:tabular-nums}
+.wb-summary i{display:inline-block;width:3px;height:3px;border-radius:50%;background:#B7BED0}
+.wb-subtitle{margin:4px 0 0;font-size:13px;line-height:1.55;color:var(--muted,#596781);max-width:760px}
+
+.video-workbench .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;margin:0;padding:0 14px;border:1px solid #DCE1EC;border-radius:10px;background:var(--surface,#fff);color:#2B3350;font-size:14px;font-weight:600;line-height:1.2;white-space:nowrap;cursor:pointer;box-shadow:none;transform:none;transition:background .15s,border-color .15s,box-shadow .15s,color .15s}
+.video-workbench .btn svg{flex:none}
+.video-workbench .btn:hover:not(:disabled){background:#F5F6FB;border-color:#C7CDDE;transform:none}
+.video-workbench .btn.primary{background:var(--accent,#5146E5);border-color:var(--accent,#5146E5);color:#fff;box-shadow:0 4px 12px rgba(81,70,229,.2)}
+.video-workbench .btn.primary:hover:not(:disabled){background:#4338D1;border-color:#4338D1}
+.video-workbench .btn.primary:disabled{box-shadow:none}
+.video-workbench .btn.soft-accent{background:var(--soft,#EEEDFF);border-color:#D5D1FB;color:#3B30C7}
+.video-workbench .btn.soft-accent:hover:not(:disabled){background:#E4E1FF;border-color:#C4BEF7}
+.video-workbench .btn.subtle{min-height:36px;padding:0 11px;font-size:13px;font-weight:500;background:#F7F8FC;border-color:#E3E7F1;color:#3A4360}
+.video-workbench .btn.subtle:hover:not(:disabled){background:#EEF0F8;border-color:#D4DAE8}
+.video-workbench .btn.danger{color:#A23D34}
+.video-workbench .btn.danger:hover:not(:disabled){background:#FFF3EF;border-color:#F2CFC6}
+.video-workbench .btn:focus-visible,.video-workbench .text-link:focus-visible,.video-workbench .shot-row:focus-visible,.video-workbench summary:focus-visible{outline:2px solid var(--accent,#5146E5);outline-offset:2px}
+.video-workbench .btn:disabled,.video-workbench .text-link:disabled{opacity:.48;cursor:not-allowed}
+.video-workbench .text-link{display:inline-flex;align-items:center;gap:5px;min-height:32px;margin:0;padding:0 2px;border:0;border-radius:4px;background:none;color:var(--accent,#5146E5);font-size:13px;font-weight:500;line-height:1.4;cursor:pointer;text-decoration:none}
+.video-workbench .text-link:hover{color:#3B30C7;text-decoration:underline}
+.video-workbench select,.video-workbench input:not([type=checkbox]):not([type=radio]),.video-workbench textarea{width:100%;min-width:0;max-width:100%;min-height:40px;padding:9px 12px;border:1px solid #D9DEEB;border-radius:10px;background:var(--surface,#fff);color:#1E2540;font:inherit;font-size:14px;line-height:1.5;box-sizing:border-box;box-shadow:none;transition:border-color .15s,box-shadow .15s}
+.video-workbench select{padding-right:30px}
+.video-workbench textarea{resize:vertical;line-height:1.65}
+.video-workbench select:focus,.video-workbench input:focus,.video-workbench textarea:focus{outline:none;border-color:var(--accent,#5146E5);box-shadow:0 0 0 3px rgba(81,70,229,.14)}
+.video-workbench input::placeholder,.video-workbench textarea::placeholder{color:#8A92A6}
+.video-workbench input:disabled,.video-workbench select:disabled,.video-workbench textarea:disabled{background:#F5F6FA;color:#8A92A6}
+
+.wb-context{display:grid;grid-template-columns:minmax(160px,1fr) minmax(160px,1fr) minmax(180px,1.2fr);gap:12px 16px;align-items:end;padding:16px;margin-bottom:16px;border:1px solid var(--line,#DFE5F0);border-radius:var(--radius,14px);background:var(--surface,#fff);min-width:0}
+.wb-field{display:grid;gap:6px;min-width:0;font-size:12px;font-weight:600;color:#2B3350}
+.wb-search-wrap{position:relative;display:flex;align-items:center;min-width:0}
+.wb-search-wrap>svg{position:absolute;left:12px;color:#8A93A6;pointer-events:none}
+.wb-search-wrap input{padding-left:34px}
+.wb-context-note{grid-column:1/-1;margin:0;font-size:12px;line-height:1.55;color:var(--muted,#596781)}
+
+.project-visual-tools{display:grid;gap:12px;margin-bottom:16px;min-width:0}
+.project-tools-head{display:flex;justify-content:space-between;align-items:center;gap:12px 16px;flex-wrap:wrap;min-width:0;padding:12px 16px;border:1px solid var(--line,#DFE5F0);border-radius:var(--radius,14px);background:var(--surface,#fff)}
+.project-tools-head>div{flex:1 1 260px;min-width:0}
+.project-tools-head h2{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:16px;font-weight:650;color:var(--ink,#18213D)}
+.project-tools-head h2 svg{color:var(--accent,#5146E5);flex:none}
+.project-tools-head p{margin:0;font-size:12px;line-height:1.55;color:var(--muted,#596781)}
+.project-tools-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
+.project-tool-mounts{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+
+.candidate-notice{display:flex;align-items:flex-start;gap:8px;margin:0 0 12px;padding:10px 12px;border:1px solid #F0D9AE;border-radius:10px;background:#FFF8E8;color:#7A4E12;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.candidate-notice>svg{flex:none;margin-top:2px}
+.candidate-notice>span{min-width:0}
+
+.candidate-layout{display:grid;grid-template-columns:236px minmax(0,1fr);gap:20px;align-items:start;min-width:0}
+.shot-list{position:sticky;top:16px;display:grid;gap:6px;min-width:0;max-height:calc(100vh - 32px);overflow:auto;padding:12px;border:1px solid var(--line,#DFE5F0);border-radius:var(--radius,14px);background:var(--surface,#fff)}
+.shot-list-head{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 4px}
+.shot-list h2{display:flex;align-items:center;gap:6px;margin:0;font-size:14px;font-weight:650;color:var(--ink,#18213D)}
+.shot-list h2 span{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--soft,#EEEDFF);color:var(--accent,#5146E5);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.shot-list-items{display:grid;gap:4px;min-width:0}
+.shot-row{display:grid;gap:4px;width:100%;padding:10px 12px;text-align:left;border:1px solid transparent;border-radius:10px;background:transparent;color:inherit;cursor:pointer;overflow-wrap:anywhere;transition:background .15s,border-color .15s}
+.shot-row b{font-size:13px;font-weight:600;line-height:1.4;color:#2B3350}
+.shot-row small{font-size:12px;line-height:1.4;color:var(--muted,#596781)}
+.shot-row:hover{background:#F6F7FC}
+.shot-row.active{background:var(--soft,#EEEDFF);border-color:#D6D2FA}
+.shot-row.active b{color:#3B30C7}
+.shot-list-empty{margin:0;padding:10px 8px;font-size:12px;line-height:1.55;color:var(--muted,#596781)}
+
+.candidate-content{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.candidate-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px 16px;flex-wrap:wrap;padding:16px 18px;border:1px solid var(--line,#DFE5F0);border-radius:var(--radius,14px);background:var(--surface,#fff);min-width:0}
+.candidate-heading-main{flex:1 1 280px;min-width:0}
+.candidate-title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.candidate-heading h2{margin:0;font-size:20px;font-weight:650;line-height:1.35;letter-spacing:-.01em;color:var(--ink,#18213D);overflow-wrap:anywhere}
+.wb-pill{display:inline-flex;align-items:center;gap:5px;flex:none;padding:3px 9px;border-radius:999px;background:#F1F3F9;color:#4A536A;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap}
+.candidate-desc{margin:6px 0 0;font-size:13px;line-height:1.6;color:var(--muted,#596781);overflow-wrap:anywhere}
+.candidate-meta{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;margin-top:10px;font-size:12px;line-height:1.45;color:#55607A}
+.candidate-meta span{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow-wrap:anywhere}
+.candidate-meta svg{color:#7B849B;flex:none}
+.candidate-heading .heading-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:0 1 auto}
+
+.candidate-filters{display:flex;flex-wrap:wrap;align-items:end;gap:10px 14px;padding:12px 14px;border:1px solid var(--line,#DFE5F0);border-radius:12px;background:var(--surface,#fff);min-width:0}
+.candidate-filters label{display:grid;gap:5px;min-width:150px;flex:1 1 160px;max-width:290px;font-size:12px;font-weight:600;color:#2B3350}
+.candidate-filters select{min-height:38px;padding:7px 30px 7px 10px;font-size:13px}
+.candidate-filter-bar{align-items:end}
+.candidate-count{display:inline-flex;align-items:center;gap:6px;margin-left:auto;padding-bottom:9px;font-size:12px;line-height:1.4;color:var(--muted,#596781);white-space:nowrap}
+.candidate-count svg{flex:none;color:#7B849B}
+
+.section-heading{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;min-width:0}
+.section-heading h2,.section-heading h3{margin:0;font-size:16px;font-weight:650;color:var(--ink,#18213D)}
+.section-sub{margin:4px 0 0;font-size:12px;line-height:1.55;color:var(--muted,#596781);overflow-wrap:anywhere}
+
+.compare-panel{padding:14px 16px;border:1px solid var(--line,#DFE5F0);border-radius:var(--radius,14px);background:var(--surface,#fff);min-width:0}
+.compare-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.compare-grid article{display:grid;gap:6px;min-width:0;padding:10px;border:1px solid #E6EAF3;border-radius:12px;background:#FAFBFE}
+.compare-grid b{font-size:13px;font-weight:600;color:var(--ink,#18213D);overflow-wrap:anywhere}
+.compare-grid p{margin:0;font-size:12px;line-height:1.5;color:var(--muted,#596781);overflow-wrap:anywhere}
+.compare-grid :deep(.visual-preview){height:auto;max-height:none;aspect-ratio:16/9}
+
+.video-candidate-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,282px),1fr));gap:16px;align-items:stretch;min-width:0}
+.video-candidate{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line,#DFE5F0);border-radius:var(--radius,14px);background:var(--surface,#fff);overflow:hidden;box-shadow:0 1px 2px rgba(24,33,61,.04);transition:border-color .15s,box-shadow .15s}
+.video-candidate:hover{border-color:#CDD5E6;box-shadow:0 6px 18px rgba(24,33,61,.06)}
+.video-candidate.adopted{border-color:#B9DCCF;box-shadow:0 0 0 1px rgba(8,119,93,.08)}
+.candidate-stage{position:relative;background:#0F1628;min-width:0;line-height:0}
+.candidate-stage :deep(.visual-preview){border-radius:0;aspect-ratio:16/9;max-height:260px}
+.candidate-media-tag{position:absolute;top:10px;left:10px;display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;background:rgba(15,22,40,.72);border:1px solid rgba(255,255,255,.14);color:#F2F4FB;font-size:12px;font-weight:600;line-height:1.4;pointer-events:none;backdrop-filter:blur(4px)}
+.candidate-description{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 14px 0;min-width:0}
+.candidate-name{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
+.candidate-name h3{margin:0;font-size:14px;font-weight:650;line-height:1.4;color:var(--ink,#18213D);overflow-wrap:anywhere}
+.video-workbench .badge{display:inline-flex;align-items:center;gap:4px;flex:none;padding:3px 8px;border-radius:999px;background:#F1F3F9;color:#4A536A;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap}
+.video-workbench .badge.success{background:#E7F5EF;color:var(--green,#08775D)}
+.video-workbench .badge.warning{background:#FFF4E5;color:#8A5A14}
+.video-workbench .badge.accent{background:var(--soft,#EEEDFF);color:var(--accent,#5146E5)}
+.video-workbench .badge.neutral{background:#F1F3F9;color:#4A536A}
+.candidate-description>p{margin:0;font-size:12px;line-height:1.55;color:var(--muted,#596781);overflow-wrap:anywhere}
+.candidate-description .candidate-performance{padding:7px 9px;border-radius:8px;background:#F5F7FC;color:#4A536A;font-size:12px;line-height:1.55}
+.candidate-description details{border-top:1px solid #EEF1F7;padding-top:6px;min-width:0}
+.candidate-description summary{display:flex;align-items:center;gap:6px;min-height:32px;padding:4px 0;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600;color:#4A536A}
+.candidate-description summary:hover{color:var(--accent,#5146E5)}
+.candidate-details{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:2px 0 2px;min-width:0}
+.candidate-details p{margin:0;font-size:12px;line-height:1.6;color:var(--muted,#596781);overflow-wrap:anywhere}
+.candidate-details p b{color:#3A4360;font-weight:600}
+.candidate-details pre{margin:0;max-height:180px;overflow:auto;padding:8px 10px;border-radius:8px;background:#F5F7FC;font-size:11px;line-height:1.5;color:#3A4360;white-space:pre-wrap;word-break:break-word}
+.candidate-details .key-shot-end{display:grid;gap:2px;padding:8px 10px;border:1px solid #EED9AE;border-radius:8px;background:#FFF9EC;color:#6F4D12;font-size:12px;line-height:1.6}
+.candidate-details .key-shot-end b{font-size:12px;color:#9A5B1F}
+.shot-performance{margin:0;padding-left:18px;font-size:12px;line-height:1.6;color:var(--muted,#596781)}
+.candidate-details .file-checksum{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;line-height:1.5;color:#7B849B;word-break:break-all}
+.candidate-detail-links{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding-bottom:4px}
+.video-candidate-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding:10px 14px 14px;border-top:1px solid #EEF1F7;background:#FCFDFF;min-width:0}
+.candidate-secondary-actions{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.candidate-primary-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.candidate-primary-actions :deep(.kitsu-send-wrap){display:inline-flex;min-width:0}
+
+.empty-state{display:grid;justify-items:center;gap:8px;padding:38px 20px;border:1px dashed #D8DEEB;border-radius:var(--radius,14px);background:var(--surface,#fff);text-align:center;color:var(--muted,#596781);min-width:0}
+.video-workbench .empty-state h2,.video-workbench .empty-state h3{margin:0;font-size:16px;font-weight:650;color:var(--ink,#18213D)}
+.video-workbench .empty-state p{margin:0;font-size:13px;line-height:1.6;color:var(--muted,#596781);max-width:440px}
+.wb-empty-icon{display:grid;place-items:center;width:52px;height:52px;border-radius:14px;background:#F1F3F9;color:#7B849B}
+
+.placement-section{display:grid;gap:12px;min-width:0}
+.placement-section h3{margin:0;font-size:16px;font-weight:650;color:var(--ink,#18213D)}
+.placement-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+.placement-row{display:grid;grid-template-columns:minmax(150px,190px) minmax(0,1fr);gap:14px;padding:12px;border:1px solid var(--line,#DFE5F0);border-radius:12px;background:var(--surface,#fff);font-size:13px;line-height:1.6;min-width:0}
+.placement-preview{min-width:0;align-self:start}
+.placement-preview :deep(.visual-preview){border-radius:10px}
+.placement-body{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-content:start;min-width:0}
+.placement-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.placement-title b{min-width:0;font-size:14px;font-weight:650;color:var(--ink,#18213D);overflow-wrap:anywhere}
+.placement-body p{margin:0;font-size:12px;line-height:1.6;color:var(--muted,#596781);overflow-wrap:anywhere}
+.placement-body .placement-reason{color:#4A536A}
+.placement-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+
+.adoption-history{margin-top:12px;padding:10px 14px;border:1px solid var(--line,#DFE5F0);border-radius:12px;background:var(--surface,#fff);font-size:13px;min-width:0}
+.adoption-history summary{display:flex;align-items:center;min-height:32px;cursor:pointer;font-weight:600;color:#3A4360}
+.adoption-history article{display:grid;gap:3px;padding:8px 0;border-top:1px solid #EEF1F7;min-width:0}
+.adoption-history b{font-size:13px;font-weight:600;color:#2B3350;overflow-wrap:anywhere}
+.adoption-history p{margin:0;font-size:12px;line-height:1.55;color:var(--muted,#596781);overflow-wrap:anywhere}
+.adoption-history pre{max-height:300px;overflow:auto;margin:8px 0 0;padding:8px 10px;border-radius:8px;background:#F5F7FC;font-size:11px;line-height:1.5;color:#3A4360;white-space:pre-wrap;word-break:break-word}
+
+.project-plan{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:20px;padding:16px 18px;border:1px solid var(--line,#DFE5F0);border-radius:var(--radius,14px);background:var(--surface,#fff);min-width:0}
+.project-plan h2{margin:0 0 4px;font-size:17px;font-weight:650;color:var(--ink,#18213D)}
+.project-plan .section-heading p{margin:0;font-size:12px;line-height:1.55;color:var(--muted,#596781)}
+.plan-scroll{overflow-x:auto;border:1px solid #E6EAF3;border-radius:10px;min-width:0}
+.project-plan table{width:100%;min-width:0;border-collapse:collapse;font-size:13px;text-align:left}
+.project-plan th,.project-plan td{padding:10px 12px;border-bottom:1px solid #EEF1F7;vertical-align:top;text-align:left;overflow-wrap:anywhere}
+.project-plan th{background:#F8F9FD;font-size:12px;font-weight:600;color:#59657D;white-space:normal}
+.project-plan tbody tr:last-child td{border-bottom:0}
+
+.video-workbench .form-stack{gap:14px}
+.video-workbench .form-stack label{display:grid;gap:6px;margin:0;font-size:13px;font-weight:600;line-height:1.45;color:#2B3350}
+.video-workbench .form-stack label.checkbox-label{display:flex;align-items:center;gap:8px;font-weight:500;color:#3A4360;min-height:32px}
+.video-workbench .form-stack label.checkbox-label input{width:16px;height:16px;min-height:16px;margin:0;flex:none;accent-color:var(--accent,#5146E5)}
+.video-workbench .form-stack input:not([type=checkbox]):not([type=radio]),.video-workbench .form-stack select,.video-workbench .form-stack textarea{width:100%;min-width:0;min-height:42px;margin:0;padding:9px 12px;border:1px solid #D9DEEB;border-radius:10px;background:#fff;color:#1E2540;font:inherit;font-size:14px;font-weight:400;line-height:1.5;box-sizing:border-box}
+.video-workbench .form-stack textarea{min-height:84px;resize:vertical;line-height:1.65}
+.video-workbench .form-stack input:focus,.video-workbench .form-stack select:focus,.video-workbench .form-stack textarea:focus{outline:none;border-color:var(--accent,#5146E5);box-shadow:0 0 0 3px rgba(81,70,229,.14)}
+.video-workbench .form-stack small{display:block;margin:0;font-size:12px;font-weight:400;line-height:1.55;color:var(--muted,#596781)}
+.video-workbench .form-stack .form-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.video-workbench .form-stack p{margin:0;font-size:13px;line-height:1.6;color:var(--muted,#596781);overflow-wrap:anywhere}
+.video-workbench .form-stack p[role=alert]{padding:9px 11px;border:1px solid #F5DAD2;border-radius:9px;background:#FFF3EF;color:#9A3A2A;font-size:12px}
+.video-workbench .form-stack .key-shot-end{display:grid;gap:2px;padding:8px 10px;border:1px solid #EED9AE;border-radius:8px;background:#FFF9EC;color:#6F4D12;font-size:12px;line-height:1.6}
+.video-workbench .form-stack .candidate-notice{display:flex;gap:8px;padding:9px 11px;margin:0;border:1px solid #F0D9AE;border-radius:9px;background:#FFF8E8;color:#7A4E12;font-size:12px;line-height:1.55}
+.video-workbench .form-stack .candidate-hint{margin:0;font-size:12px;line-height:1.55;color:var(--muted,#596781)}
+.video-workbench .form-stack details{border:1px solid #E6EAF3;border-radius:10px;padding:8px 10px;background:#FAFBFE;min-width:0}
+.video-workbench .form-stack details summary{cursor:pointer;font-size:13px;font-weight:600;color:#3A4360;overflow-wrap:anywhere}
+.video-workbench .form-stack details p,.video-workbench .form-stack details li{font-size:12px;line-height:1.6;color:var(--muted,#596781);overflow-wrap:anywhere;margin:5px 0 0}
+.video-workbench .form-stack details ul,.video-workbench .form-stack details ol{margin:6px 0 0;padding-left:18px}
+.video-workbench .form-stack details summary:focus-visible{outline:2px solid var(--accent,#5146E5);outline-offset:2px}
+.video-workbench .form-stack .btn{min-height:40px;margin:0;padding:0 14px;border:1px solid #DCE1EC;border-radius:10px;background:#fff;color:#2B3350;font-size:14px;font-weight:600;box-shadow:none;transform:none}
+.video-workbench .form-stack .btn:hover:not(:disabled){background:#F5F6FB;border-color:#C7CDDE;transform:none}
+.video-workbench .form-stack .btn.primary{background:var(--accent,#5146E5);border-color:var(--accent,#5146E5);color:#fff}
+.video-workbench .form-stack .btn.primary:hover:not(:disabled){background:#4338D1;border-color:#4338D1}
+.video-workbench .form-stack .import-results{display:grid;gap:4px;padding:9px 11px;border:1px solid #CFEBE0;border-radius:9px;background:#F1FAF6;color:#1F6F58;font-size:12px;line-height:1.55}
+.video-workbench .form-stack .import-results p{color:inherit;margin:0}
+.video-workbench .form-stack .dialog-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.video-workbench .existing-assets{margin-top:14px;padding:10px 12px;border:1px solid #E3E7F1;border-radius:10px;background:#F8F9FD;min-width:0}
+.video-workbench .existing-assets summary{cursor:pointer;font-size:13px;font-weight:600;color:#3A4360}
+.video-workbench .existing-assets label{display:grid;gap:5px;margin:10px 0 8px;font-size:12px;font-weight:600;color:#2B3350}
+.video-workbench .existing-assets select{min-height:38px;font-size:13px}
+.video-workbench .existing-assets .btn{width:100%;min-height:38px;font-size:13px}
+
+.video-workbench input[type=checkbox]:focus-visible,.video-workbench input[type=radio]:focus-visible{outline:2px solid var(--accent,#5146E5);outline-offset:2px}
+@media(max-width:1040px){
+ .candidate-layout{grid-template-columns:200px minmax(0,1fr);gap:16px}
+}
+@media(max-width:860px){
+ .wb-context{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .wb-field:last-of-type{grid-column:1/-1}
+ .candidate-layout{grid-template-columns:minmax(0,1fr);gap:12px}
+ .shot-list{position:static;max-height:none;overflow:visible;padding:10px}
+ .shot-list-items{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+ .shot-row{flex:0 0 auto;width:auto;min-width:148px;max-width:230px;border-color:#E6EAF3;background:#FBFCFE}
+ .candidate-content{gap:12px}
+ .wb-heading h1{font-size:24px}
+}
+@media(max-width:700px){
+ .candidate-heading{padding:14px}
+ .candidate-heading h2{font-size:18px}
+ .candidate-heading .heading-actions{width:100%}
+ .candidate-heading .heading-actions .btn{flex:1 1 calc(50% - 4px)}
+ .candidate-filters{padding:10px 12px}
+ .candidate-filters label{flex:1 1 100%;max-width:none}
+ .candidate-count{margin-left:0;padding-bottom:0}
+ .compare-grid{grid-template-columns:minmax(0,1fr)}
+ .video-candidate-grid{grid-template-columns:minmax(0,1fr)}
+ .candidate-primary-actions{flex-direction:column;align-items:stretch;width:100%}
+ .candidate-primary-actions .btn,.candidate-primary-actions :deep(.kitsu-send-wrap),.candidate-primary-actions :deep(.kitsu-send-wrap>.btn){width:100%}
+ .candidate-secondary-actions{width:100%}
+ .candidate-secondary-actions .btn{flex:1 1 auto}
+ .video-candidate-actions{padding:10px 12px 12px}
+ .placement-row{grid-template-columns:minmax(0,1fr)}
+ .placement-preview{max-width:260px}
+ .project-plan{padding:14px}
+ .project-tools-head{padding:12px}
+}
+@media(max-width:640px){
+ .video-workbench{padding-top:14px;padding-bottom:40px}
+ .video-workbench .btn{min-height:44px}
+ .video-workbench .btn.subtle{min-height:40px}
+ .wb-heading>.btn{width:100%}
+ .wb-context{grid-template-columns:minmax(0,1fr);padding:14px}
+ .wb-field:last-of-type{grid-column:auto}
+ .candidate-heading .heading-actions .btn{flex:1 1 100%}
+ .wb-context select,.wb-context input,.candidate-filters select{font-size:16px;min-height:44px}
+ .project-tools-head>.btn{width:100%}
+ .project-plan .section-heading .btn{width:100%}
+ .candidate-detail-links .text-link{min-height:40px}
+ .video-workbench .text-link{min-height:40px}
+ .video-workbench .form-stack .form-row{grid-template-columns:minmax(0,1fr)}
+ .video-workbench .form-stack label input,.video-workbench .form-stack label select,.video-workbench .form-stack label textarea{font-size:16px;min-height:44px}
+ .video-workbench .form-stack .dialog-actions .btn{flex:1 1 auto}
+ .wb-heading h1{font-size:23px}
+ .video-candidate-actions{flex-direction:column;align-items:stretch}
+}
+@media(max-width:360px){
+ .wb-heading h1{font-size:22px}
+ .candidate-title-row h2{font-size:17px}
+ .candidate-secondary-actions .btn{flex:1 1 100%}
+ .wb-summary{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){
+ .video-workbench .btn,.video-workbench .shot-row,.video-candidate,.candidate-filters select,.wb-context select{transition:none}
+}
 </style>

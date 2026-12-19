@@ -9,6 +9,7 @@ import tempfile
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -39,6 +40,30 @@ def read_json(path):
         raise HTTPException(404, "角色数据不存在或无法读取") from None
 
 
+def _local_samples(role):
+    folder = role / "samples"
+    if not folder.is_dir():
+        return []
+    items = []
+    for path in folder.glob("*.wav"):
+        if not path.is_file():
+            continue
+        created = None
+        stamp = 0
+        try:
+            info = path.stat()
+            stamp = info.st_mtime_ns
+            created = datetime.fromtimestamp(info.st_mtime).isoformat()
+        except (OSError, OverflowError, ValueError):
+            pass
+        sample = {"file": path.name}
+        if created is not None:
+            sample["createdAt"] = created
+        items.append((created is not None, stamp, path.name, sample))
+    items.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+    return [item[3] for item in items]
+
+
 def roles():
     if voice_database.enabled():
         return voice_database.list_roles()
@@ -56,7 +81,7 @@ def roles():
             items.append({"id": path.name, "name": card.get("name", path.name) if card else manifest.get("name", path.name),
                           "version": card.get("version") if card else None, "selected": card.get("candidate") if card else None,
                           "clips": manifest.get("clips", []),
-                          "samples": [{"file": p.name} for p in sorted((path / "samples").glob("*.wav")) if p.is_file()] if (path / "samples").is_dir() else []})
+                          "samples": _local_samples(path)})
         except HTTPException:
             continue
     return items
@@ -160,6 +185,7 @@ def start_job(role_id, args, upload=None, download=None, require_remote=False, p
     def run():
         JOBS[job_id].update(status="running", message="正在处理，请稍候")
         try:
+            speak = args[0] == "speak"
             remote = voice_database.enabled()
             if require_remote and not remote:
                 raise ValueError("未配置远端声音数据库，无法保存角色")
@@ -172,7 +198,7 @@ def start_job(role_id, args, upload=None, download=None, require_remote=False, p
                 temporary_library = Path(tmp) / "library"
                 temporary_library.mkdir()
                 cmd = [python_command(), str(ROOT / "voicelib" / "voice.py"), *args]
-                if remote and args[0] == "speak":
+                if remote and speak:
                     role = voice_database.materialize(role_id, temporary_library)
                     output = role / "samples" / (uuid.uuid4().hex + ".wav")
                     cmd[cmd.index("--out") + 1] = str(output)
@@ -183,7 +209,7 @@ def start_job(role_id, args, upload=None, download=None, require_remote=False, p
                     cmd = [str(source) if arg == "__UPLOAD__" else arg for arg in cmd]
                 if provenance is not None and (not isinstance(payload, (bytes, bytearray)) or not payload):
                     raise ValueError("缺少授权素材原件，无法保存来源记录")
-                if args[0] == "speak" and blocked_voice_pairs:
+                if speak and blocked_voice_pairs:
                     card_path = (role / "character.json") if remote else (LIBRARY / role_id / "character.json")
                     try:
                         card = json.loads(card_path.read_text(encoding="utf-8"))
@@ -195,6 +221,8 @@ def start_job(role_id, args, upload=None, download=None, require_remote=False, p
                 result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                                         errors="replace", timeout=7200, env=env)
                 if result.returncode:
+                    if speak:
+                        raise ValueError("试听生成失败，请检查本机配音环境和 MiMo 配置后重试")
                     message = (result.stderr or result.stdout).strip().splitlines()
                     raise ValueError(message[-1][:350] if message else "任务失败，请检查本机配音环境")
                 if remote and args[0] == "extract":
@@ -209,12 +237,23 @@ def start_job(role_id, args, upload=None, download=None, require_remote=False, p
                             raise ValueError("声音角色入库失败，请检查远端数据库后重试") from None
                     else:
                         voice_database.import_role(temporary_library / role_id)
-                if remote and args[0] == "speak":
-                    voice_database.save_sample(role_id, output.name, output.read_bytes())
-            JOBS[job_id].update(status="done", message="处理完成")
+                if remote and speak:
+                    try:
+                        voice_database.save_sample(role_id, output.name, output.read_bytes())
+                    except Exception:
+                        raise ValueError("试听保存失败，请检查远端声音数据库后重试") from None
+                if speak:
+                    sample_file = Path(cmd[cmd.index("--out") + 1]).name
+                    JOBS[job_id].update(status="done", message="处理完成", sampleFile=sample_file)
+                else:
+                    JOBS[job_id].update(status="done", message="处理完成")
         except Exception as exc:
-            JOBS[job_id].update(status="failed", message=str(exc)[:350])
-
+            if args[0] == "speak" and not isinstance(exc, (HTTPException, ValueError)):
+                message = "试听生成失败，请检查本机配音环境后重试"
+            else:
+                message = str(exc)[:350]
+            JOBS[job_id].pop("sampleFile", None)
+            JOBS[job_id].update(status="failed", message=message)
     POOL.submit(run)
     return JOBS[job_id]
 

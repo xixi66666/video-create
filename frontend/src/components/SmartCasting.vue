@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import {computed,nextTick,onBeforeUnmount,reactive,ref,watch} from 'vue'
+import {computed,nextTick,onBeforeUnmount,provide,reactive,ref,watch} from 'vue'
 import {useWorkbench} from '../stores/workbench'
 import Icon from './Icon.vue'
 import CharacterLibrary from './CharacterLibrary.vue'
+import CastingPlanPanel from './CastingPlanPanel.vue'
 import type {Asset} from '../lib/domain'
 import {
  buildSmartCasting,
@@ -12,14 +13,18 @@ import {
  queryPrivacyWarnings,
  type LoadedScriptRef,
  type PortraitProfileMatch,
- type SpeakerAnalysis,
+ type SmartCastingInput,
  type SmartProjectContext,
+ type SpeakerAnalysis,
  type VoiceProfileMatch,
  type VoiceRole,
 } from '../lib/smart-casting'
+import {safeCandidateLink,type CharacterSearchCandidate} from '../lib/character-library'
 
 type SearchKind='voice'|'portrait'
 interface ActiveSearch {key:string;speaker:string;kind:SearchKind}
+interface LibraryHandoff {key:string;kind:SearchKind;query:string;candidate:CharacterSearchCandidate}
+interface QueueUse {speaker:string;kind:SearchKind;query:string;candidate:CharacterSearchCandidate}
 interface PortraitPreview {snapshotKey:string;revision:number;assetId:string;url:string;owned:boolean;loading:boolean;error:string}
 interface PortraitTarget {profileId:string;revision:number;assetId:string;asset:Asset}
 
@@ -30,7 +35,8 @@ const props=withDefaults(defineProps<{
  voices?:VoiceRole[]
  loadingScript?:boolean
  scriptStatus?:string
-}>(),{loadedScript:null,voices:()=>[],loadingScript:false,scriptStatus:''})
+ nodeId?:string
+}>(),{loadedScript:null,voices:()=>[],loadingScript:false,scriptStatus:'',nodeId:''})
 const emit=defineEmits<{
  'load-script':[]
  preview:[roleId:string,roleName:string]
@@ -41,14 +47,17 @@ const store=useWorkbench()
 const libraryRef=ref<HTMLElement|null>(null)
 const applyingId=ref('')
 const activeSearch=ref<ActiveSearch|null>(null)
+const libraryHandoff=ref<LibraryHandoff|null>(null)
+provide('casting-library-handoff',libraryHandoff)
 const queryDrafts=reactive<Record<string,string>>({})
 const portraitPreviews=reactive<Record<string,PortraitPreview>>({})
+let handoffSerial=0
 
 const project=computed(()=>store.state.projects.find(item=>item.id===props.projectId)||null)
-const analysis=computed(()=>{
+const castingInput=computed<SmartCastingInput>(()=>{
  const current=project.value
  const context:SmartProjectContext|null=current?{id:current.id,voiceCast:current.voiceCast,nodes:current.nodes}:null
- return buildSmartCasting({
+ return {
   projectId:props.projectId,
   scriptText:props.scriptText,
   loaded:props.loadedScript??null,
@@ -56,7 +65,14 @@ const analysis=computed(()=>{
   voices:props.voices??[],
   profiles:store.state.characterProfiles??[],
   assets:store.state.assets??[],
- })
+ }
+})
+const analysis=computed(()=>buildSmartCasting(castingInput.value))
+const planNodeId=computed(()=>{
+ const requested=typeof props.nodeId==='string'?props.nodeId.trim():''
+ const loadedNode=props.loadedScript?.nodeId??''
+ const fallback=loadedNode&&store.catalog.nodes.some(node=>node.id===loadedNode)?loadedNode:'N23'
+ return requested&&store.catalog.nodes.some(node=>node.id===requested)?requested:fallback
 })
 const loadedSourceLabel=computed(()=>{
  const loaded=props.loadedScript
@@ -110,7 +126,24 @@ function queryFor(speaker:SpeakerAnalysis,kind:SearchKind){
 function setQuery(speaker:SpeakerAnalysis,kind:SearchKind,value:string){queryDrafts[queryKey(analysis.value.key,speaker.speaker,kind)]=value}
 function resetQuery(speaker:SpeakerAnalysis,kind:SearchKind){delete queryDrafts[queryKey(analysis.value.key,speaker.speaker,kind)]}
 function useQuery(speaker:SpeakerAnalysis,kind:SearchKind){
+ libraryHandoff.value=null
  activeSearch.value={key:analysis.value.key,speaker:speaker.speaker,kind}
+ void nextTick(()=>libraryRef.value?.scrollIntoView({behavior:'smooth',block:'start'}))
+}
+function onPlanQueueUse(payload:QueueUse){
+ const kind=payload?.kind
+ if(kind!=='voice'&&kind!=='portrait'){store.toast('准备队列候选类型无效，未转交素材库预览','error');return}
+ const candidate=payload?.candidate
+ const safeUrl=candidate?safeCandidateLink(candidate.safeUrl):''
+ if(!candidate||!safeUrl){store.toast('准备队列候选缺少安全来源链接，未转交素材库预览','error');return}
+ const title=typeof candidate.title==='string'&&candidate.title.trim()?candidate.title.trim():'未命名来源'
+ libraryHandoff.value={
+  key:`${analysis.value.key}|${kind}|${++handoffSerial}`,
+  kind,
+  query:typeof payload.query==='string'?payload.query.trim().slice(0,300):'',
+  candidate:{...candidate,title,safeUrl,url:safeUrl},
+ }
+ store.toast('已转交安全候选到素材库预览；不会重复检索，请单独确认取图、提取或保存')
  void nextTick(()=>libraryRef.value?.scrollIntoView({behavior:'smooth',block:'start'}))
 }
 function queryWarnings(speaker:SpeakerAnalysis,kind:SearchKind){
@@ -183,6 +216,7 @@ function portraitState(match:PortraitProfileMatch):PortraitPreview|undefined{
 watch(()=>analysis.value.key,()=>{
  for(const key of Object.keys(queryDrafts))delete queryDrafts[key]
  activeSearch.value=null
+ libraryHandoff.value=null
 })
 watch([()=>analysis.value.key,portraitTargets],()=>{
  const key=analysis.value.key,targets=portraitTargets.value
@@ -241,6 +275,8 @@ onBeforeUnmount(clearPortraitPreviews)
      <span class="sc-chip">特征来源：{{ sourceSummary }}</span>
     </div>
     <p class="sc-ops-note"><Icon name="ShieldCheck" :size="14"/><span>应用选角会调用作品命令 <code>SET_VOICE_CAST</code>，保留原 roleId / version / name / speaker 并记录档案 ID 与版本；每项应用都需要你点击。试听与 MiMo 复用页面既有入口，本面板不会自动合成、自动配音、自动检索或下载。</span></p>
+
+    <CastingPlanPanel :project-id="projectId" :input="castingInput" :node-id="planNodeId" @use="onPlanQueueUse"/>
 
     <article v-for="(speaker,speakerIndex) in analysis.speakers" :key="speaker.speaker" class="sc-speaker">
      <header class="sc-speaker-head">
@@ -375,7 +411,8 @@ onBeforeUnmount(clearPortraitPreviews)
 
   <div ref="libraryRef" class="sc-library">
    <div class="sc-subhead"><h4><Icon name="FolderHeart" :size="15"/> 个人角色素材库</h4><span class="sc-muted">可在此查看、添加、授权与绑定角色档案；档案变化后上方匹配会立即更新</span></div>
-   <p v-if="activeTarget" class="sc-library-prefill" role="status">已预填「{{ activeTarget.speaker.speaker }}」的{{ activeTarget.kind==='voice'?'声音':'人物' }}检索词；修改检索词只更新预填，需在素材库内确认后才会搜索。</p>
+   <p v-if="libraryHandoff" class="sc-library-prefill" role="status">已转交「{{ libraryHandoff.candidate.title }}」到来源搜索候选预览（{{ libraryHandoff.kind==='voice'?'声音':'肖像' }}）；未重新发起检索，仍需在素材库内单独确认取图、提取或保存。</p>
+   <p v-else-if="activeTarget" class="sc-library-prefill" role="status">已预填「{{ activeTarget.speaker.speaker }}」的{{ activeTarget.kind==='voice'?'声音':'人物' }}检索词；修改检索词只更新预填，需在素材库内确认后才会搜索。</p>
    <p v-else class="sc-hint">可直接在下方管理角色档案；点击上方「带入声音检索 / 带入人物检索」可预填通用检索词，搜索和提取仍需你在素材库内确认。</p>
    <CharacterLibrary :query="libraryQuery" :kind="libraryKind"/>
   </div>

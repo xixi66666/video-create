@@ -23,7 +23,7 @@ test('服务端刷新失败时保留原工作区，不混入浏览器本地数�
  expect(result.ok).toBe(false)
  expect(result.connection).toBe('server')
  expect(result.title).toBe('服务端项目')
- expect(result.notice).toContain('刷新')
+ expect(result.notice).toBe('无法连接远端作品数据库，请检查后端和网络后重试')
 })
 
 test('工作区刷新等待排队中的保存，避免旧快照覆盖新修改',async({page})=>{
@@ -48,21 +48,44 @@ test('工作区刷新等待排队中的保存，避免旧快照覆盖新修改',
  expect(refreshAfterSave).toBe(true)
 })
 
-test('本地工作区不会在后台刷新时被服务器工作区替换',async({page})=>{
+test('初始服务端失败不回退浏览器工作区，恢复后只读取服务端数据',async({page})=>{
  await page.addInitScript(state=>localStorage.setItem('creator-workbench-v1',JSON.stringify(state)),workspace('浏览器本地项目'))
- let count=0
- await page.route('**/api/v1/workspace',route=>++count===1?route.fulfill({status:503,json:{message:'不可用'}}):route.fulfill({json:{data:workspace('服务端项目')}}))
+ let available=false,requests=0
+ await page.route('**/api/v1/workspace',route=>{
+  requests++
+  return available?route.fulfill({json:{data:workspace('服务端项目')}}):route.fulfill({status:503,json:{message:'不可用'}})
+ })
  await page.goto('/')
- await expect(page.getByText('浏览器本地项目').first()).toBeVisible()
- const result=await refreshStore(page)
- expect(result.ok).toBe(false)
- expect(result.connection).toBe('local')
- expect(result.title).toBe('浏览器本地项目')
- await page.route('**/api/v1/agent-runs/readiness',route=>route.fulfill({json:{data:{online:true,liveModelsEnabled:false}}}))
- await page.route('**/api/v1/agent-runs',route=>route.fulfill({json:{data:[]}}))
- await page.getByRole('link',{name:'协作运行'}).click()
- await expect(page.getByText(/当前使用浏览器本地工作区/)).toBeVisible()
- await expect(page.getByRole('button',{name:'启动测试协作'})).toBeDisabled()
+ await expect(page.getByRole('heading',{name:'连接作品数据库'})).toBeVisible()
+ await expect(page.locator('.workspace-note')).toContainText('数据库未连接')
+ await expect(page.getByText('无法连接远端作品数据库，请检查后端和网络后重试').first()).toBeVisible()
+ await expect(page.getByText('浏览器本地项目')).toHaveCount(0)
+ await expect(page.getByText('服务端项目')).toHaveCount(0)
+ const failed=await refreshStore(page)
+ expect(failed.ok).toBe(false)
+ expect(failed.connection).not.toBe('server')
+ expect(failed.title).not.toBe('浏览器本地项目')
+ expect(failed.notice).toContain('无法连接远端作品数据库')
+ const stateBeforeRecovery=await page.evaluate(async()=>{
+  const module=await new Function("return import('/src/stores/workbench.ts')")()
+  const store=module.useWorkbench()
+  return {ready:store.ready,connection:store.connection,projects:store.state.projects.map((p:{title:string})=>p.title)}
+ })
+ expect(stateBeforeRecovery.ready).toBe(false)
+ expect(stateBeforeRecovery.connection).not.toBe('server')
+ expect(stateBeforeRecovery.projects).not.toContain('浏览器本地项目')
+ // 服务端恢复后由操作者点击“重新连接”重新读取服务端工作区，浏览器旧数据仍不混入。
+ available=true
+ await page.getByRole('button',{name:'重新连接',exact:true}).click()
+ await expect(page.locator('.workspace-note')).toContainText('远端存储已连接')
+ await expect(page.getByRole('heading',{name:'连接作品数据库'})).toHaveCount(0)
+ await expect(page.getByText('服务端项目').first()).toBeVisible()
+ await expect(page.getByText('浏览器本地项目')).toHaveCount(0)
+ const recovered=await refreshStore(page)
+ expect(recovered.ok).toBe(true)
+ expect(recovered.connection).toBe('server')
+ expect(recovered.title).toBe('服务端项目')
+ expect(requests).toBeGreaterThanOrEqual(3)
 })
 
 test('已删除的待采纳运行不能从界面采纳或拒绝',async({page})=>{

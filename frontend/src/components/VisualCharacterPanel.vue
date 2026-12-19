@@ -107,10 +107,10 @@ watch(()=>props.projectId,()=>{editing.value=false;error.value='';importOpen.val
 <template>
  <section class="character-panel" aria-label="作品角色库">
   <div class="character-heading">
-   <div><h2>作品角色库</h2><p>为角色独立建档并分配五视图图片，可跨画面需求与批次复用；也可从个人素材库导入已授权人物档案。同一作品内角色名不能重复，不删除历史。</p></div>
+   <div class="character-heading-main"><span class="character-heading-icon" aria-hidden="true"><Icon name="UserRoundCheck" :size="17"/></span><div><h2>作品角色库</h2><p>为角色独立建档并分配五视图图片，可跨画面需求与批次复用；也可从个人素材库导入已授权人物档案。同一作品内角色名不能重复，不删除历史。</p></div></div>
    <div class="character-heading-actions">
     <button class="btn" type="button" :disabled="busy" @click="openImport"><Icon name="UserRoundCheck" :size="14"/>从个人库导入角色</button>
-    <button class="btn primary" type="button" @click="openNew">新建角色</button>
+    <button class="btn primary" type="button" @click="openNew"><Icon name="Plus" :size="15"/>新建角色</button>
    </div>
   </div>
   <p v-if="importError&&!importOpen" class="character-error" role="alert">{{importError}}</p>
@@ -118,12 +118,12 @@ watch(()=>props.projectId,()=>{editing.value=false;error.value='';importOpen.val
   <div v-else class="character-list">
    <article v-for="character in characters" :key="character.id" class="character-card" :data-character-id="character.id" :data-profile-id="character.profileId??''" :data-profile-revision="character.profileRevision??''">
     <div class="character-card-head">
-     <div><b>{{character.name}}</b><small>版本 {{character.revision}}<template v-if="character.profileId"> · 个人档案 v{{character.profileRevision??'?'}}</template> · 更新于 {{character.updatedAt?new Date(character.updatedAt).toLocaleString('zh-CN'):'未记录'}}</small></div>
-     <div class="character-actions"><button v-if="!character.profileId" class="btn" type="button" :disabled="busy" @click="openEdit(character)">编辑</button><button class="btn" type="button" :disabled="busy" @click="cloneCharacter(character)">复制为新角色</button></div>
+     <div class="character-card-title"><b>{{character.name}}</b><small>版本 {{character.revision}}<template v-if="character.profileId"> · 个人档案 v{{character.profileRevision??'?'}}</template> · 更新于 {{character.updatedAt?new Date(character.updatedAt).toLocaleString('zh-CN'):'未记录'}}</small></div>
+     <div class="character-actions"><button v-if="!character.profileId" class="btn" type="button" :disabled="busy" @click="openEdit(character)"><Icon name="Pencil" :size="13"/>编辑</button><button class="btn" type="button" :disabled="busy" @click="cloneCharacter(character)"><Icon name="Shapes" :size="13"/>复制为新角色</button></div>
     </div>
     <div v-if="character.profileId" class="character-origin">
      <span :class="['badge',characterStatuses[character.id]?.stale?'warning':'success']">个人档案 {{characterStatuses[character.id]?.profile?.name??character.profileId}} · v{{character.profileRevision??'?'}}</span>
-     <span v-if="!characterStatuses[character.id]?.stale" class="character-origin-ok">来源授权有效</span>
+     <span v-if="!characterStatuses[character.id]?.stale" class="character-origin-ok"><Icon name="ShieldCheck" :size="13"/>来源授权有效</span>
      <template v-else>
       <p class="character-stale-reason" role="status">{{characterStatuses[character.id]?.reason}}</p>
       <button v-if="profileRowFor(character)?.action==='UPDATE'" class="btn" type="button" :disabled="busy" @click="resyncProfile(character)">{{importingId===character.profileId?'导入中…':`重新导入 v${profileRowFor(character)!.profile.revision}`}}</button>
@@ -141,7 +141,7 @@ watch(()=>props.projectId,()=>{editing.value=false;error.value='';importOpen.val
    </article>
   </div>
   <div v-if="editing" class="character-editor" role="dialog" aria-label="角色档案编辑">
-   <div class="character-editor-head"><b>{{draft.id?'编辑角色':'新建角色'}}</b><button class="text-link" type="button" :disabled="busy" @click="close">关闭</button></div>
+   <div class="character-editor-head"><b><Icon name="Pencil" :size="14"/>{{draft.id?'编辑角色':'新建角色'}}</b><button class="text-link" type="button" :disabled="busy" @click="close">关闭</button></div>
    <p v-if="!imageCandidates.length" class="character-empty" role="status">本作品还没有未淘汰的图片候选，请先在画面需求中抽取并导入图片候选。</p>
    <div class="character-fields">
     <label>角色名称<input v-model="draft.name" aria-label="角色名称" maxlength="80" required placeholder="例如：林晚" :disabled="busy"></label>
@@ -205,49 +205,91 @@ watch(()=>props.projectId,()=>{editing.value=false;error.value='';importOpen.val
 </template>
 
 <style scoped>
-.character-panel{border:1px solid var(--line,#e3e5ec);border-radius:14px;background:#fff;padding:18px;margin-bottom:20px;color:#293245}
-.character-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
-.character-heading h2{margin:0 0 6px;font-size:18px}.character-heading p,.character-empty,.character-hint,.character-description{font-size:12px;line-height:1.7;color:#555d6c;margin:0}
-.character-heading-actions{display:flex;gap:8px;flex-wrap:wrap}
-.character-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:14px}
-.character-card{border:1px solid #e4e6ee;border-radius:10px;padding:12px;min-width:0}
-.character-card-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap}
-.character-card-head b{font-size:14px;overflow-wrap:anywhere}.character-card-head small{display:block;font-size:11px;color:#7a8291;margin-top:4px;overflow-wrap:anywhere}
-.character-actions{display:flex;gap:6px;flex-wrap:wrap}.character-actions .btn{font-size:11px;padding:5px 8px}
-.character-origin{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:8px 10px;border-radius:8px;background:#f6f8fc;border:1px solid #e5eaf3;font-size:11px;min-width:0}
-.character-origin .badge{white-space:normal;overflow-wrap:anywhere;max-width:100%}
-.character-origin-ok{color:#2f5c38;font-size:11px}
-.character-stale-reason{margin:0;flex:1 1 100%;color:#8a5a14;line-height:1.6;overflow-wrap:anywhere}
-.character-origin .btn{font-size:11px;padding:5px 8px}
-.character-description{margin-top:8px;overflow-wrap:anywhere}
-.character-views{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.character-view{margin:0;width:82px}.character-view img,.character-view-placeholder{display:block;width:82px;height:82px;object-fit:cover;border-radius:8px;background:#f3f4f8}
-.character-view figcaption{font-size:10px;line-height:1.4;color:#555d6c;margin-top:4px;overflow-wrap:anywhere}
-.character-view-placeholder{display:grid;place-items:center;color:#8b93a3;font-size:10px;text-align:center;padding:4px}
-.character-editor{border-top:1px solid #e4e6ee;margin-top:16px;padding-top:14px}
-.character-editor-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
-.character-fields{display:grid;gap:10px}.character-fields label,.character-view-field label{display:grid;gap:5px;font-size:12px;font-weight:600}
-.character-panel select,.character-panel input,.character-panel textarea{width:100%;border:1px solid #d7dbe5;border-radius:8px;padding:8px 9px;font:inherit;color:#293245;background:#fff;min-width:0}
-.character-view-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
-.character-view-field{display:grid;gap:6px;align-content:start}
-.character-view-preview{width:100%;height:110px;object-fit:cover;border-radius:8px;background:#f3f4f8}
-.character-hint{margin-top:10px}.character-error{font-size:12px;color:#a23d34;background:#fff0ee;padding:8px 10px;border-radius:8px;margin:10px 0}
+.character-panel{min-width:0;padding:16px 18px;border:1px solid var(--line,#DFE5F0);border-radius:var(--radius,14px);background:var(--surface,#fff);color:var(--ink,#18213D);font-size:14px}
+.character-panel *{box-sizing:border-box}
+.character-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px 16px;flex-wrap:wrap;min-width:0}
+.character-heading-main{display:flex;align-items:flex-start;gap:10px;flex:1 1 300px;min-width:0}
+.character-heading-icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:10px;background:var(--soft,#EEEDFF);color:var(--accent,#5146E5)}
+.character-heading-main>div{min-width:0}
+.character-heading h2{margin:0 0 3px;font-size:17px;font-weight:650;line-height:1.35;color:var(--ink,#18213D)}
+.character-heading p,.character-empty,.character-hint,.character-description{margin:0;font-size:12px;line-height:1.6;color:var(--muted,#596781);overflow-wrap:anywhere}
+.character-heading-actions{display:flex;gap:8px;flex-wrap:wrap;min-width:0}
+.character-panel .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;margin:0;padding:0 13px;border:1px solid #DCE1EC;border-radius:10px;background:#fff;color:#2B3350;font-size:13px;font-weight:600;line-height:1.2;white-space:nowrap;cursor:pointer;box-shadow:none;transform:none;transition:background .15s,border-color .15s}
+.character-panel .btn:hover:not(:disabled){background:#F5F6FB;border-color:#C7CDDE;transform:none}
+.character-panel .btn.primary{background:var(--accent,#5146E5);border-color:var(--accent,#5146E5);color:#fff}
+.character-panel .btn.primary:hover:not(:disabled){background:#4338D1;border-color:#4338D1}
+.character-panel .btn:disabled{opacity:.48;cursor:not-allowed}
+.character-panel .btn:focus-visible,.character-panel .text-link:focus-visible,.character-panel select:focus-visible,.character-panel input:focus-visible,.character-panel textarea:focus-visible{outline:2px solid var(--accent,#5146E5);outline-offset:2px}
+.character-panel .text-link{display:inline-flex;align-items:center;min-height:34px;padding:0 4px;border:0;border-radius:4px;background:none;color:var(--accent,#5146E5);font-size:13px;font-weight:500;cursor:pointer}
+.character-panel .text-link:hover{text-decoration:underline}
+.character-panel .badge{display:inline-flex;align-items:center;flex:none;max-width:100%;padding:3px 8px;border-radius:999px;background:#F1F3F9;color:#4A536A;font-size:12px;font-weight:600;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+.character-panel .badge.success{background:#E7F5EF;color:var(--green,#08775D)}
+.character-panel .badge.warning{background:#FFF4E5;color:#8A5A14}
+.character-panel .badge.neutral{background:#F1F3F9;color:#4A536A}
+.character-panel .character-empty{display:block;padding:12px;border:1px dashed #D8DEEB;border-radius:10px;background:#FAFBFE}
+.character-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px;margin-top:14px}
+.character-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px;border:1px solid #E3E7F1;border-radius:12px;background:#FAFBFE}
+.character-card-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap;min-width:0}
+.character-card-title{min-width:0;flex:1 1 140px}
+.character-card-head b{display:block;font-size:14px;font-weight:650;line-height:1.4;color:var(--ink,#18213D);overflow-wrap:anywhere}
+.character-card-head small{display:block;margin-top:3px;font-size:12px;line-height:1.5;color:var(--muted,#596781);overflow-wrap:anywhere}
+.character-actions{display:flex;gap:6px;flex-wrap:wrap}
+.character-actions .btn{min-height:34px;padding:0 9px;font-size:12px}
+.character-origin{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;min-width:0;padding:8px 10px;border:1px solid #E3E7F1;border-radius:9px;background:#fff;font-size:12px}
+.character-origin-ok{display:inline-flex;align-items:center;gap:4px;color:var(--green,#08775D);font-size:12px;font-weight:500}
+.character-stale-reason{flex:1 1 100%;margin:0;color:#8A5A14;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.character-origin .btn{min-height:32px;padding:0 9px;font-size:12px}
+.character-description{margin-top:2px}
+.character-views{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px;min-width:0}
+.character-view{margin:0;width:84px;min-width:0}
+.character-view img,.character-view-placeholder{display:grid;place-items:center;width:84px;height:84px;object-fit:cover;border-radius:10px;background:#ECF0F7;border:1px solid #DFE5F0;color:#7B849B;font-size:11px;line-height:1.35;text-align:center;padding:4px;overflow:hidden}
+.character-view figcaption{margin-top:4px;font-size:11px;line-height:1.4;color:var(--muted,#596781);overflow-wrap:anywhere}
+.character-editor{margin-top:14px;padding-top:14px;border-top:1px solid #EEF1F7;min-width:0}
+.character-editor-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.character-editor-head b{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:650;color:var(--ink,#18213D)}
+.character-editor-head b svg{color:var(--accent,#5146E5)}
+.character-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+.character-fields label,.character-view-field label{display:grid;gap:5px;min-width:0;font-size:12px;font-weight:600;line-height:1.45;color:#2B3350}
+.character-panel select,.character-panel input:not([type=checkbox]):not([type=radio]),.character-panel textarea{width:100%;min-width:0;min-height:40px;padding:8px 10px;border:1px solid #D9DEEB;border-radius:10px;font:inherit;font-size:13px;line-height:1.5;color:#1E2540;background:#fff;box-sizing:border-box}
+.character-panel textarea{resize:vertical;min-height:80px;line-height:1.65}
+.character-panel select:focus,.character-panel input:focus,.character-panel textarea:focus{outline:none;border-color:var(--accent,#5146E5);box-shadow:0 0 0 3px rgba(81,70,229,.14)}
+.character-view-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:10px;margin-top:12px}
+.character-view-field{display:grid;gap:6px;align-content:start;min-width:0}
+.character-view-preview{width:100%;height:112px;object-fit:cover;border-radius:10px;background:#ECF0F7;border:1px solid #DFE5F0}
+.character-hint{margin-top:10px}
+.character-error{margin:10px 0;padding:9px 11px;border:1px solid #F5DAD2;border-radius:9px;background:#FFF3EF;color:#9A3A2A;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 .character-editor-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
 .character-editor-actions .character-hint{margin:0 auto 0 0}
 .character-import{display:flex;flex-direction:column;gap:10px;min-width:0}
-.character-import-list{display:grid;gap:12px;min-width:0}
-.character-import-row{border:1px solid #e4e6ee;border-radius:10px;padding:12px;min-width:0;display:flex;flex-direction:column;gap:8px}
-.character-import-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.character-import-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+.character-import-row{display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px;border:1px solid #E3E7F1;border-radius:12px;background:#FAFBFE}
+.character-import-head{display:flex;justify-content:space-between;align-items:flex-start;gap:6px 10px;flex-wrap:wrap;min-width:0}
 .character-import-head>div{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-.character-import-head b{font-size:14px;overflow-wrap:anywhere}.character-import-head small{font-size:11px}
-.character-import-views{display:flex;gap:8px;flex-wrap:wrap}
-.character-import-reason{margin:0;font-size:11px;line-height:1.6;color:#a23d34;background:#fff0ee;padding:7px 9px;border-radius:7px;overflow-wrap:anywhere}
-.character-import-note{margin:0;font-size:11px;line-height:1.6;color:#555d6c;overflow-wrap:anywhere}
+.character-import-head b{font-size:14px;font-weight:650;color:var(--ink,#18213D);overflow-wrap:anywhere}
+.character-import-head small{font-size:12px;color:var(--muted,#596781)}
+.character-import-views{display:flex;gap:8px;flex-wrap:wrap;min-width:0}
+.character-import-reason{margin:0;padding:8px 10px;border:1px solid #F5DAD2;border-radius:9px;background:#FFF3EF;color:#9A3A2A;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.character-import-note{margin:0;font-size:12px;line-height:1.55;color:var(--muted,#596781);overflow-wrap:anywhere}
 .character-import-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.character-import-actions .btn{min-height:38px}
+/* 导入弹窗内容位于子组件插槽，按面板范围补充字段样式 */
+.character-panel :deep(.dialog){border-radius:16px;color:var(--ink,#18213D)}
+.character-panel :deep(.dialog-header){border-bottom-color:var(--line,#DFE5F0)}
+.character-panel :deep(.dialog-header h2){font-size:17px;font-weight:650;color:var(--ink,#18213D)}
+.character-panel :deep(.dialog-content){padding:16px 18px 18px}
+.character-panel input[type=checkbox]:focus-visible,.character-panel input[type=radio]:focus-visible{outline:2px solid var(--accent,#5146E5);outline-offset:2px}
 @media(max-width:700px){
- .character-panel{padding:14px}.character-view{margin:0 0 8px}
- .character-heading-actions{width:100%}.character-heading-actions .btn{flex:1}
- .character-editor-actions .btn{flex:1}
- .character-import-row{padding:10px}.character-import-actions .btn{width:100%}
+ .character-panel{padding:14px}
+ .character-heading-actions{width:100%}
+ .character-heading-actions .btn{flex:1 1 auto;min-height:42px}
+ .character-card-head{flex-direction:column}
+ .character-actions{width:100%}
+ .character-actions .btn{flex:1 1 auto;min-height:38px}
+ .character-editor-actions .btn{flex:1 1 auto;min-height:42px}
+ .character-import-row{padding:10px}
+ .character-import-actions .btn{width:100%;min-height:42px}
+ .character-panel select,.character-panel input:not([type=checkbox]):not([type=radio]),.character-panel textarea{min-height:44px;font-size:16px}
+ .character-view-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr))}
 }
+@media(prefers-reduced-motion:reduce){.character-panel .btn{transition:none}}
 </style>

@@ -164,6 +164,12 @@ public interface AgentRunMapper {
      */
     @Insert("INSERT INTO agent_run_dispatch(run_id,attempts,last_error,updated_at) VALUES(#{runId},1,#{error},#{at})")
     void insertDispatch(@Param("runId") String runId,@Param("error") String error,@Param("at") String at);
+    @Select("SELECT r.*,COALESCE(d.attempts,0) AS dispatch_attempts,d.last_error AS dispatch_error FROM agent_run r LEFT JOIN agent_run_dispatch d ON d.run_id=r.id WHERE r.project_id=#{projectId} ORDER BY r.created_at DESC,r.id DESC")
+    List<AgentRunRecord> byProject(String projectId);
+    @Select("SELECT COUNT(*) FROM agent_run WHERE project_id=#{projectId} AND SUBSTRING(id,1,9)='run_auto_'")
+    int countAutoRuns(String projectId);
+    @Select("SELECT COUNT(*) FROM workspace_document WHERE id='local' AND payload LIKE '%\"expertAutomation\"%' AND payload LIKE '%\"mode\":\"SMART\"%' AND payload LIKE '%\"paused\":false%'")
+    int smartAutomationMarkers();
     /**
      * 清空账本（attempts 归零、错误清空）。
      *

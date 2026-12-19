@@ -1,4 +1,5 @@
 """付费开关独立于模型登记；测试模型不走任何网络。"""
+import hashlib
 import json
 import os
 from typing import Any
@@ -193,6 +194,17 @@ def build_model(snapshot: dict, role: str, payload: dict, attempt=0):
                "http_async_client": httpx.AsyncClient(follow_redirects=False)} if guarded else {}
     endpoint = urlsplit(snapshot["baseUrl"])
     timeout = 90 if endpoint.scheme == "http" and endpoint.hostname == "127.0.0.1" and endpoint.port else 45
+    # 同一运行的主责、会诊和评审共用路由标识，避免暴露原始运行编号。
+    if (endpoint.scheme == "https" and endpoint.hostname == "opencode.ai"
+            and endpoint.port in (None, 443) and endpoint.path.rstrip("/") == "/inference/go/openai/v1"):
+        run_id = payload.get("id")
+        if not isinstance(run_id, str) or not run_id:
+            raise ModelConfigurationError("OpenCode Go 缺少运行会话标识")
+        clients["default_headers"] = {
+            "User-Agent": "creator-workbench/0.2",
+            "x-opencode-session": hashlib.sha256(run_id.encode("utf-8")).hexdigest(),
+        }
+        timeout = 120
     return ChatOpenAI(model=snapshot["remoteModelId"], base_url=snapshot["baseUrl"], api_key=credential,
                       use_responses_api=snapshot["protocol"] == "RESPONSES", store=False,
                       max_retries=0, timeout=timeout, **params, **clients)

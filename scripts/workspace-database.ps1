@@ -1,4 +1,4 @@
-# 工作区与声音库使用同一远端 MySQL；凭据只交给后端进程。
+﻿# 工作区与声音库使用同一远端 MySQL；凭据只交给后端进程。
 function Set-CreatorWorkspaceDatabase([string]$projectRoot) {
     if ($env:CREATOR_DB_URL -or $env:CREATOR_DB_USER -or $env:CREATOR_DB_PASSWORD) {
         if (-not $env:CREATOR_DB_URL -or -not $env:CREATOR_DB_USER -or -not $env:CREATOR_DB_PASSWORD) { throw '工作区数据库环境变量必须完整配置。' }

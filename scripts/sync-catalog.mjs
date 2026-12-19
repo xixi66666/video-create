@@ -11,6 +11,12 @@ fs.mkdirSync(path.join(root,'frontend/public/guides'),{recursive:true})
 fs.copyFileSync(path.join(root,'docs/08-external-integration.md'),path.join(root,'frontend/public/guides/external-integration.md'))
 fs.copyFileSync(path.join(root,'docs/16-agent-implementation.md'),path.join(root,'frontend/public/guides/agent-implementation.md'))
 fs.copyFileSync(path.join(root,'docs/20-multi-agent-runtime.md'),path.join(root,'frontend/public/guides/agent-runtime.md'))
+for(const guide of ['44-casting-plan.md','45-expert-automation.md','46-expert-practice.md']){
+  const content=fs.readFileSync(path.join(root,'docs',guide),'utf8')
+    .replaceAll('](20-multi-agent-runtime.md)','](agent-runtime.md)')
+    .replace(/\[([^\]]+)\]\((\.\.\/agent-runtime\/evals\/README.md|27-expert-capability-gaps.md)\)/g,'$1（仓库文档 $2）')
+  fs.writeFileSync(path.join(root,'frontend/public/guides',guide),content)
+}
 fs.copyFileSync(path.join(root,'docs/22-comfyui-local-connector.md'),path.join(root,'frontend/public/guides/22-comfyui-local-connector.md'))
 fs.copyFileSync(path.join(root,'docs/32-media-quality-and-shot-production.md'),path.join(root,'frontend/public/guides/32-media-quality-and-shot-production.md'))
 console.log(`Catalog synchronized: 49 active nodes, ${catalog.agents.length} roles, 25 capabilities, 6 gates.`)

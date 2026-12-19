@@ -32,6 +32,8 @@ public class AgentRunController {
     @GetMapping public String list(){return ApiController.ok(service.list());}
     /** 创建一次协作运行；请求体必须是 JSON 对象，超长或格式错误直接拒绝。 */
     @PostMapping(consumes=MediaType.APPLICATION_JSON_VALUE) public String create(@RequestBody String body){return ApiController.ok(service.create(parse(body)));}
+    /** 专家自动调度状态与节点清单；不返回 payload 或输入快照。 */
+    @GetMapping("/automation") public String automation(@RequestParam(required=false) String projectId){return ApiController.ok(service.automation(projectId));}
     /** 运行详情：本地记录摘要 + 远端 runtime/events 快照；远端不可达时降级为提示信息而非报错。 */
     @GetMapping("/{id}") public String detail(@PathVariable String id){return ApiController.ok(service.detail(id));}
     /** 记录人工决定（采纳/驳回等），会推进运行状态并可能触发新的投递。 */

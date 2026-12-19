@@ -153,5 +153,64 @@ onMounted(load)
  </section>
 </template>
 <style scoped>
-.tool-panel{margin:16px 0;padding:14px;border:1px solid var(--line);border-radius:10px;background:#fbfbfd}.tool-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.tool-heading h3{margin:0;font-size:15px}.tool-help{font-size:12px;line-height:1.7;color:#555d6c}.tool-grid{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:12px 0}.tool-grid label{display:grid;gap:6px;font-size:12px;min-width:180px}.tool-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.tool-notice{font-size:12px;color:#256b4b}.tool-error{font-size:12px;color:#8b402d}.tool-diff{margin-top:14px}.tool-diff h4{margin:0 0 8px;font-size:13px}.tool-diff table{width:100%;border-collapse:collapse;font-size:12px}.tool-diff th,.tool-diff td{padding:7px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}.tool-new-shot{display:grid;gap:6px;margin-top:6px;min-width:220px}.tool-remote-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:12px}.tool-remote-row span{flex:1;min-width:160px}
+.tool-panel{--ink:#18213D;--muted:#596781;--line:#DFE5F0;--accent:#5146E5;min-width:0;margin:14px 0 0;padding:15px 16px;border:1px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);font-size:14px}
+
+.tool-panel .badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;background:#EEF1F7;color:#55627C;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap}
+.tool-panel .badge.success{background:#E3F4ED;color:#08775D}
+.tool-panel .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 14px;border:1px solid #D9DEEB;border-radius:10px;background:#fff;color:#2B3350;font-size:13px;font-weight:600;line-height:1.2;text-align:center;white-space:normal;cursor:pointer;transition:background .15s,border-color .15s}
+.tool-panel .btn:hover:not(:disabled){border-color:#C3CBE0;background:#F5F7FC}
+.tool-panel .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tool-panel .btn.primary{border-color:var(--accent);background:var(--accent);color:#fff;box-shadow:0 4px 12px rgba(81,70,229,.2)}
+.tool-panel .btn.primary:hover:not(:disabled){border-color:#4338D1;background:#4338D1}
+.tool-panel .btn:disabled{opacity:.48;cursor:not-allowed}
+.tool-panel .text-link{display:inline-flex;align-items:center;min-height:32px;padding:2px 4px;border:0;border-radius:6px;background:transparent;color:#4F46B8;font-size:12.5px;font-weight:600;cursor:pointer}
+.tool-panel .text-link:hover:not(:disabled){text-decoration:underline}
+.tool-panel .text-link:disabled{opacity:.48;cursor:not-allowed}
+.tool-panel .text-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.tool-heading{display:flex;align-items:center;justify-content:space-between;gap:8px 10px;flex-wrap:wrap}
+.tool-heading h3{margin:0;font-size:15px;font-weight:650;line-height:1.4;color:var(--ink);overflow-wrap:anywhere}
+.tool-help{margin:6px 0 0;font-size:12.5px;line-height:1.65;color:var(--muted);overflow-wrap:anywhere}
+.tool-help .text-link{min-height:28px;margin-left:2px;font-size:12.5px}
+.tool-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;align-items:end;margin:12px 0}
+.tool-grid label{display:grid;gap:5px;min-width:0;font-size:12.5px;font-weight:600;line-height:1.45;color:#3F4B63}
+.tool-grid select,.tool-grid input{width:100%;min-width:0;min-height:40px;padding:8px 28px 8px 10px;border:1px solid #D9DEEB;border-radius:9px;background:#fff;color:var(--ink);font-size:13.5px;font-weight:400}
+.tool-grid input{padding-right:10px}
+.tool-grid select:focus,.tool-grid input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(81,70,229,.12)}
+.tool-grid .btn{width:100%}
+.tool-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.tool-notice{margin:8px 0 0;padding:8px 10px;border:1px solid #CBE7DD;border-radius:10px;background:#F4FBF8;color:#0B6B55;font-size:12.5px;line-height:1.55;overflow-wrap:anywhere}
+.tool-error{margin:8px 0 0;padding:8px 10px;border:1px solid #F0D2CC;border-radius:10px;background:#FFF7F5;color:#A23D34;font-size:12.5px;line-height:1.55;overflow-wrap:anywhere}
+
+.tool-diff{min-width:0;max-width:100%;margin-top:14px;padding-top:12px;border-top:1px solid #E7EBF3;overflow-x:auto;scrollbar-width:thin}
+.tool-diff h4{margin:0 0 6px;font-size:13px;font-weight:650;line-height:1.45;color:var(--ink)}
+.tool-diff .tool-help{margin-bottom:8px}
+.tool-diff table{width:100%;min-width:420px;border-collapse:collapse;font-size:12.5px}
+.tool-diff th,.tool-diff td{padding:8px 9px;border-bottom:1px solid #E8ECF4;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.tool-diff th{background:#F8F9FC;color:#596781;font-size:12px;font-weight:600;white-space:nowrap}
+.tool-diff tbody tr:last-child td{border-bottom:0}
+.tool-diff .btn{margin-top:10px}
+.tool-new-shot{display:grid;gap:6px;min-width:0;margin-top:6px}
+.tool-new-shot input{width:100%;min-width:0;min-height:38px;padding:7px 9px;border:1px solid #D9DEEB;border-radius:9px;background:#fff;color:var(--ink);font-size:13px}
+.tool-new-shot input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(81,70,229,.12)}
+.tool-remote-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;min-width:0;padding:9px 0;border-bottom:1px solid #E8ECF4;font-size:12.5px;line-height:1.55}
+.tool-remote-row b{flex:none;max-width:100%;font-size:13px;font-weight:650;color:var(--ink);overflow-wrap:anywhere}
+.tool-remote-row span{flex:1 1 180px;min-width:0;color:var(--muted);overflow-wrap:anywhere}
+
+@media(max-width:700px){
+  .tool-panel{margin-top:12px;padding:13px 12px}
+  .tool-grid{grid-template-columns:minmax(0,1fr);gap:9px}
+  .tool-grid select,.tool-grid input{min-height:44px;padding-top:9px;padding-bottom:9px;font-size:16px}
+  .tool-grid .btn{min-height:44px}
+  .tool-actions .btn{flex:1 1 calc(50% - 4px);min-height:44px;padding:0 10px}
+  .tool-new-shot input{min-height:42px;font-size:15px}
+  .tool-diff table{min-width:440px}
+  .tool-panel .text-link{min-height:38px}
+}
+@media(max-width:380px){
+  .tool-actions .btn{flex-basis:100%}
+}
+@media(prefers-reduced-motion:reduce){
+  .tool-panel .btn{transition:none}
+}
 </style>

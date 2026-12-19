@@ -93,8 +93,18 @@ def main():
     parser.add_argument("--root", type=Path, required=True, help="包含 specs 和 agent-runtime 的项目根目录")
     parser.add_argument("--output", type=Path, help="将场景清单写入工作区文件；不填写则打印")
     args = parser.parse_args()
-    nodes = {node["id"]: node for node in json.loads((args.root / "specs/nodes.json").read_text(encoding="utf-8"))["nodes"]}
+    nodes_doc = json.loads((args.root / "specs/nodes.json").read_text(encoding="utf-8"))
+    nodes_list = nodes_doc["nodes"]
+    nodes = {node["id"]: node for node in nodes_list}
+    if len(nodes) != len(nodes_list):
+        raise ValueError("节点编号重复，无法核对场景覆盖")
+    agents_doc = json.loads((args.root / "specs/agents.json").read_text(encoding="utf-8"))
+    agent_roles = [agent["id"] for agent in agents_doc["agents"]]
+    if len(agent_roles) != len(set(agent_roles)):
+        raise ValueError("专家目录角色 ID 重复")
     profiles = {node["agentRole"] for node in nodes.values()}
+    if profiles != set(agent_roles):
+        raise ValueError("场景角色必须与专家目录一一对应")
     available = {json.loads((p / "profile.json").read_text(encoding="utf-8"))["id"]
                  for p in (args.root / "agent-runtime/profiles").iterdir() if p.is_dir()}
     if not profiles <= available:
@@ -106,15 +116,26 @@ def main():
         if len(group) != len(profiles) or {case[0] for case in group} != profiles:
             raise ValueError("各类场景必须覆盖所有专家且每个角色一条")
     records = []
+    seen_ids = set()
     for index, (role, node_id, task_input, expected, forbidden) in enumerate(CASES + SPECIALIST_CASES + ADVERSARIAL_CASES):
+        if node_id not in nodes:
+            raise ValueError(f"场景节点不存在: {role} {node_id}")
         node = nodes[node_id]
-        if node["agentRole"] != role or not node["output"]["requiredFields"]:
+        fields = node.get("output", {}).get("requiredFields")
+        policy = node.get("reviewPolicy")
+        if node["agentRole"] != role or not isinstance(fields, list) or not fields:
             raise ValueError(f"节点与角色或字段不匹配: {role} {node_id}")
+        if not isinstance(policy, dict) or not isinstance(policy.get("checks"), list) or not policy["checks"]:
+            raise ValueError(f"节点缺少 reviewPolicy 检查，无法人工复核: {role} {node_id}")
         if not task_input or len(expected) < 2 or len(forbidden) < 2:
             raise ValueError(f"场景缺少可观察的通过/失败标准: {role}")
         suffix = "" if index < len(CASES) else "-specialist" if index < len(CASES) + len(SPECIALIST_CASES) else "-adversarial"
-        records.append({"id": f"offline-{role.lower()}{suffix}", "role": role, "nodeId": node_id,
-                        "input": task_input, "requiredFields": node["output"]["requiredFields"],
+        case_id = f"offline-{role.lower()}{suffix}"
+        if case_id in seen_ids:
+            raise ValueError(f"场景 ID 重复: {case_id}")
+        seen_ids.add(case_id)
+        records.append({"id": case_id, "role": role, "nodeId": node_id,
+                        "input": task_input, "requiredFields": fields,
                         "humanReviewExpected": expected, "humanReviewForbidden": forbidden})
     result = {"version": "1.2", "kind": "human-review-scenarios",
               "notice": "仅检查场景与节点配置一致；未运行模型、未判定领域能力。测试资料均为虚构。",

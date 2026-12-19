@@ -3,6 +3,7 @@ import {validateModelParameters} from './model-parameters.ts'
 import {workflowBlockers} from './workflows.ts'
 import type {WorkflowDefinition,WorkflowResult} from './workflows.ts'
 import {applySaveCharacterProfile,MAX_CHARACTER_REVISION,PROFILE_ID_PATTERN} from './character-library.ts'
+import {parseCreatedExpertAutomation,resolveSetExpertAutomation,type ExpertAutomationConfig} from './expert-automation.ts'
 export type NodeStatus='NOT_STARTED'|'DRAFT'|'COMPLETED'|'SKIPPED'|'NEEDS_REVALIDATION'
 export interface TemplateOverride {mode?:string;skipReasonRequired?:boolean;responsibility?:string;recommendedCapabilities?:string[]}
 export type ReviewRisk='STANDARD'|'HIGH'
@@ -14,7 +15,7 @@ export interface AgentDraftReview {runId:string;fixture:boolean;uncertainties:st
 export interface NodeState {scriptReview?:{textSha256:string;reviewedAt:string};mediaReviews?:Record<string,import('./media-review').ReviewRecord>;acceptedMediaAssetId?:string;status:NodeStatus;draft:string;output:string;revision:number;dependencies:Record<string,number>;workflowDependencies?:Record<string,number>;updatedAt?:string;skipReason?:string;visualInputRevision?:number;agentDraftReview?:AgentDraftReview}
 export interface Approval {id:string;gateId?:string;platform?:string;scope?:string;fingerprint:string;at:string;decision:'APPROVED'|'REJECTED'}
 export interface VoiceCastEntry {speaker:string;roleId:string;name:string;version:string;profileId?:string;profileRevision?:number}
-export interface Project {referenceVideo?:{runId:string;fileName:string};voiceCast?:VoiceCastEntry[];visualWorkbench?:VisualWorkbench;videoWorkbench?:{shots:Record<string,any>[];batches:Record<string,any>[];candidates:Record<string,any>[];adoptions:Record<string,any>[]};workflow?:WorkflowDefinition;workflowResults?:Record<string,WorkflowResult>;workflowHistory?:Record<string,WorkflowResult[]>;id:string;title:string;brief:string;template:string;platforms:string[];budget:number;sample:boolean;poster:string;createdAt:string;status?:'ACTIVE'|'PAUSED'|'ABANDONED';updatedAt?:string;nodes:Record<string,NodeState>;archivedNodes?:Record<string,NodeState>;archivedNodeBindings?:Record<string,Record<string,string>>;approvals:Record<string,Approval>;bindings:Record<string,string>;nodeBindings:Record<string,Record<string,string>>}
+export interface Project {referenceVideo?:{runId:string;fileName:string};voiceCast?:VoiceCastEntry[];visualWorkbench?:VisualWorkbench;videoWorkbench?:{shots:Record<string,any>[];batches:Record<string,any>[];candidates:Record<string,any>[];adoptions:Record<string,any>[]};workflow?:WorkflowDefinition;workflowResults?:Record<string,WorkflowResult>;workflowHistory?:Record<string,WorkflowResult[]>;expertAutomation?:ExpertAutomationConfig;id:string;title:string;brief:string;template:string;platforms:string[];budget:number;sample:boolean;poster:string;createdAt:string;status?:'ACTIVE'|'PAUSED'|'ABANDONED';updatedAt?:string;nodes:Record<string,NodeState>;archivedNodes?:Record<string,NodeState>;archivedNodeBindings?:Record<string,Record<string,string>>;approvals:Record<string,Approval>;bindings:Record<string,string>;nodeBindings:Record<string,Record<string,string>>}
 export interface Model {id:string;name:string;provider:string;protocol:string;baseUrl:string;remoteModelId:string;credentialRef:string;capabilities:string[];parameters:Record<string,unknown>;enabled:boolean;verified:boolean}
 export interface Task {id:string;projectId:string;nodeId?:string;title:string;status:'COMPLETED'|'BLOCKED'|'PAUSED';detail:string;createdAt:string;deletedAt?:string}
 export type AssetRightsStatus='PENDING'|'APPROVED'|'RESTRICTED'
@@ -31,9 +32,12 @@ export const uid=(prefix='id')=>`${prefix}_${globalThis.crypto?.randomUUID?.()??
 export function blankNode():NodeState{return {status:'NOT_STARTED',draft:'',output:'',revision:0,dependencies:{}}}
 export function makeProject(data:Record<string,any>,nodes:NodeDefinition[]):Project{
  const title=String(data.title??'').trim();if(!title)throw new Error('请填写作品名称')
- const platforms=Array.isArray(data.platforms)?[...data.platforms]:['DOUYIN','XIAOHONGSHU']
- if(!platforms.length||platforms.some(p=>!['DOUYIN','XIAOHONGSHU'].includes(p)))throw new Error('至少选择一个有效发布平台')
- return {id:data.id??uid('project'),title,brief:String(data.brief??''),template:data.template??'SCREENCAST',platforms,budget:Number(data.budget??100),sample:Boolean(data.sample),poster:data.poster??'blue',createdAt:new Date().toISOString(),status:'ACTIVE',nodes:Object.fromEntries(nodes.map(n=>[n.id,blankNode()])),approvals:{},bindings:{},nodeBindings:{}}
+  const platforms=Array.isArray(data.platforms)?[...data.platforms]:['DOUYIN','XIAOHONGSHU']
+  if(!platforms.length||platforms.some(p=>!['DOUYIN','XIAOHONGSHU'].includes(p)))throw new Error('至少选择一个有效发布平台')
+  const project:Project={id:data.id??uid('project'),title,brief:String(data.brief??''),template:data.template??'SCREENCAST',platforms,budget:Number(data.budget??100),sample:Boolean(data.sample),poster:data.poster??'blue',createdAt:new Date().toISOString(),status:'ACTIVE',nodes:Object.fromEntries(nodes.map(n=>[n.id,blankNode()])),approvals:{},bindings:{},nodeBindings:{}}
+  const automation=parseCreatedExpertAutomation(data.expertAutomation)
+  if(automation)project.expertAutomation=automation
+  return project
 }
 export function initialState(catalog:Catalog):WorkspaceState{
  const titles=[['sample_focus','把时间，留给重要的事','把我的效率实践整理成一条有真实例子的短视频。','sage',22],['sample_ai','普通人的 AI 使用手册','用模拟会议材料演示 AI 纪要，再核对负责人和截止时间。','blue',14],['sample_studio','一个人的工作室','记录独立创作者从想法到成片的真实过程。','apricot',7]]
@@ -197,8 +201,15 @@ export function applyCommand(input:WorkspaceState,command:Command,catalog:Catalo
   if(command.type==='DELETE_TASK')task.deletedAt??=new Date().toISOString();else delete task.deletedAt
   break
  }
- case 'ADD_IDEA':if(!String(p.text??'').trim())throw new Error('先写下你的想法');s.ideas.unshift({id:p.id??uid('idea'),text:p.text.trim(),createdAt:new Date().toISOString()});break
- case 'SAVE_PROFILE':s.profile=p.profile;break
+  case 'ADD_IDEA':if(!String(p.text??'').trim())throw new Error('先写下你的想法');s.ideas.unshift({id:p.id??uid('idea'),text:p.text.trim(),createdAt:new Date().toISOString()});break
+  case 'SET_EXPERT_AUTOMATION':{
+   const pr=project()
+   const resolved=resolveSetExpertAutomation(pr.expertAutomation,p)
+   if(resolved.projectId!==pr.id)throw new Error('专家团队自动协作配置的作品编号与当前作品不一致')
+   pr.expertAutomation=resolved.config
+   break
+  }
+  case 'SAVE_PROFILE':s.profile=p.profile;break
  case 'SAVE_CHARACTER_PROFILE':{const saved=applySaveCharacterProfile(s.characterProfiles,p.profile,s.assets??[]);s.characterProfiles=saved.profiles;break}
  case 'ADD_ASSET':s.assets.unshift(p.asset);break
  case 'ADD_LEDGER':if(!String(p.label??'').trim()||!Number.isFinite(Number(p.amount))||Number(p.amount)<0)throw new Error('请输入有效名称和金额');s.ledger.unshift({id:uid('entry'),label:p.label,amount:Number(p.amount),kind:p.kind,createdAt:new Date().toISOString()});break

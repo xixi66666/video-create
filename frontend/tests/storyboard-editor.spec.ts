@@ -229,7 +229,7 @@ test('原文 productionSpec 类型错误时提示修正且结构表单不覆盖�
  await page.route('**/api/v1/workspace',route=>route.fulfill({json:{data:state}}))
  await page.goto('/projects/sample_focus?node=N24')
  await page.getByRole('button',{name:'选择镜头 S02'}).click()
- await expect(page.getByText(/productionSpec 须为对象/)).toBeVisible()
+ await expect(page.locator('.storyboard-editor .field-warning[role="alert"]').filter({hasText:/productionSpec 须为对象/})).toBeVisible()
  const source=page.locator('#node-output')
  if(!(await source.isVisible()))await page.locator('.storyboard-source .source-toggle').click()
  const before=await source.inputValue()
