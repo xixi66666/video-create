@@ -31,6 +31,30 @@
 
 如果有多个同名档案，按名称选择需要授权的 `id`。该查询读取服务端工作区；浏览器离线存储中的档案不会出现在查询结果中。
 
+## OpenCode Go 套餐真实调用
+
+使用 OpenCode Go 套餐订阅的 `DeepSeek V4.1 Flash 1214` 时，登记以下模型档案，并将它设为全局默认或绑定到需要的角色/项目：
+
+| 字段 | 值 |
+| --- | --- |
+| 显示名称 | `DeepSeek V4.1 Flash 1214` |
+| 服务商 | `OpenCode Go` |
+| 协议 | `CHAT_COMPLETIONS_COMPATIBLE` |
+| 真实模型 ID | `deepseek-v4.1-flash` |
+| 服务地址 | `https://opencode.ai/inference/go/openai/v1` |
+| 认证环境变量名称 | `OPENCODE_API_KEY`，只填写变量名 |
+| 模型能力 | `TEXT_REASONING` |
+| 参数预设 | `{"reasoning_effort":"none"}`（关闭默认推理以缩短响应并降低超时风险；当前 Agent 适配器的 `reasoning_effort` 仅支持 `none`，不使用 OpenCode 的 low/high/max 档位） |
+
+独立启动入口为 `scripts/start-local-opencode.ps1`。脚本依次从当前进程环境变量 `OPENCODE_API_KEY`、当前 Windows 用户环境变量、Windows 通用凭据 `creator-workbench-opencode` 读取密钥（只接受 UTF-16LE），并把密钥和目的地约束 `OPENCODE_API_KEY → opencode.ai` 仅传给 Python 运行时子进程；Java 只获得 LIVE 开关与模型白名单，前端不获得密钥。当前 Windows 用户的该通用凭据已从本机 OpenCode 登录保存的凭据同步；如需轮换，请更新凭据管理器中的 `creator-workbench-opencode`。
+
+```powershell
+.\scripts\stop-local.ps1
+.\scripts\start-local-opencode.ps1 -EnableLive -ApprovedModelId 'model_deepseek_opencode_go_1214'
+```
+
+启动后确认 `GET http://127.0.0.1:8088/api/v1/agent-runs/readiness` 的 `data.liveModelsEnabled` 为 `true`，再在协作运行页确认真实模型模式并点击启动。OpenCode Go 按套餐用量计量（接口返回的 `usage.opencode.billing_source` 为 `go`）；实际可用模型、额度与结算以 OpenCode 当前套餐规则为准。超时或中断不会自动重试；安排停止仍使用 `scripts/stop-local.ps1`。该目的地约束仅对本启动入口设置的 `OPENCODE_API_KEY` 生效。
+
 ## 启动与停用
 
 如需启用研究搜索，启动前在当前 PowerShell 进程设置以下变量（运行时仍只允许读取明确列出的页面主机）：

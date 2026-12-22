@@ -6,6 +6,7 @@ import {stages,statusNames,progress,blockingReasons,resolveModel,validApproval,f
 import Icon from '../components/Icon.vue'
 import Dialog from '../components/Dialog.vue'
 import VisualPlanHandoff from '../components/VisualPlanHandoff.vue'
+import RemotionPanel from '../components/RemotionPanel.vue'
 import ComfyPanel from '../components/ComfyPanel.vue'
 import MediaQualityPanel from '../components/MediaQualityPanel.vue'
 import {mediaQualityNodes} from '../lib/media-quality'
@@ -20,7 +21,7 @@ import ProjectFlowPanel from '../components/ProjectFlowPanel.vue'
 import ExpertAutomationPanel from '../components/ExpertAutomationPanel.vue'
 import {nodeWorkflowOverride,type NodeWorkflowOverride} from '../lib/project-flow'
 const store=useWorkbench(),route=useRoute(),router=useRouter(),search=ref(''),text=ref(''),savedText=ref(''),skipReason=ref('')
-const flowDraftDirty=ref(false),editorSection=ref<HTMLElement|null>(null)
+const flowDraftDirty=ref(false),editorSection=ref<HTMLElement|null>(null),gateReview=ref<HTMLElement|null>(null)
 const project=computed(()=>store.state.projects.find(p=>p.id===route.params.id))
 const reviewGate=computed(()=>store.catalog.gates.find(g=>g.id===route.query.gate))
 const platformNames:Record<string,string>={DOUYIN:'抖音',XIAOHONGSHU:'小红书'}
@@ -95,7 +96,19 @@ function followBlockedAction(){
  if(action?.nodeId)choose(action.nodeId)
  else if(action?.gateId)openGate(action.gateId)
 }
-function openGate(id:string){router.push({query:{...route.query,gate:id}})}
+async function locateGateReview(){
+ await nextTick()
+ const section=gateReview.value
+ if(!section||!reviewGate.value||typeof window==='undefined')return
+ const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches??false
+ section.scrollIntoView({behavior:reduced?'auto':'smooth',block:'start'})
+ section.focus({preventScroll:true})
+}
+async function openGate(id:string){
+ if(String(route.query.gate??'')===id){await locateGateReview();return}
+ await router.push({query:{...route.query,gate:id}})
+}
+watch([()=>route.params.id,()=>route.query.gate],()=>{if(route.query.gate)void locateGateReview()})
 async function save(complete=false){
  if(!project.value)return false
  const content=text.value
@@ -126,7 +139,7 @@ async function guard(to:RouteLocationNormalized){
 onBeforeRouteLeave(to=>guard(to))
 onBeforeRouteUpdate((to,from)=>to.fullPath===from.fullPath||guard(to))
 function beforeUnload(event:BeforeUnloadEvent){if(dirty.value||flowDraftDirty.value){event.preventDefault();event.returnValue=''}}
-onMounted(()=>window.addEventListener('beforeunload',beforeUnload))
+onMounted(()=>{window.addEventListener('beforeunload',beforeUnload);if(route.query.gate)void locateGateReview()})
 onBeforeUnmount(()=>{window.removeEventListener('beforeunload',beforeUnload);decide?.(false)})
 async function approve(id:string,platform?:string){
  const pr=project.value,g=store.catalog.gates.find(x=>x.id===id)
@@ -197,6 +210,7 @@ async function importText(e:Event){
       <p>{{project.brief||'把你的创作想法，逐步变成一条作品。'}}</p>
     </div>
     <div class="heading-actions">
+      <RouterLink class="btn" :to="'/projects/'+project.id+'/canvas'" title="打开作品专属创作画布"><Icon name="PanelsTopLeft" :size="15"/>创作画布</RouterLink>
       <RouterLink v-if="['N27','N29'].includes(selected.id)" class="btn" :to="{path:'/candidates',query:{projectId:project.id,node:selected.id}}"><Icon name="Film" :size="15"/>画面抽卡</RouterLink>
       <RouterLink v-if="['N23','N27','N28'].includes(selected.id)" class="btn" :to="{path:'/voice',query:{projectId:project.id,node:selected.id}}" title="前往配音工作台，按当前作品准备整部 AI 素材"><Icon name="AudioLines" :size="15"/>配音工作台</RouterLink>
       <button class="btn" @click="store.command({type:'PLAN_PROJECT',payload:{projectId:project.id}},'下一步计划已记录到任务中心')"><Icon name="Route" :size="15"/>检查下一步</button>
@@ -228,7 +242,7 @@ async function importText(e:Event){
 
   <ProjectFlowPanel v-if="project.workflow" :project="project" @open-node="followFlowNode" @dirty-change="flowDraftDirty=$event"/>
 
-  <section v-if="reviewGate" class="gate-review" aria-label="拍板审阅材料">
+  <section v-if="reviewGate" ref="gateReview" class="gate-review" tabindex="-1" aria-label="拍板审阅材料">
     <div class="gate-review-heading">
       <div>
         <h2>{{reviewGate.id}} · {{reviewGate.name}}</h2>
@@ -366,6 +380,7 @@ async function importText(e:Event){
 
       <ReferenceVideoPanel v-if="selected.id==='N12'" :key="project.id" :project-id="project.id" :selection="project.referenceVideo"/>
       <ComfyPanel v-if="selected.id==='N27'" :key="project.id" :project-id="project.id" :reasons="reasons"/>
+      <RemotionPanel v-if="['N33','N34'].includes(selected.id)" :key="project.id+selected.id+'-remotion'" :project-id="project.id" :node-id="selected.id"/>
       <MediaQualityPanel @ready="mediaSigned=$event" @select="reviewAsset=$event" v-if="mediaQualityNodes.includes(selected.id)" :key="project.id+selected.id" :project-id="project.id" :node-id="selected.id"/>
       <VisualPlanHandoff v-if="['N31','N32'].includes(selected.id)" :project-id="project.id" :node-id="selected.id"/>
       <KitsuReviewPanel v-if="selected.id==='N37'&&reviewAsset" :key="project.id+'kitsu'" :project-id="project.id" node-id="N37" kind="ASSET" :source-id="reviewAsset" local-shot-id="MASTER" label="Kitsu 审片" />
@@ -520,7 +535,7 @@ async function importText(e:Event){
 .workspace-summary>.paused .status-dot{background:#C98A12}
 
 /* 拍板审阅 */
-.gate-review{margin:0 0 16px;padding:18px 20px;border:1px solid #D5D1F5;border-radius:14px;background:#FBFAFF;box-shadow:0 1px 2px rgba(24,33,61,.04)}
+.gate-review{margin:0 0 16px;padding:18px 20px;border:1px solid #D5D1F5;border-radius:14px;background:#FBFAFF;box-shadow:0 1px 2px rgba(24,33,61,.04);scroll-margin-top:90px}
 .gate-review-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px 20px;flex-wrap:wrap}
 .gate-review-heading>div{flex:1 1 260px;min-width:0}
 .gate-review h2{margin:0 0 6px;font-size:17px;line-height:1.35;font-weight:650;color:var(--ink);overflow-wrap:anywhere}
@@ -582,7 +597,7 @@ async function importText(e:Event){
 .node-editor>h2{margin:0 0 6px;font-size:23px;line-height:1.3;font-weight:650;letter-spacing:-.015em;color:var(--ink);overflow-wrap:anywhere}
 .node-description{margin:0;font-size:13px;line-height:1.65;color:var(--muted);overflow-wrap:anywhere}
 .node-role{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:12px 0 0;font-size:12px;line-height:1.5;color:#4A5670}
-.node-role>span:not([class]){width:1px;height:11px;margin:0 1px;background:#D9DEEB}
+.node-role>span:empty{width:1px;height:11px;margin:0 1px;background:#D9DEEB}
 .node-role>svg{color:var(--accent)}
 .workflow-override-tag{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;background:#FDF1DC;color:#8A5A12;font-size:12px;font-weight:600;white-space:nowrap}
 .input-requirements{margin:14px 0 0;padding:11px 13px;border:1px solid #E7EBF3;border-radius:12px;background:#F8F9FC}
@@ -746,6 +761,10 @@ async function importText(e:Event){
 @media(max-width:380px){
   .gate-materials{grid-template-columns:1fr}
   .editor-actions .btn{flex-basis:100%}
+}
+@media(max-width:760px){
+  .gate-review{scroll-margin-top:78px}
+  .gate-review-heading>div{flex:none;width:auto;min-width:0;max-width:100%}
 }
 @media(prefers-reduced-motion:reduce){
   .workspace-summary .progress-line>span,.heading-actions .btn,.gate-material,.node-item{transition:none}

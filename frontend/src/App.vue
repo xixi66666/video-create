@@ -6,12 +6,17 @@ import Icon from './components/Icon.vue'
 import Dialog from './components/Dialog.vue'
 import NewProject from './components/NewProject.vue'
 import ModelDefaultSelect from './components/ModelDefaultSelect.vue'
-const store=useWorkbench(),route=useRoute(),router=useRouter(),createOpen=ref(false),searchOpen=ref(false),query=ref(''),sidebarOpen=ref(false)
+const store=useWorkbench(),route=useRoute(),router=useRouter(),createOpen=ref(false),createBrief=ref(''),searchOpen=ref(false),query=ref(''),sidebarOpen=ref(false)
 const modelMenu=ref<HTMLDetailsElement>()
 const menuButton=ref<HTMLButtonElement|null>(null),sidebarClose=ref<HTMLButtonElement|null>(null)
+const isHome=computed(()=>route.path==='/')
+const isCanvas=computed(()=>route.meta.canvas===true)
 let narrowScreen:MediaQueryList|undefined
 watch(()=>route.fullPath,()=>{if(modelMenu.value)modelMenu.value.open=false;if(sidebarOpen.value)sidebarOpen.value=false})
 watch(sidebarOpen,open=>{document.body.classList.toggle('nav-open',open);if(open)void nextTick(()=>sidebarClose.value?.focus())})
+watch(isHome,home=>{document.documentElement.classList.toggle('home-route',home);document.body.classList.toggle('home-route',home)},{immediate:true})
+function openCreate(brief?: unknown){createBrief.value=typeof brief==='string'?brief:'';createOpen.value=true}
+function closeCreate(){createOpen.value=false;createBrief.value=''}
 function toggleSidebar(){const next=!sidebarOpen.value;if(next&&modelMenu.value)modelMenu.value.open=false;sidebarOpen.value=next}
 function closeSidebar(restoreFocus=true){if(!sidebarOpen.value)return;sidebarOpen.value=false;if(restoreFocus)void nextTick(()=>menuButton.value?.focus())}
 function openSearch(){if(modelMenu.value)modelMenu.value.open=false;sidebarOpen.value=false;searchOpen.value=true}
@@ -20,7 +25,7 @@ function onScreenChange(e:MediaQueryListEvent){if(!e.matches)closeSidebar(false)
 const navigation=[{label:'创作工作台',path:'/',icon:'LayoutDashboard'},{label:'我的作品',path:'/projects',icon:'FolderOpen'},{label:'灵感收件箱',path:'/ideas',icon:'Lightbulb'},{label:'制作流程',path:'/workflow',icon:'Workflow'},{label:'工作流中心',path:'/flows',icon:'Route'},{label:'素材与资产',path:'/library',icon:'Images'}]
 const tools=[{label:'配音工作台',path:'/voice',icon:'AudioLines'},{label:'模型中心',path:'/models',icon:'Boxes'},{label:'Agent 团队',path:'/agents',icon:'Bot'},{label:'协作运行',path:'/runs',icon:'GitBranch'},{label:'工具与环境',path:'/tools',icon:'Plug'},{label:'任务中心',path:'/tasks',icon:'ListTodo'},{label:'待我确认',path:'/approvals',icon:'CheckCheck'},{label:'经营与复盘',path:'/business',icon:'ChartNoAxesCombined'}]
 const title=computed(()=>[...navigation,...tools,{path:'/flows',label:'工作流中心'},{path:'/candidates',label:'画面抽卡'},{path:'/settings',label:'工作区设置'},{path:'/creator-profile',label:'创作档案'}].find(n=>n.path===route.path)?.label??'作品工作区')
-const results=computed(()=>{const q=query.value.trim().toLowerCase();if(!q)return [];return [...store.state.projects.filter(p=>p.title.toLowerCase().includes(q)).map(p=>({title:p.title,note:'作品',path:'/projects/'+p.id})),...store.catalog.nodes.filter(n=>(n.id+n.name).toLowerCase().includes(q)).slice(0,8).map(n=>({title:n.id+' '+n.name,note:'制作节点',path:'/workflow?node='+n.id}))]})
+const results=computed(()=>{const q=query.value.trim().toLowerCase();if(!q)return [];return [...store.state.projects.filter(p=>p.title.toLowerCase().includes(q)).map(p=>({title:p.title,note:'作品',path:'/projects/'+p.id})),...(store.state.voiceProjects??[]).filter(p=>p.title.toLowerCase().includes(q)).map(p=>({title:p.title,note:'配音项目',path:'/voice?voiceProjectId='+encodeURIComponent(p.id)})),...store.catalog.nodes.filter(n=>(n.id+n.name).toLowerCase().includes(q)).slice(0,8).map(n=>({title:n.id+' '+n.name,note:'制作节点',path:'/workflow?node='+n.id}))]})
 function isActive(path:string){return path==='/'?route.path==='/':route.path.startsWith(path)}
 function keyboard(e:KeyboardEvent){
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(modelMenu.value)modelMenu.value.open=false;sidebarOpen.value=false;searchOpen.value=!searchOpen.value;return}
@@ -29,11 +34,12 @@ function keyboard(e:KeyboardEvent){
  if(sidebarOpen.value){e.preventDefault();closeSidebar()}
 }
 onMounted(()=>{store.init();window.addEventListener('keydown',keyboard);document.addEventListener('pointerdown',outsideMenu);narrowScreen=window.matchMedia('(max-width:760px)');narrowScreen.addEventListener('change',onScreenChange)})
-onUnmounted(()=>{window.removeEventListener('keydown',keyboard);document.removeEventListener('pointerdown',outsideMenu);narrowScreen?.removeEventListener('change',onScreenChange);document.body.classList.remove('nav-open')})
+onUnmounted(()=>{window.removeEventListener('keydown',keyboard);document.removeEventListener('pointerdown',outsideMenu);narrowScreen?.removeEventListener('change',onScreenChange);document.body.classList.remove('nav-open');document.documentElement.classList.remove('home-route');document.body.classList.remove('home-route')})
 </script>
 <template>
- <div class="app-shell">
+ <div :class="['app-shell',{'is-home':isHome,'is-canvas':isCanvas}]">
   <a class="skip-link" href="#main-content">跳到主要内容</a>
+  <template v-if="!isCanvas">
   <div v-if="sidebarOpen" class="sidebar-backdrop" aria-hidden="true" @click="closeSidebar(false)"/>
   <aside id="app-sidebar" :class="['sidebar',{expanded:sidebarOpen}]" aria-label="侧边导航">
    <RouterLink to="/" class="brand">
@@ -62,16 +68,18 @@ onUnmounted(()=>{window.removeEventListener('keydown',keyboard);document.removeE
    <div class="sidebar-bottom">
     <div :class="['workspace-note',store.connection==='server'?'is-online':'is-offline']"><span class="status-dot" aria-hidden="true"/>{{store.connection==='server'?'远端存储已连接':'数据库未连接'}}<small>{{store.connection==='server'?'作品和素材保存在数据库':'连接后才能保存作品'}}</small></div>
     <RouterLink to="/settings" :class="['nav-item',{active:route.path==='/settings'}]" :aria-current="route.path==='/settings'?'page':undefined" @click="sidebarOpen=false"><Icon name="Settings2"/><span>工作区设置</span></RouterLink>
-    <div class="sidebar-signature">Made for your next idea.<span>帧序 · 0.2</span></div>
    </div>
   </aside>
+  </template>
   <div class="main-shell">
-   <header class="topbar">
+   <header v-if="!isCanvas" class="topbar">
     <div class="breadcrumb">
      <button ref="menuButton" type="button" class="icon-btn mobile-menu" aria-label="打开菜单" aria-controls="app-sidebar" :aria-expanded="sidebarOpen" @click="toggleSidebar"><Icon name="Menu"/></button>
-     <span class="breadcrumb-home">工作空间</span>
-     <Icon name="ChevronRight" :size="13"/>
-     <b>{{title}}</b>
+     <template v-if="!isHome">
+      <span class="breadcrumb-home">工作空间</span>
+      <Icon name="ChevronRight" :size="13"/>
+      <b>{{title}}</b>
+     </template>
     </div>
     <div class="topbar-actions">
      <details ref="modelMenu" class="global-model-control">
@@ -106,16 +114,16 @@ onUnmounted(()=>{window.removeEventListener('keydown',keyboard);document.removeE
     </div>
     <RouterView v-else v-slot="{Component}">
      <Transition name="page" mode="out-in">
-      <component :is="Component" :key="route.path" @create="createOpen=true"/>
+      <component :is="Component" :key="route.path" @create="openCreate"/>
      </Transition>
     </RouterView>
    </main>
-   <footer class="main-footer">
+   <footer v-if="!isHome&&!isCanvas" class="main-footer">
     <span><i aria-hidden="true"/>让创作顺畅一点，让表达自由一点。</span>
     <span>{{store.catalog.nodes.length}} 个制作节点 · 人机协作</span>
    </footer>
   </div>
-  <NewProject :open="createOpen" @close="createOpen=false"/>
+  <NewProject :open="createOpen" :initial-brief="createBrief" @close="closeCreate"/>
   <Dialog :open="searchOpen" title="找到下一步" @close="searchOpen=false">
    <div class="search-input">
     <Icon name="Search"/>
@@ -136,3 +144,15 @@ onUnmounted(()=>{window.removeEventListener('keydown',keyboard);document.removeE
   </Transition>
  </div>
 </template>
+
+<style>
+/* 创作画布全屏外壳：仅隐藏旧侧栏、顶栏与页脚，保留全局提示。 */
+.app-shell.is-canvas{height:100vh;height:100dvh;min-height:0;background:#101115;color:#f4f5f7}
+.app-shell.is-canvas .main-shell{height:100vh;height:100dvh;min-height:0;margin-left:0;background:#101115}
+.app-shell.is-canvas .main-shell>main{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden;background:#101115}
+.app-shell.is-canvas .main-shell>main>.empty-state{flex:1;min-height:0;justify-content:center;color:#a4a9b6}
+.app-shell.is-canvas .main-shell>main>.empty-state h1{color:#f4f5f7}
+.app-shell.is-canvas .main-shell>main>.empty-state .btn{border-color:#33363f;background:#1b1d23;color:#f4f5f7}
+.app-shell.is-canvas .toast{left:50%;bottom:74px}
+@media(max-width:720px){.app-shell.is-canvas .toast{bottom:76px}}
+</style>

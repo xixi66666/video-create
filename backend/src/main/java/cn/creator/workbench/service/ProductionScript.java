@@ -214,6 +214,67 @@ final class ProductionScript {
         return lines;
     }
 
+    /** 解析并校验配音项目台词：每行“说话人：台词”，无冒号按旁白；最多 100 句、总正文不超过 12000 字。 */
+    static JsonArray parseVoiceScript(String script) {
+        var lines = new JsonArray();
+        int total = 0;
+        for (String raw : script.split("\\R")) {
+            String line = raw.strip();
+            if (line.isEmpty()) continue;
+            if (lines.size() >= 100) throw bad("配音台词最多 100 句");
+            var match = SPOKEN_LINE.matcher(line);
+            boolean named = match.matches();
+            String speaker = named ? match.group(1).strip() : "旁白";
+            String text = named ? match.group(2).strip() : line;
+            int position = lines.size() + 1;
+            if (speaker.isEmpty() || speaker.length() > 100) throw bad("第 " + position + " 句说话人须为 1–100 字");
+            if (text.isEmpty()) throw bad("第 " + position + " 句台词不能为空");
+            if (text.length() > 1000) throw bad("第 " + position + " 句台词不能超过 1000 字");
+            total += text.length();
+            if (total > 12000) throw bad("配音台词总字数不能超过 12000 字");
+            var row = new JsonObject();
+            row.addProperty("speaker", speaker);
+            row.addProperty("text", text);
+            lines.add(row);
+        }
+        return lines;
+    }
+
+    /** 校验请求中携带的逐句台词，返回仅含 speaker/text 的规范化数组。 */
+    static JsonArray normalizedVoiceLines(JsonElement value) {
+        if (value == null || !value.isJsonArray() || value.getAsJsonArray().isEmpty()) {
+            throw bad("配音台词必须为非空数组");
+        }
+        var raw = value.getAsJsonArray();
+        if (raw.size() > 100) throw bad("配音台词最多 100 句");
+        var lines = new JsonArray();
+        int total = 0;
+        int index = 0;
+        for (var item : raw) {
+            index++;
+            if (item == null || !item.isJsonObject()) throw bad("第 " + index + " 句台词格式无效");
+            var row = item.getAsJsonObject();
+            var speakerValue = row.get("speaker");
+            var textValue = row.get("text");
+            if (!isString(speakerValue) || !isString(textValue)) throw bad("第 " + index + " 句台词格式无效");
+            String speaker = speakerValue.getAsString().strip();
+            String text = textValue.getAsString().strip();
+            if (speaker.isEmpty() || speaker.length() > 100 || speaker.matches("(?s).*[：:\\r\\n].*")) {
+                throw bad("第 " + index + " 句说话人须为 1–100 字");
+            }
+            if (text.isEmpty() || text.length() > 1000 || text.matches("(?s).*\\R.*")) {
+                throw bad("第 " + index + " 句台词须为 1–1000 字");
+            }
+            total += text.length();
+            if (total > 12000) throw bad("配音台词总字数不能超过 12000 字");
+            var line = new JsonObject();
+            line.addProperty("speaker", speaker);
+            line.addProperty("text", text);
+            lines.add(line);
+        }
+        return lines;
+    }
+
     static JsonObject shot(JsonObject project, String id) {
         for (var row : completed(project, "N24").getAsJsonArray("shots")) {
             var shot = row.getAsJsonObject();

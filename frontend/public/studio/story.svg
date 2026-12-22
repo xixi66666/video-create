@@ -1,0 +1,300 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360" role="img" aria-label="雪山与胶片：暮蓝天空下的雪峰、松林、胶片盘和一卷彩色胶片">
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#07102b"/>
+    <stop offset=".3" stop-color="#102655"/>
+    <stop offset=".58" stop-color="#224680"/>
+    <stop offset=".8" stop-color="#5a7fb6"/>
+    <stop offset="1" stop-color="#a8bfd8"/>
+  </linearGradient>
+  <radialGradient id="sunHalo" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#fff0cf" stop-opacity=".85"/>
+    <stop offset=".3" stop-color="#ffcf96" stop-opacity=".42"/>
+    <stop offset=".65" stop-color="#ff9d7a" stop-opacity=".16"/>
+    <stop offset="1" stop-color="#ff9d7a" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="sunDisc" cx=".42" cy=".38" r=".68">
+    <stop offset="0" stop-color="#fffdf2"/>
+    <stop offset=".55" stop-color="#ffecc4"/>
+    <stop offset="1" stop-color="#ffc88e"/>
+  </radialGradient>
+  <linearGradient id="snowSun" x1="0" y1="0" x2=".8" y2="1">
+    <stop offset="0" stop-color="#fff7e8"/>
+    <stop offset=".45" stop-color="#ffe1bd"/>
+    <stop offset=".82" stop-color="#f6bd9c"/>
+    <stop offset="1" stop-color="#e29b8a"/>
+  </linearGradient>
+  <linearGradient id="snowShade" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#e3edfd"/>
+    <stop offset=".42" stop-color="#a9c2ea"/>
+    <stop offset="1" stop-color="#5c7db4"/>
+  </linearGradient>
+  <linearGradient id="holeG" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#1c3a70"/>
+    <stop offset="1" stop-color="#365a96"/>
+  </linearGradient>
+  <linearGradient id="reelRim" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#ffd9a0"/>
+    <stop offset=".45" stop-color="#d98f4a"/>
+    <stop offset="1" stop-color="#7a4a22"/>
+  </linearGradient>
+  <radialGradient id="vig" cx=".5" cy=".44" r=".76">
+    <stop offset=".54" stop-color="#040a1a" stop-opacity="0"/>
+    <stop offset=".85" stop-color="#040a1a" stop-opacity=".3"/>
+    <stop offset="1" stop-color="#040a1a" stop-opacity=".68"/>
+  </radialGradient>
+
+  <!-- 胶片小格配色 -->
+  <linearGradient id="f1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08e"/><stop offset="1" stop-color="#f0784c"/></linearGradient>
+  <linearGradient id="f2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c7f9c"/><stop offset="1" stop-color="#b5e6d6"/></linearGradient>
+  <linearGradient id="f3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1a5e"/><stop offset="1" stop-color="#d94f9a"/></linearGradient>
+  <linearGradient id="f4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7ea6d8"/><stop offset="1" stop-color="#1c3f7c"/></linearGradient>
+  <linearGradient id="f5" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc36e"/><stop offset="1" stop-color="#d2543f"/></linearGradient>
+  <linearGradient id="f6" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7ac9a0"/><stop offset="1" stop-color="#2a7a5e"/></linearGradient>
+  <linearGradient id="f7" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b2a72"/><stop offset="1" stop-color="#e88a6a"/></linearGradient>
+  <linearGradient id="f8" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="#d65c3c"/></linearGradient>
+
+  <filter id="blur2" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="2"/></filter>
+  <filter id="blur5" x="-45%" y="-45%" width="190%" height="190%"><feGaussianBlur stdDeviation="5"/></filter>
+  <filter id="blur7" x="-55%" y="-60%" width="210%" height="220%"><feGaussianBlur stdDeviation="7"/></filter>
+  <filter id="grain" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="41" stitchTiles="stitch"/>
+    <feColorMatrix type="saturate" values="0"/>
+  </filter>
+
+  <!-- 雪峰轮廓裁切 -->
+  <clipPath id="leftClip"><path d="M-10 286 L26 244 L50 224 L72 196 L92 178 L112 150 L130 142 L142 122 L156 144 L178 158 L196 178 L224 196 L262 232 L286 286 Z"/></clipPath>
+  <clipPath id="rightClip"><path d="M388 286 L420 250 L446 224 L466 202 L486 178 L506 160 L520 138 L534 116 L548 142 L566 156 L586 176 L606 194 L628 216 L650 238 L650 286 Z"/></clipPath>
+  <clipPath id="heroClip"><path d="M84 262 L112 238 L134 228 L150 214 L168 198 L188 184 L200 176 L214 152 L232 140 L244 122 L262 112 L276 96 L300 92 L310 72 L326 50 L342 74 L356 84 L372 100 L374 112 L396 118 L416 148 L436 152 L448 162 L470 194 L498 214 L516 232 L540 258 L548 286 L84 286 Z"/></clipPath>
+
+  <!-- 胶片齿孔与整体镂空 -->
+  <pattern id="sprocket" x="-34" y="244" width="28" height="74" patternUnits="userSpaceOnUse">
+    <rect x="0" y="3.5" width="12" height="8" rx="2.4" fill="#000"/>
+    <rect x="0" y="62.5" width="12" height="8" rx="2.4" fill="#000"/>
+  </pattern>
+  <mask id="stripMask" maskUnits="userSpaceOnUse" x="-60" y="230" width="760" height="100">
+    <rect x="-40" y="244" width="720" height="74" fill="#fff"/>
+    <rect x="-40" y="244" width="720" height="74" fill="url(#sprocket)"/>
+  </mask>
+
+  <!-- 胶片小格裁切 -->
+  <clipPath id="fc1"><rect x="20" y="258.5" width="72" height="46" rx="3.5"/></clipPath>
+  <clipPath id="fc2"><rect x="106" y="258.5" width="72" height="46" rx="3.5"/></clipPath>
+  <clipPath id="fc3"><rect x="192" y="258.5" width="72" height="46" rx="3.5"/></clipPath>
+  <clipPath id="fc4"><rect x="278" y="258.5" width="72" height="46" rx="3.5"/></clipPath>
+  <clipPath id="fc5"><rect x="364" y="258.5" width="72" height="46" rx="3.5"/></clipPath>
+  <clipPath id="fc6"><rect x="450" y="258.5" width="72" height="46" rx="3.5"/></clipPath>
+  <clipPath id="fc7"><rect x="536" y="258.5" width="72" height="46" rx="3.5"/></clipPath>
+  <clipPath id="fc8"><rect x="622" y="258.5" width="72" height="46" rx="3.5"/></clipPath>
+</defs>
+
+<!-- 暮蓝天空与星点 -->
+<rect width="640" height="360" fill="url(#sky)"/>
+<g fill="#e6f1ff">
+  <circle cx="30" cy="26" r=".9" opacity=".7"/>
+  <circle cx="74" cy="14" r=".6" opacity=".45"/>
+  <circle cx="118" cy="36" r=".7" opacity=".5"/>
+  <circle cx="176" cy="18" r=".9" opacity=".65"/>
+  <circle cx="232" cy="42" r=".6" opacity=".4"/>
+  <circle cx="288" cy="20" r=".7" opacity=".5"/>
+  <circle cx="352" cy="36" r=".6" opacity=".4"/>
+  <circle cx="408" cy="16" r=".8" opacity=".55"/>
+  <circle cx="462" cy="40" r=".6" opacity=".45"/>
+  <circle cx="604" cy="22" r=".8" opacity=".6"/>
+  <circle cx="624" cy="54" r=".6" opacity=".4"/>
+  <circle cx="186" cy="70" r=".6" opacity=".4"/>
+  <circle cx="330" cy="64" r=".5" opacity=".35"/>
+</g>
+<g fill="none" stroke-linecap="round" filter="url(#blur7)">
+  <path d="M40 88 C120 44 220 34 320 52" stroke="#4fe0c8" stroke-width="12" opacity=".24"/>
+  <path d="M120 96 C200 58 300 52 390 70" stroke="#8a7dff" stroke-width="9" opacity=".18"/>
+  <path d="M420 46 C480 36 540 42 602 70" stroke="#4fe0c8" stroke-width="8" opacity=".16"/>
+</g>
+
+<!-- 低垂暖阳 -->
+<circle cx="556" cy="94" r="132" fill="url(#sunHalo)"/>
+<circle cx="556" cy="94" r="30" fill="url(#sunDisc)"/>
+<g filter="url(#blur2)">
+  <ellipse cx="566" cy="112" rx="70" ry="4" fill="#ffd9a8" opacity=".5"/>
+  <ellipse cx="498" cy="80" rx="52" ry="3.4" fill="#ffd0a0" opacity=".34"/>
+</g>
+
+<!-- 远山薄霭 -->
+<path d="M-10 236 L30 216 L58 224 L86 202 L120 212 L160 194 L196 208 L230 198 L268 212 L310 198 L356 210 L400 196 L448 208 L500 192 L548 206 L590 194 L622 208 L650 216 V290 H-10 Z" fill="#5476ac" opacity=".5"/>
+
+<!-- 左侧雪峰 -->
+<path d="M-10 286 L26 244 L50 224 L72 196 L92 178 L112 150 L130 142 L142 122 L156 144 L178 158 L196 178 L224 196 L262 232 L286 286 Z" fill="#35548a"/>
+<g clip-path="url(#leftClip)">
+  <path d="M142 122 L156 144 L178 158 L196 178 L224 196 L262 232 L286 286 L206 286 L188 236 L164 190 L150 154 Z" fill="url(#snowSun)" opacity=".88"/>
+  <path d="M142 122 L130 142 L112 150 L92 178 L72 196 L50 224 L26 244 L-10 286 L96 286 L118 240 L132 200 L138 166 L138 140 Z" fill="url(#snowShade)"/>
+  <path d="M142 122 L138 166 L132 200 L118 240 L96 286 L112 286 L134 242 L146 200 L152 164 L150 136 Z" fill="#2e4b7c" opacity=".75"/>
+  <path d="M130 142 L112 150 L92 178 L104 180 L122 158 Z" fill="#e9f1fe" opacity=".55"/>
+  <path d="M168 156 L178 158 L196 178 L186 186 L166 168 Z" fill="#ffd0aa" opacity=".6"/>
+  <path d="M-10 286 L60 252 L96 262 L132 246 L170 258 L206 244 L240 270 L286 286 Z" fill="#1d3359" opacity=".82"/>
+</g>
+
+<!-- 右侧雪峰 -->
+<path d="M388 286 L420 250 L446 224 L466 202 L486 178 L506 160 L520 138 L534 116 L548 142 L566 156 L586 176 L606 194 L628 216 L650 238 L650 286 Z" fill="#304d80"/>
+<g clip-path="url(#rightClip)">
+  <path d="M534 116 L520 138 L506 160 L486 178 L466 202 L446 224 L420 250 L388 286 L486 286 L506 236 L522 190 L532 150 Z" fill="url(#snowSun)"/>
+  <path d="M534 116 L548 142 L566 156 L586 176 L606 194 L628 216 L650 238 L650 286 L566 286 L550 232 L540 182 L536 140 Z" fill="url(#snowShade)"/>
+  <path d="M534 116 L536 140 L540 182 L550 232 L566 286 L548 286 L536 236 L526 190 L528 148 Z" fill="#2e4b7c" opacity=".8"/>
+  <path d="M506 162 L486 178 L466 202 L480 206 L502 182 L512 166 Z" fill="#fff3df" opacity=".65"/>
+  <path d="M400 286 L450 250 L486 262 L520 248 L556 264 L600 256 L650 276 L650 286 Z" fill="#1d3359" opacity=".85"/>
+</g>
+<path d="M534 116 L520 138 L506 160 L486 178 L466 202" fill="none" stroke="#fff3df" stroke-width="1.2" opacity=".5" stroke-linecap="round"/>
+
+<!-- 中央主峰 -->
+<path d="M84 262 L112 238 L134 228 L150 214 L168 198 L188 184 L200 176 L214 152 L232 140 L244 122 L262 112 L276 96 L300 92 L310 72 L326 50 L342 74 L356 84 L372 100 L374 112 L396 118 L416 148 L436 152 L448 162 L470 194 L498 214 L516 232 L540 258 L548 286 L84 286 Z" fill="#2b456f"/>
+<g clip-path="url(#heroClip)">
+  <!-- 背光面 -->
+  <path d="M326 50 L318 70 L332 118 L352 172 L376 232 L404 330 L60 330 L84 262 L134 228 L168 198 L214 152 L244 122 L276 96 L310 72 Z" fill="url(#snowShade)"/>
+  <!-- 受光面 -->
+  <path d="M326 50 L374 112 L416 148 L448 162 L516 232 L540 258 L660 330 L404 330 L376 232 L352 172 L332 118 L318 70 Z" fill="url(#snowSun)"/>
+  <!-- 山脊阴影与折面 -->
+  <path d="M326 50 L318 70 L332 118 L352 172 L376 232 L404 330 L388 330 L362 236 L338 178 L320 122 L308 74 Z" fill="#2e4b7c" opacity=".82"/>
+  <path d="M374 112 L396 118 L416 148 L404 186 L376 150 Z" fill="#ffc59c" opacity=".6"/>
+  <path d="M416 148 L448 162 L470 194 L456 220 L428 184 Z" fill="#f2a98c" opacity=".5"/>
+  <path d="M342 74 L356 84 L372 100 L366 114 L348 96 L338 82 Z" fill="#fffaf0" opacity=".85"/>
+  <path d="M244 122 L276 96 L268 132 L244 160 L214 152 Z" fill="#c3d6f4" opacity=".45"/>
+  <path d="M214 152 L188 184 L168 198 L134 228 L112 250 L150 240 L190 202 L226 168 Z" fill="#456ba3" opacity=".55"/>
+  <path d="M244 160 L268 132 L276 178 L256 226 L234 262 L206 258 L230 206 Z" fill="#4e73ab" opacity=".5"/>
+  <path d="M470 194 L498 214 L516 232 L500 240 L474 214 Z" fill="#f2a98c" opacity=".5"/>
+  <!-- 雪脊高光 -->
+  <path d="M326 50 L332 118 L352 172 L376 232 L404 330" fill="none" stroke="#fff4e2" stroke-width="1.2" opacity=".5"/>
+  <path d="M330 152 L340 196 L356 232" fill="none" stroke="#ffe6c8" stroke-width="1" opacity=".5"/>
+  <path d="M244 122 L256 178 L236 238 M416 148 L430 190 L452 242" fill="none" stroke="#ffffff" stroke-width="1" opacity=".24"/>
+  <!-- 山脚裸岩 -->
+  <path d="M84 330 L150 262 L196 280 L240 252 L286 270 L330 248 L372 268 L420 246 L468 272 L520 250 L560 300 L560 340 L84 340 Z" fill="#1d3359" opacity=".9"/>
+</g>
+
+<!-- 山腰云霭与松林 -->
+<g filter="url(#blur7)">
+  <ellipse cx="180" cy="250" rx="150" ry="13" fill="#d7e6fb" opacity=".42"/>
+  <ellipse cx="430" cy="252" rx="170" ry="12" fill="#f3e3da" opacity=".34"/>
+  <ellipse cx="566" cy="244" rx="92" ry="10" fill="#f3e3da" opacity=".3"/>
+</g>
+<path d="M-10 268 L0 258 L8 268 L16 252 L26 268 L36 256 L44 266 L56 250 L66 264 L78 254 L92 266 L104 252 L118 264 L132 254 L146 266 L160 252 L174 266 L188 252 L202 266 L216 254 L232 266 L246 250 L262 266 L278 254 L292 266 L306 252 L322 266 L338 252 L352 266 L366 254 L382 266 L396 250 L412 264 L426 252 L442 266 L458 252 L472 266 L488 254 L502 266 L518 250 L534 264 L548 252 L564 266 L580 254 L596 266 L610 250 L626 264 L640 254 L650 266 V360 H-10 Z" fill="#122a44"/>
+<path d="M-10 296 L4 282 L14 294 L28 278 L40 292 L54 280 L68 294 L82 278 L98 292 L112 280 L128 294 L144 280 L160 294 L176 278 L192 294 L208 280 L226 294 L244 278 L262 292 L280 280 L298 294 L316 278 L334 292 L352 280 L372 294 L390 278 L408 292 L426 280 L446 294 L464 280 L482 292 L500 278 L518 294 L536 280 L554 294 L572 280 L590 292 L608 278 L626 294 L642 282 L650 290 V360 H-10 Z" fill="#0a1c30"/>
+<g fill="#eaf4ff">
+  <circle cx="120" cy="116" r="1.2" opacity=".5"/>
+  <circle cx="180" cy="96" r="1" opacity=".4"/>
+  <circle cx="280" cy="60" r=".9" opacity=".35"/>
+  <circle cx="420" cy="84" r="1.1" opacity=".45"/>
+  <circle cx="470" cy="120" r=".8" opacity=".4"/>
+  <circle cx="600" cy="150" r="1" opacity=".3"/>
+  <circle cx="250" cy="190" r="1" opacity=".3"/>
+  <circle cx="90" cy="170" r=".8" opacity=".3"/>
+  <circle cx="352" cy="130" r=".8" opacity=".35"/>
+  <circle cx="500" cy="226" r=".9" opacity=".3"/>
+  <circle cx="160" cy="230" r=".8" opacity=".25"/>
+</g>
+
+<!-- 胶片盘 -->
+<g transform="rotate(-12 86 84)">
+  <circle cx="90" cy="90" r="50" fill="#040a18" opacity=".5" filter="url(#blur5)"/>
+  <circle cx="86" cy="84" r="48" fill="#111a2d" stroke="url(#reelRim)" stroke-width="5"/>
+  <circle cx="86" cy="84" r="41" fill="#0c1424" stroke="#27344f" stroke-width="1.4"/>
+  <g fill="url(#holeG)" stroke="#050a14" stroke-width="1.6">
+    <circle cx="86" cy="59" r="10.5"/>
+    <circle cx="62.2" cy="91.7" r="10.5"/>
+    <circle cx="71.3" cy="63.8" r="10.5"/>
+    <circle cx="100.7" cy="63.8" r="10.5"/>
+    <circle cx="109.8" cy="91.7" r="10.5"/>
+  </g>
+  <circle cx="86" cy="84" r="10" fill="#f0b25e" stroke="#8f5a24" stroke-width="1.5"/>
+  <circle cx="86" cy="84" r="4" fill="#0c1424"/>
+  <path d="M45 66 A48 48 0 0 1 86 36" fill="none" stroke="#ffd9a0" stroke-width="2" opacity=".65" stroke-linecap="round"/>
+  <path d="M112 119 A48 48 0 0 1 128 94" fill="none" stroke="#040a18" stroke-width="2.4" opacity=".6" stroke-linecap="round"/>
+</g>
+
+<!-- 斜贯画面的胶片 -->
+<g transform="rotate(-5 320 282)">
+  <g mask="url(#stripMask)">
+    <rect x="-40" y="244" width="720" height="74" fill="#111926"/>
+    <rect x="-40" y="244" width="720" height="14" fill="#3a4863" opacity=".35"/>
+    <rect x="-40" y="300" width="720" height="18" fill="#05080f" opacity=".55"/>
+
+    <!-- 小格 1：沙漠落日 -->
+    <g clip-path="url(#fc1)">
+      <rect x="20" y="258.5" width="72" height="46" fill="url(#f1)"/>
+      <circle cx="58" cy="279" r="9" fill="#fff3c6"/>
+      <path d="M20 294 C34 286 48 290 60 295 C70 290 82 290 92 295 V305 H20 Z" fill="#c05a34"/>
+      <path d="M20 300 C38 295 58 299 76 305 H20 Z" fill="#8e3a2e"/>
+    </g>
+    <!-- 小格 2：青山湖光 -->
+    <g clip-path="url(#fc2)">
+      <rect x="106" y="258.5" width="72" height="46" fill="url(#f2)"/>
+      <circle cx="160" cy="272" r="5" fill="#fff0cc" opacity=".9"/>
+      <path d="M106 296 L122 280 L132 289 L146 270 L160 288 L170 280 L178 292 V305 H106 Z" fill="#275b83"/>
+      <path d="M146 270 L152 278 L147 281 L142 277 Z" fill="#f3f8ff"/>
+      <path d="M122 280 L126 285 L121 287 Z" fill="#e7f2ff" opacity=".8"/>
+      <rect x="106" y="294" width="72" height="11" fill="#3e93a0" opacity=".9"/>
+      <path d="M120 299 h18 M144 301 h22 M132 303 h14" fill="none" stroke="#c8f0e6" stroke-width="1" opacity=".7" stroke-linecap="round"/>
+    </g>
+    <!-- 小格 3：霓虹都市 -->
+    <g clip-path="url(#fc3)">
+      <rect x="192" y="258.5" width="72" height="46" fill="url(#f3)"/>
+      <circle cx="246" cy="272" r="5" fill="#ffe1f4" opacity=".85"/>
+      <path d="M192 305 V286 H200 V292 H206 V280 H214 V294 H220 V284 H228 V290 H234 V276 H242 V292 H248 V286 H256 V294 H264 V305 Z" fill="#171333"/>
+      <g fill="#77ddff"><rect x="208" y="284" width="2" height="3"/><rect x="222" y="288" width="2" height="3"/><rect x="250" y="290" width="2" height="3"/></g>
+      <g fill="#ff7ad1"><rect x="236" y="280" width="2" height="4"/><rect x="259" y="288" width="2" height="3"/></g>
+    </g>
+    <!-- 小格 4：雪山缩影 -->
+    <g clip-path="url(#fc4)">
+      <rect x="278" y="258.5" width="72" height="46" fill="url(#f4)"/>
+      <path d="M278 305 L298 286 L310 291 L326 262 L340 284 L350 292 V305 Z" fill="#2e4c7e"/>
+      <path d="M326 262 L334 274 L327 278 L319 272 Z" fill="#fff2dc"/>
+      <path d="M326 262 L315 282 L305 292 L318 290 L326 276 Z" fill="#9db8e0" opacity=".8"/>
+      <circle cx="288" cy="270" r="3.4" fill="#ffe6bd"/>
+    </g>
+    <!-- 小格 5：海上日落 -->
+    <g clip-path="url(#fc5)">
+      <rect x="364" y="258.5" width="72" height="46" fill="url(#f5)"/>
+      <circle cx="400" cy="280" r="9" fill="#ffe9b4"/>
+      <rect x="364" y="287" width="72" height="18" fill="#b34a44"/>
+      <path d="M366 292 h14 M390 292 h18 M374 296 h20 M396 300 h16 M384 303 h14" fill="none" stroke="#ffe0a0" stroke-width="1.4" stroke-linecap="round" opacity=".85"/>
+      <path d="M418 291 l5 -10 6 10 Z" fill="#2b1234"/>
+    </g>
+    <!-- 小格 6：青绿山谷 -->
+    <g clip-path="url(#fc6)">
+      <rect x="450" y="258.5" width="72" height="46" fill="url(#f6)"/>
+      <circle cx="504" cy="271" r="5.5" fill="#fff2c8"/>
+      <path d="M450 286 C466 278 484 280 498 286 C510 280 524 282 530 286 V305 H450 Z" fill="#1f6a57"/>
+      <path d="M450 294 C470 286 492 290 510 296 C518 292 526 292 530 294 V305 H450 Z" fill="#134a3f"/>
+      <path d="M462 284 l3 -7 3 7 Z M474 283 l3 -6 3 6 Z M488 283 l3 -6 3 6 Z" fill="#0f3c34"/>
+    </g>
+    <!-- 小格 7：紫色夜曲 -->
+    <g clip-path="url(#fc7)">
+      <rect x="536" y="258.5" width="72" height="46" fill="url(#f7)"/>
+      <circle cx="582" cy="274" r="6" fill="#ffe6f2"/>
+      <circle cx="579" cy="272" r="5" fill="#4a2a72"/>
+      <path d="M536 300 C552 286 574 290 592 296 C600 292 606 292 612 294 V305 H536 Z" fill="#241543"/>
+      <g fill="#ffe6f2"><circle cx="550" cy="270" r="1"/><circle cx="562" cy="266" r=".8"/><circle cx="600" cy="272" r="1"/></g>
+      <path d="M548 305 l4 -12 4 12 Z M558 305 l5 -15 5 15 Z" fill="#160d2e"/>
+    </g>
+    <!-- 小格 8：暖橙余晖 -->
+    <g clip-path="url(#fc8)">
+      <rect x="622" y="258.5" width="72" height="46" fill="url(#f8)"/>
+      <circle cx="656" cy="278" r="11" fill="#fff0c8" opacity=".8"/>
+      <path d="M622 298 C640 288 662 292 694 300 V305 H622 Z" fill="#9c3d3f"/>
+    </g>
+    <g fill="none" stroke="#000" stroke-opacity=".35" stroke-width="1">
+      <rect x="20" y="258.5" width="72" height="46" rx="3.5"/>
+      <rect x="106" y="258.5" width="72" height="46" rx="3.5"/>
+      <rect x="192" y="258.5" width="72" height="46" rx="3.5"/>
+      <rect x="278" y="258.5" width="72" height="46" rx="3.5"/>
+      <rect x="364" y="258.5" width="72" height="46" rx="3.5"/>
+      <rect x="450" y="258.5" width="72" height="46" rx="3.5"/>
+      <rect x="536" y="258.5" width="72" height="46" rx="3.5"/>
+      <rect x="622" y="258.5" width="72" height="46" rx="3.5"/>
+    </g>
+  </g>
+  <rect x="-40" y="244" width="720" height="1.8" fill="#9fb2d0" opacity=".55"/>
+  <rect x="-40" y="316.4" width="720" height="1.8" fill="#050810" opacity=".85"/>
+</g>
+
+<!-- 暗角与胶片颗粒 -->
+<rect width="640" height="360" fill="url(#vig)"/>
+<rect width="640" height="360" filter="url(#grain)" opacity=".16" style="mix-blend-mode:overlay"/>
+</svg>

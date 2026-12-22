@@ -6,6 +6,8 @@
 
 本轮更新见 [交互与兼容调整](17-workflow-update.md)：N01 已退役，旧产物归档；增加全局模型入口、局部默认、任务软删除和明确作品上下文。Agent 的真实实现见 [详细说明](16-agent-implementation.md)。
 
+当前 0.2 的配音工作台另设有独立「配音项目」：纯试音/配音保存于工作区 `voiceProjects` 与 `creator_dub_run`/`creator_dub_audio`，不出现在视频作品列表；视频 N28 仍使用作品联动区域。详见 [作品与素材的远端数据库存储规范](30-workspace-storage.md) 与 [配音操作](../voicelib/README.md)。
+
 ## 1. 已实现
 
 - Vue 3 + TypeScript + Vite + Pinia + Router 的中文操作台，按页面分包；图标按需引用，GSAP 流程动效，支持减少动画偏好和手机布局。

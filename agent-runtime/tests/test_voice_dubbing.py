@@ -31,6 +31,17 @@ def sample():
     return data, roles
 
 
+def test_prepare_accepts_voice_project_id_and_resolves_long_project_path(library, tmp_path):
+    data, roles = sample()
+    data['projectId'] = 'vp_2f6a8b2a-4f68-4ef5-bb4e-1b7a0f0b8f0e'
+    project, lines = voice_dubbing.prepare(data, roles)
+    assert project == data['projectId']
+    assert [line['speaker'] for line in lines] == ['旁白', '小明']
+    assert voice_dubbing.project_path(project) == voice_dubbing.STORAGE / data['projectId']
+    with pytest.raises(HTTPException):
+        voice_dubbing.prepare({**data, 'projectId': 'vp_bad id'}, roles)
+
+
 def test_batch_validates_all_speakers_and_versions_before_generation(library):
     data, roles = sample()
     data['lines'][1]['speaker'] = '陌生人'

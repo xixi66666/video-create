@@ -142,7 +142,8 @@ public class AgentRunService {
             }
         }
         var limits=JsonParser.parseString("{\"maxModelCalls\":30,\"maxSeconds\":180,\"maxReworks\":1}").getAsJsonObject();
-        if(!consultationRoles.isEmpty())limits.addProperty("maxModelCalls",60);
+        // 会诊串行增加多轮模型调用，同时放宽运行时间，避免在预算未耗尽时被旧时限截断。
+        if(!consultationRoles.isEmpty()){limits.addProperty("maxModelCalls",60);limits.addProperty("maxSeconds",300);}
         payload.add("limits",limits);
         var record=new AgentRunRecord();record.setId(id);record.setProjectId(projectId);record.setNodeId(nodeId);record.setPayload(payload.toString());record.setInputFingerprint(sha(input));record.setState("PENDING_SUBMISSION");record.setCreatedAt(Instant.now().toString());record.setDispatchAttempts(0);mapper.insert(record);
         return summary(record);

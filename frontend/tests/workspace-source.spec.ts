@@ -114,7 +114,7 @@ test('协作服务轮询失败后不再显示已连接，恢复后可重新显�
  await page.getByRole('button',{name:'刷新状态'}).click()
  await expect(page.getByText('运行服务未连接')).toBeVisible()
  await expect(page.getByRole('alert')).toContainText('服务暂时不可用')
- await expect(page.getByRole('button',{name:'启动测试协作'})).toBeDisabled()
+ await expect(page.locator('.run-launch-submit')).toBeDisabled()
  available=true
  await page.getByRole('button',{name:'刷新状态'}).click()
  await expect(page.getByText('协作运行服务已连接')).toBeVisible()
@@ -153,4 +153,37 @@ test('投递失败时保留取消入口并提示远端状态未知',async({page}
  await page.getByRole('button',{name:'取消运行'}).click()
  await expect(page.getByRole('heading',{name:'取消同步中'})).toBeVisible()
  expect(action).toBe('CANCEL')
+})
+
+test('协作运行页默认使用全局模型、自动定位可执行节点并就近提示阻塞',async({page})=>{
+ const state=workspace('服务端项目')
+ state.models=[{id:'model_oc',name:'DeepSeek V4.1 Flash 1214',provider:'OpenCode Go',protocol:'CHAT_COMPLETIONS_COMPATIBLE',baseUrl:'https://opencode.ai/inference/go/openai/v1',remoteModelId:'deepseek-v4.1-flash',credentialRef:'OPENCODE_API_KEY',capabilities:['TEXT_REASONING'],parameters:{},enabled:false,verified:false}]
+ state.globalBindings={$default:'model_oc'}
+ const project=state.projects[0]
+ project.nodes=Object.fromEntries(catalog.nodes.map(node=>[node.id,{status:'NOT_STARTED',draft:'',output:'',revision:0,dependencies:{}}])) as any
+ await page.route('**/api/v1/workspace',route=>route.fulfill({json:{data:state}}))
+ await page.route('**/api/v1/agent-runs/readiness',route=>route.fulfill({json:{data:{online:true,liveModelsEnabled:true,profiles:[]}}}))
+ await page.route('**/api/v1/agent-runs',route=>route.fulfill({json:{data:[]}}))
+ await page.goto('/runs')
+ const modelSelect=page.getByRole('combobox',{name:'运行模型',exact:true})
+ await expect(modelSelect).toHaveValue('LIVE')
+ await expect(modelSelect.locator('option:checked')).toContainText('DeepSeek V4.1 Flash 1214')
+ await expect(page.locator('form.run-launch')).not.toContainText('白名单')
+ const details=page.locator('form.run-launch details.run-advanced')
+ expect(await details.evaluate(element=>(element as HTMLDetailsElement).open)).toBe(false)
+ const projectSelect=page.getByRole('combobox',{name:'作品',exact:true})
+ await projectSelect.selectOption(project.id)
+ const nodeSelect=page.getByRole('combobox',{name:'节点',exact:true})
+ await expect(nodeSelect).toHaveValue('N02')
+ await expect(page.getByRole('button',{name:'启动模型协作',exact:true})).toBeEnabled()
+ await nodeSelect.selectOption('N18')
+ const blocking=page.locator('.run-blocking')
+ await expect(blocking).toContainText('等待 N17 实际验证')
+ await expect(blocking.getByRole('link',{name:/去处理 N17 实际验证/})).toHaveAttribute('href',`/projects/${project.id}?node=N17`)
+ await expect(page.getByRole('button',{name:'启动模型协作',exact:true})).toBeDisabled()
+ await blocking.getByRole('button',{name:/改选 N02 盘点自身条件/}).click()
+ await expect(nodeSelect).toHaveValue('N02')
+ await expect(page.getByRole('button',{name:'启动模型协作',exact:true})).toBeEnabled()
+ await details.locator('summary').click()
+ expect(await details.evaluate(element=>(element as HTMLDetailsElement).open)).toBe(true)
 })

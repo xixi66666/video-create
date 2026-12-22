@@ -2,7 +2,7 @@
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import {useWorkbench} from '../stores/workbench'
-import {blockingReasons} from '../lib/domain'
+import {blockingReasons,type NodeDefinition} from '../lib/domain'
 import {agentApi,type AgentRun,type Readiness} from '../lib/agent-api'
 import Icon from '../components/Icon.vue'
 import MediaQualityEvidence from '../components/MediaQualityEvidence.vue'
@@ -26,6 +26,7 @@ const readiness=ref<Readiness>({online:false,liveModelsEnabled:false}),runs=ref<
 const error=ref(''),busy=ref(false),deleted=ref(false),mode=ref<'FIXTURE'|'LIVE'>('FIXTURE')
 const projectId=ref(String(route.query.projectId??'')),nodeId=ref(String(route.query.node??'N08'))
 const consultationRoles=ref<string[]>([]),liveConsultConsent=ref(false),mediaAssetId=ref(String(route.query.mediaAssetId??''))
+const modeChosen=ref(false)
 const mediaAssets=computed(()=>store.state.assets.filter(a=>a.projectId===projectId.value&&supportsQuality(nodeId.value,a.type)&&a.fileRef.startsWith('/api/v1/files/')))
 const sendFrames=ref(false),frameSecond=ref(0),refSecond=ref(0),refAssetId=ref(String(route.query.referenceAssetId??''))
 const visualFiles=computed(()=>mediaAssets.value.filter(a=>a.type.startsWith('image/')||a.type.startsWith('video/')))
@@ -39,6 +40,51 @@ const workflowModelLabel=computed(()=>{const id=workflowOverride.value.modelId;i
 const availableConsultants=computed(()=>store.catalog.agents.filter(a=>a.id!==effectiveRole.value))
 const consultantPlan=computed(()=>resolvePolicyConsultants(node.value,store.catalog,effectiveRole.value))
 const recommendedConsultantIds=computed(()=>consultantPlan.value.recommended.map(item=>item.roleId))
+const defaultModelName=computed(()=>{
+ const id=store.state.globalBindings.$default
+ const model=store.state.models.find(item=>item.id===id&&item.capabilities.includes('TEXT_REASONING'))
+ return model?.name??'全局默认模型未配置'
+})
+const nodeStates=computed(()=>{
+ const result:Record<string,string>={}
+ const current=project.value
+ if(!current)return result
+ for(const item of store.catalog.nodes){
+  const status=current.nodes[item.id]?.status??'NOT_STARTED'
+  if(['COMPLETED','SKIPPED'].includes(status)){result[item.id]='已完成';continue}
+  const missing=item.dependsOn.filter(id=>!['COMPLETED','SKIPPED'].includes(current.nodes[id]?.status??'NOT_STARTED'))
+  if(missing.length){result[item.id]=`需先完成 ${missing.join('/')}`;continue}
+  result[item.id]=blockingReasons(current,item,store.catalog).length?'暂不可执行':'可执行'
+ }
+ return result
+})
+const executableNodeId=computed(()=>{
+ const current=project.value
+ if(!current)return ''
+ const target=store.catalog.nodes.find(item=>{
+  const status=current.nodes[item.id]?.status??'NOT_STARTED'
+  return !['COMPLETED','SKIPPED'].includes(status)&&!blockingReasons(current,item,store.catalog).length
+ })
+ return target?.id??''
+})
+const executableNodeName=computed(()=>store.catalog.nodes.find(item=>item.id===executableNodeId.value)?.name??'')
+const missingDependencyId=computed(()=>{
+ const current=project.value,item=node.value
+ if(!current||!item)return ''
+ return item.dependsOn.find(id=>!['COMPLETED','SKIPPED'].includes(current.nodes[id]?.status??'NOT_STARTED'))??''
+})
+const missingDependencyName=computed(()=>store.catalog.nodes.find(item=>item.id===missingDependencyId.value)?.name??'')
+function nodeOptionText(item:NodeDefinition){return `${item.id} ${item.name}${nodeStates.value[item.id]?` · ${nodeStates.value[item.id]}`:''}`}
+function onProjectChange(value:string){
+ projectId.value=value
+ const current=store.state.projects.find(item=>item.id===value)
+ if(!current)return
+ const next=store.catalog.nodes.find(item=>{
+  const status=current.nodes[item.id]?.status??'NOT_STARTED'
+  return !['COMPLETED','SKIPPED'].includes(status)&&!blockingReasons(current,item,store.catalog).length
+ })
+ if(next)nodeId.value=next.id
+}
 const liveConsultConsentRequired=computed(()=>mode.value==='LIVE')
 const consultantsLocked=computed(()=>liveConsultConsentRequired.value&&!liveConsultConsent.value)
 const liveConsultBlocked=computed(()=>liveConsultConsentRequired.value&&consultationRoles.value.length>0&&!liveConsultConsent.value)
@@ -75,6 +121,7 @@ async function refresh(_manual=false){
     const [ready,list]=await Promise.all([agentApi<Readiness>('/readiness'),agentApi<AgentRun[]>()])
     if(stopped)return
     baseLoaded=true;readiness.value=ready;runs.value=list
+    if(!modeChosen.value){const nextMode=ready.liveModelsEnabled?'LIVE':'FIXTURE';if(mode.value!==nextMode)mode.value=nextMode}
     const id=String(route.query.run??selected.value?.id??'')
     if(id){const detail=await agentApi<AgentRun>('/'+id);if(!stopped&&String(route.query.run??selected.value?.id??'')===id)selected.value=detail}
     error.value=''
@@ -94,6 +141,7 @@ function applyConsultationDefaults(){
     consultationRoles.value=[]
   }
 }
+function onModeChange(value:string){modeChosen.value=true;mode.value=value==='LIVE'?'LIVE':'FIXTURE'}
 function resetConsultation(){
   consultationContextVersion++
   liveConsultConsent.value=false
@@ -182,10 +230,25 @@ onUnmounted(()=>{stopped=true;clearInterval(timer)})
     <h2>开始一次节点协作</h2>
     <p>{{mode==='FIXTURE'?'测试产物带有标识，只验证执行链路。':'真实调用使用固定模型快照和运行上限，费用以供应商账单为准。'}}</p>
    </div>
-   <label class="run-field">作品<select v-model="projectId" required><option value="">选择作品</option><option v-for="p in store.state.projects" :value="p.id" :key="p.id">{{p.title}}{{p.sample?' · 示例':''}}</option></select></label>
-   <label class="run-field">节点<select v-model="nodeId"><option v-for="n in store.catalog.nodes" :key="n.id" :value="n.id">{{n.id}} {{n.name}}</option></select></label>
-   <label class="run-field">运行模型<select v-model="mode"><option value="FIXTURE">测试模型 · 无费用</option><option value="LIVE" :disabled="!readiness.liveModelsEnabled">真实模型{{readiness.liveModelsEnabled?' · 需授权白名单':' · 尚未开启'}}</option></select></label>
-   <button class="btn primary run-launch-submit" :disabled="busy||!project||!readiness.online||!!reasons.length||liveConsultBlocked"><Icon name="Play" :size="15"/>{{mode==='FIXTURE'?'启动测试协作':'启动模型协作'}}</button>
+   <label class="run-field">作品<select :value="projectId" required @change="onProjectChange(($event.target as HTMLSelectElement).value)"><option value="">选择作品</option><option v-for="p in store.state.projects" :value="p.id" :key="p.id">{{p.title}}{{p.sample?' · 示例':''}}</option></select></label>
+   <label class="run-field">节点<select v-model="nodeId"><option v-for="n in store.catalog.nodes" :key="n.id" :value="n.id">{{nodeOptionText(n)}}</option></select></label>
+   <label class="run-field">运行模型
+    <select aria-label="运行模型" :value="mode" :disabled="busy" @change="onModeChange(($event.target as HTMLSelectElement).value)">
+     <option value="LIVE" :disabled="!readiness.liveModelsEnabled">{{readiness.liveModelsEnabled?`真实模型 · ${defaultModelName}`:'真实模型 · 服务端未开启'}}</option>
+     <option value="FIXTURE">测试模型 · 不调用真实模型</option>
+    </select>
+    <small v-if="mode==='LIVE'">默认使用已配置的全局模型，可在模型中心调整。</small>
+    <small v-else>只验证协作流程，不调用真实模型。</small>
+   </label>
+   <button class="btn primary run-launch-submit" :disabled="busy||!project||!readiness.online||!!reasons.length||liveConsultBlocked||(mode==='LIVE'&&!readiness.liveModelsEnabled)"><Icon name="Play" :size="15"/>{{mode==='FIXTURE'?'启动测试协作':'启动模型协作'}}</button>
+   <div v-if="reasons.length" class="run-blocking" role="status">
+    <span class="run-blocking-text"><Icon name="AlertCircle" :size="16"/><span>{{reasons.join('；')}}</span></span>
+    <span v-if="(executableNodeId&&executableNodeId!==nodeId)||(missingDependencyId&&project)" class="run-blocking-actions">
+     <button v-if="executableNodeId&&executableNodeId!==nodeId" type="button" class="btn" @click="nodeId=executableNodeId">改选 {{executableNodeId}} {{executableNodeName}}</button>
+     <RouterLink v-if="missingDependencyId&&project" :to="'/projects/'+project.id+'?node='+missingDependencyId" class="btn">去处理 {{missingDependencyId}} {{missingDependencyName}}<Icon name="ArrowUpRight" :size="14"/></RouterLink>
+    </span>
+   </div>
+   <p v-else-if="!project" class="run-launch-note">先选择作品，将自动定位当前可执行节点；其他节点会标明前置条件。</p>
    <label v-if="showMedia&&mediaAssets.length" class="run-media-field">送审原件（可选）<select v-model="mediaAssetId" :disabled="busy"><option value="">只审文字材料</option><option v-for="a in mediaAssets" :key="a.id" :value="a.id">{{a.name}}</option></select><small>本机测量绑定原件校验值。画面专家可另选实图送审，人工签收在作品节点完成。</small></label>
    <fieldset v-if="nodeId==='N36'&&mode==='LIVE'&&mediaAssetId" class="run-frame-fieldset">
     <legend>实图送审</legend>
@@ -196,47 +259,50 @@ onUnmounted(()=>{stopped=true;clearInterval(timer)})
      <label v-if="refAssetId">对照位置（秒）<input type="number" min="0" step=".001" v-model.number="refSecond"></label>
     </template>
    </fieldset>
-   <div class="consultation-options">
-    <fieldset>
-     <legend>会诊专家（{{consultationRoles.length}} / 6）</legend>
-     <div v-if="consultantPlan.policy" class="consultation-policy">
-      <div class="consultation-policy-head">
-       <span :class="['badge',consultantPlan.risk==='HIGH'?'warning':'neutral']">{{consultantPlan.riskLabel}}</span>
-       <span>当前节点评审策略推荐 {{recommendedConsultantIds.length}} 位会诊专家（标准风险 1 人、高风险 2 人）；已排除工作流覆盖后的主责、重复或无效角色。</span>
-      </div>
-      <ul v-if="consultantPlan.rows.length" class="consultation-reasons">
-       <li v-for="(item,index) in consultantPlan.rows" :key="index">
-        <b>{{item.roleName}}</b>
-        <span :class="['badge',item.recommended?'success':'neutral']">{{item.recommended?'推荐':'已过滤'}}</span>
-        <span class="consultation-reason">{{item.reason}}</span>
-        <small>{{item.detail}}</small>
-       </li>
-      </ul>
-     </div>
-     <p v-else class="consultation-legacy-note">当前节点没有 reviewPolicy（兼容历史目录或旧作品）：保留手动选择会诊专家，不自动预选。</p>
-     <div v-if="mode==='LIVE'" class="live-consult-consent">
-      <label><input type="checkbox" :checked="liveConsultConsent" :disabled="busy" @change="onLiveConsentChange(($event.target as HTMLInputElement).checked)"> 同意会诊（真实模型可能产生额外费用，仅本次有效）</label>
-      <p role="status">真实模型会诊必须由你显式同意；发送后无论成功或失败都会清空本次同意和人选，切换作品、节点或运行模型也会重置。勾选后才会按策略预选或允许手动选择，不会自动发起运行或扣费。</p>
-     </div>
-     <p v-else class="consultation-mode-note">测试模型按节点评审策略自动预选会诊，仅验证链路，不调用付费服务；可手动增减、清空或恢复推荐。</p>
-     <div class="consultant-grid">
-      <div v-for="a in availableConsultants" :key="a.id" class="consultant-option">
-       <label>
-        <input v-model="consultationRoles" type="checkbox" :value="a.id" :disabled="busy||consultantsLocked||(consultationRoles.length>=6&&!consultationRoles.includes(a.id))">
-        <span>{{a.name}}</span>
-       </label>
-       <em v-if="recommendedConsultantIds.includes(a.id)" class="consultant-recommended-tag">策略推荐</em>
-      </div>
-     </div>
-     <div class="consultation-actions">
-      <button type="button" class="btn" :disabled="busy||!consultationRoles.length" @click="clearConsultants">清空</button>
-      <button type="button" class="btn" :disabled="busy||!recommendedConsultantIds.length||(mode==='LIVE'&&!liveConsultConsent)" :title="consultantPlan.policy?(mode==='LIVE'&&!liveConsultConsent?'真实模型请先勾选同意会诊':'恢复当前节点评审策略推荐'):'当前节点未配置评审策略'" @click="restoreConsultants">恢复推荐</button>
-     </div>
-    </fieldset>
-    <p>可选，最多六位，按勾选顺序串行执行，各自继承角色模型。共享调用次数和时间上限，人数增加或返工可能耗尽预算并产生额外费用。<template v-if="mode==='LIVE'"> 本次请求只在点击启动按钮后发送。</template></p>
+   <div v-if="mode==='LIVE'" class="live-consult-consent">
+    <label><input type="checkbox" :checked="liveConsultConsent" :disabled="busy" @change="onLiveConsentChange(($event.target as HTMLInputElement).checked)"> 同意会诊（真实模型可能产生额外费用，仅本次有效）</label>
+    <p role="status">勾选后按节点策略预选推荐会诊专家；不勾选则只运行主管、主责专家与评审。发送后或切换作品、节点、运行模型都会清空本次同意。</p>
    </div>
-   <p v-if="reasons.length" class="run-blocking">{{reasons.join('；')}}</p>
-   <p v-else-if="node" class="run-blocking">{{effectiveRoleName}}负责交付；主管、专家、评审分别运行。模型配置在任务开始时固定。<template v-if="project?.workflow"> 工作流「{{project.workflow.name}}」v{{project.workflow.version}}<template v-if="workflowOverride.role">指定角色 {{effectiveRoleName}}</template><template v-if="workflowOverride.modelId">，指定模型 {{workflowModelLabel}}（{{workflowOverride.modelId}}）</template>。</template></p>
+   <details class="run-advanced">
+    <summary><span>高级选项 · 会诊专家</span><small>{{consultationRoles.length?`已选 ${consultationRoles.length} 位`:'不启用会诊'}}{{recommendedConsultantIds.length?` · 策略推荐 ${recommendedConsultantIds.length} 位`:''}}</small></summary>
+    <div class="consultation-options">
+     <fieldset>
+      <legend>会诊专家（{{consultationRoles.length}} / 6）</legend>
+      <div v-if="consultantPlan.policy" class="consultation-policy">
+       <div class="consultation-policy-head">
+        <span :class="['badge',consultantPlan.risk==='HIGH'?'warning':'neutral']">{{consultantPlan.riskLabel}}</span>
+        <span>当前节点评审策略推荐 {{recommendedConsultantIds.length}} 位会诊专家（标准风险 1 人、高风险 2 人）；已排除工作流覆盖后的主责、重复或无效角色。</span>
+       </div>
+       <ul v-if="consultantPlan.rows.length" class="consultation-reasons">
+        <li v-for="(item,index) in consultantPlan.rows" :key="index">
+         <b>{{item.roleName}}</b>
+         <span :class="['badge',item.recommended?'success':'neutral']">{{item.recommended?'推荐':'已过滤'}}</span>
+         <span class="consultation-reason">{{item.reason}}</span>
+         <small>{{item.detail}}</small>
+        </li>
+       </ul>
+      </div>
+      <p v-else class="consultation-legacy-note">当前节点没有 reviewPolicy（兼容历史目录或旧作品）：保留手动选择会诊专家，不自动预选。</p>
+      <p v-if="mode==='LIVE'&&!liveConsultConsent" class="consultation-legacy-note">真实模型会诊需先勾选上方「同意会诊」，也可直接启动仅运行主管、主责专家与评审。</p>
+      <p v-else-if="mode!=='LIVE'" class="consultation-mode-note">测试模型按节点评审策略自动预选会诊，仅验证链路，不调用付费服务；可手动增减、清空或恢复推荐。</p>
+      <div class="consultant-grid">
+       <div v-for="a in availableConsultants" :key="a.id" class="consultant-option">
+        <label>
+         <input v-model="consultationRoles" type="checkbox" :value="a.id" :disabled="busy||consultantsLocked||(consultationRoles.length>=6&&!consultationRoles.includes(a.id))">
+         <span>{{a.name}}</span>
+        </label>
+        <em v-if="recommendedConsultantIds.includes(a.id)" class="consultant-recommended-tag">策略推荐</em>
+       </div>
+      </div>
+      <div class="consultation-actions">
+       <button type="button" class="btn" :disabled="busy||!consultationRoles.length" @click="clearConsultants">清空</button>
+       <button type="button" class="btn" :disabled="busy||!recommendedConsultantIds.length||(mode==='LIVE'&&!liveConsultConsent)" :title="consultantPlan.policy?(mode==='LIVE'&&!liveConsultConsent?'真实模型请先勾选同意会诊':'恢复当前节点评审策略推荐'):'当前节点未配置评审策略'" @click="restoreConsultants">恢复推荐</button>
+      </div>
+     </fieldset>
+     <p>可选，最多六位，按勾选顺序串行执行，各自继承角色模型。共享调用次数和时间上限，人数增加或返工可能耗尽预算并产生额外费用。<template v-if="mode==='LIVE'"> 本次请求只在点击启动按钮后发送。</template></p>
+    </div>
+   </details>
+   <p v-if="!reasons.length&&node" class="run-launch-note">{{effectiveRoleName}}负责交付；主管、专家、评审分别运行。模型配置在任务开始时固定。<template v-if="project?.workflow"> 工作流「{{project.workflow.name}}」v{{project.workflow.version}}<template v-if="workflowOverride.role">指定角色 {{effectiveRoleName}}</template><template v-if="workflowOverride.modelId">，指定模型 {{workflowModelLabel}}（{{workflowOverride.modelId}}）</template>。</template></p>
   </form>
   <div v-if="readiness.online&&currentProfile?.availableTools" class="info-strip"><Icon name="Info"/><span>当前{{mode==='LIVE'?'真实':'测试'}}模式可用工具：{{availableTools.length?availableTools.join('、'):'当前模式未启用'}}。<template v-if="unavailableTools.length"> 已声明但当前不可用：{{unavailableTools.join('、')}}。</template>实际来源及服务仍需调用时核验。</span></div>
   <div v-if="error" role="alert" class="run-error">{{error}}</div>
@@ -268,7 +334,7 @@ onUnmounted(()=>{stopped=true;clearInterval(timer)})
     <p v-if="selected.runtime?.error" class="run-error">{{selected.runtime.error}}</p>
     <p v-if="selected.dispatchError" class="run-error">最近投递失败：{{selected.dispatchError}}（已尝试 {{selected.dispatchAttempts??0}} 次，可重试投递）</p>
     <p v-if="selected.state==='SUBMISSION_FAILED'" class="run-error">请求可能已经到达远端；取消需要确认远端状态。</p>
-    <div class="run-contract"><span>{{selected.mode==='FIXTURE'?'测试模型 · 0 次外部模型调用':'真实模型 · 费用以供应商账单为准'}}</span><span>上限 {{selected.limits.maxModelCalls}} 次推理 · {{selected.limits.maxReworks}} 次返工</span><span>输入快照 {{selected.id.slice(-8)}}</span></div>
+    <div class="run-contract"><span>{{selected.mode==='FIXTURE'?'测试模型 · 0 次外部模型调用':'真实模型 · 费用以供应商账单为准'}}</span><span>上限 {{selected.limits.maxModelCalls}} 次推理{{selected.limits.maxSeconds?` · ${selected.limits.maxSeconds} 秒`:''}} · {{selected.limits.maxReworks}} 次返工</span><span>输入快照 {{selected.id.slice(-8)}}</span></div>
     <p v-if="selected.consultationRoles?.length" class="run-consultants">会诊：{{selected.consultationRoles.map(roleName).join('、')}}</p>
     <details v-if="selected.mediaEvidence" class="run-model-snapshot"><summary>查看原件测量证据</summary><MediaQualityEvidence :report="selected.mediaEvidence"/></details>
     <details class="run-model-snapshot">
@@ -398,8 +464,20 @@ form.run-launch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) m
 .run-frame-fieldset label:first-of-type{grid-column:1/-1}
 .run-frame-fieldset label:has(input[type=checkbox]){flex-direction:row;align-items:flex-start;gap:8px;font-weight:500;line-height:1.6}
 .run-frame-fieldset input[type=checkbox]{width:17px;height:17px;min-height:17px;margin:2px 0 0;flex:none;accent-color:var(--r-accent)}
-.run-blocking{grid-column:1/-1;margin:0;padding:10px 12px;border:1px solid #E6EAF3;border-radius:10px;background:#F7F8FC;color:#4F5C75;font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.run-blocking{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;min-width:0;margin:0;padding:11px 13px;border:1px solid #F0DCC0;border-radius:10px;background:#FFF9EF;color:#6E4B1E;font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.run-blocking-text{display:flex;align-items:flex-start;gap:8px;flex:1 1 240px;min-width:0}
+.run-blocking-text>svg{width:17px;height:17px;margin-top:2px;flex:none;color:#C9822D}
+.run-blocking-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.run-blocking .btn{min-height:34px;padding:0 11px;border-color:#E6CFA9;background:#fff;color:#6E4B1E;font-size:13px}
+.run-blocking .btn:hover:not(:disabled){border-color:#D9B981;background:#FFFDF8}
+.run-launch-note{grid-column:1/-1;margin:0;color:#5B6780;font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.run-advanced{grid-column:1/-1;min-width:0;margin-top:2px;border:1px solid #E6EAF3;border-radius:12px;background:#F8F9FC}
+.run-advanced>summary{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;padding:12px 14px;font-size:14px;font-weight:650;line-height:1.45;color:#33405B;cursor:pointer}
+.run-advanced>summary:focus-visible{outline:2px solid var(--r-accent);outline-offset:-2px;border-radius:11px}
+.run-advanced>summary small{font-size:12.5px;font-weight:500;line-height:1.5;color:#6B7790;overflow-wrap:anywhere}
+.run-advanced[open]>summary{border-bottom:1px solid #E6EAF3}
 .consultation-options{grid-column:1/-1;display:flex;flex-direction:column;gap:12px;min-width:0;margin-top:2px;padding:16px;border:1px solid #E6EAF3;border-radius:12px;background:#F8F9FC}
+.run-advanced .consultation-options{margin:0;padding:14px;border:0;border-radius:0;background:transparent}
 .consultation-options fieldset{display:flex;flex-direction:column;gap:10px;min-width:0;margin:0;padding:0;border:0}
 .consultation-options legend{padding:0;margin:0 0 2px;font-size:14px;font-weight:650;line-height:1.45;color:var(--r-ink)}
 .consultation-policy{min-width:0;padding:12px 14px;border:1px solid var(--r-line);border-radius:11px;background:#fff}
@@ -413,7 +491,7 @@ form.run-launch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) m
 .consultation-reasons small{font-size:12px;line-height:1.6;color:#6E7A91;overflow-wrap:anywhere}
 .consultation-legacy-note,.consultation-mode-note{margin:0;padding:10px 12px;border:1px solid #E6EAF3;border-radius:10px;background:#fff;color:#586580;font-size:13px;line-height:1.65;overflow-wrap:anywhere}
 .consultation-options>p{margin:0;color:#69758C;font-size:12.5px;line-height:1.7;overflow-wrap:anywhere}
-.live-consult-consent{min-width:0;padding:12px 14px;border:1px solid #F0DCC0;border-radius:11px;background:#FFF9EF}
+.live-consult-consent{grid-column:1/-1;min-width:0;padding:12px 14px;border:1px solid #F0DCC0;border-radius:11px;background:#FFF9EF}
 .live-consult-consent label{display:flex;align-items:flex-start;gap:9px;font-size:13.5px;font-weight:600;line-height:1.65;color:#6E4B1E;cursor:pointer}
 .live-consult-consent input{width:17px;height:17px;min-height:17px;margin:2px 0 0;flex:none;accent-color:var(--r-accent)}
 .live-consult-consent p{margin:7px 0 0;color:#7A5F34;font-size:12.5px;line-height:1.65;overflow-wrap:anywhere}
@@ -558,7 +636,12 @@ form.run-launch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) m
  .run-launch-submit{width:100%;min-height:44px}
  .run-launch select,.run-launch input[type=number]{font-size:16px;min-height:44px}
  .run-frame-fieldset{grid-template-columns:minmax(0,1fr);padding:12px}
+ .run-blocking{align-items:flex-start;flex-direction:column}
+ .run-blocking-actions,.run-blocking-actions .btn{width:100%}
+ .run-blocking-actions .btn{flex:1 1 auto;min-height:42px}
+ .run-advanced>summary{padding:11px 12px}
  .consultation-options{padding:12px}
+ .run-advanced .consultation-options{padding:12px}
  .live-consult-consent{padding:11px 12px}
  .consultant-grid{grid-template-columns:minmax(0,1fr)}
  .consultation-actions .btn{flex:1 1 auto;min-height:44px}

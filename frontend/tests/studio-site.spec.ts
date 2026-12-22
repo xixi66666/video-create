@@ -24,7 +24,7 @@ interface RouteCase{
 }
 
 const ROUTES:RouteCase[]=[
- {name:'首页',path:'/',probes:['.dashboard','.projects-section','.project-grid','.journey'],counts:[{selector:'.project-grid .project-card',min:3}]},
+ {name:'首页',path:'/',probes:['.app-shell.is-home','.dashboard.page-content','.projects-section','.project-grid','.journey'],counts:[{selector:'.project-grid .project-card',min:3}]},
  {name:'我的作品',path:'/projects',probes:['.projects-page','.project-grid','.new-project-tile'],counts:[{selector:'.project-grid .project-card',min:3}]},
  {name:'作品详情',path:'/projects/sample_ai',probes:['.workspace-page','.workspace-heading','.node-sidebar','.node-editor','.node-inspector'],counts:[{selector:'.node-item',min:49}]},
  {name:'工作流中心',path:'/flows',probes:['.flows-page','.flow-card-grid'],counts:[{selector:'.flow-card-item',min:4}]},
@@ -156,6 +156,90 @@ function overflowFailure(route:RouteCase,viewport:{id:string;width:number;height
 function routeSlug(routePath:string){
  if(routePath==='/')return 'home'
  return routePath.replace(/^\//,'').replace(/[^a-z0-9]+/gi,'_').replace(/_+$/,'').toLowerCase()
+}
+
+const LIGHT_ROOT_TOKENS={bg:'#F4F6FA',ink:'#18213D',surface:'#fff',muted:'#596781',line:'#DFE5F0',accent:'#5146E5',soft:'#EEEDFF',green:'#08775D',radius:'14px'}
+
+function parseCssColor(value:string){
+ const match=value.match(/rgba?\(([^)]+)\)/i)
+ if(!match)return null
+ const parts=match[1].split(/[\s,/]+/).filter(Boolean).map(Number)
+ if(parts.length<3||parts.slice(0,3).some(Number.isNaN))return null
+ return {r:parts[0],g:parts[1],b:parts[2],a:parts.length>3?parts[3]:1}
+}
+function relativeLuminance(value:string){
+ const color=parseCssColor(value)
+ if(!color)return -1
+ const channel=(raw:number)=>{
+  const normalized=raw/255
+  return normalized<=0.03928?normalized/12.92:Math.pow((normalized+0.055)/1.055,2.4)
+ }
+ return 0.2126*channel(color.r)+0.7152*channel(color.g)+0.0722*channel(color.b)
+}
+function contrastRatio(foreground:string,background:string){
+ const fg=relativeLuminance(foreground),bg=relativeLuminance(background)
+ if(fg<0||bg<0)return 0
+ return (Math.max(fg,bg)+0.05)/(Math.min(fg,bg)+0.05)
+}
+
+async function collectThemeSnapshot(page:Page){
+ return await page.evaluate(()=>{
+  const parse=(value:string)=>{
+   const match=value.match(/rgba?\(([^)]+)\)/i)
+   if(!match)return null
+   const parts=match[1].split(/[\s,/]+/).filter(Boolean).map(Number)
+   if(parts.length<3||parts.slice(0,3).some(Number.isNaN))return null
+   return {r:parts[0],g:parts[1],b:parts[2],a:parts.length>3?parts[3]:1}
+  }
+  const composite=(top:{r:number;g:number;b:number;a:number},bottom:{r:number;g:number;b:number;a:number})=>{
+   const alpha=top.a+bottom.a*(1-top.a)
+   const mix=(foreground:number,background:number)=>alpha===0?0:(foreground*top.a+background*bottom.a*(1-top.a))/alpha
+   return {r:mix(top.r,bottom.r),g:mix(top.g,bottom.g),b:mix(top.b,bottom.b),a:alpha}
+  }
+  const effectiveBackground=(element:Element|null)=>{
+   if(!element)return 'rgba(0, 0, 0, 0)'
+   const chain:Element[]=[]
+   for(let node:Element|null=element;node;node=node.parentElement)chain.unshift(node)
+   let result={r:255,g:255,b:255,a:1}
+   for(const node of chain){
+    const color=parse(getComputedStyle(node).backgroundColor)
+    if(!color||color.a===0)continue
+    result=composite(color,result)
+   }
+   return `rgb(${Math.round(result.r)}, ${Math.round(result.g)}, ${Math.round(result.b)})`
+  }
+  const rootStyle=getComputedStyle(document.documentElement)
+  const shell=document.querySelector('.app-shell')
+  const content=document.querySelector('main .page-content')
+  const sidebar=document.querySelector('.sidebar')
+  const topbar=document.querySelector('.topbar')
+  const headingEl=document.querySelector('.page-heading h1')??document.querySelector('main h1')
+  const bodyStyle=getComputedStyle(document.body)
+  const navLinks=Array.from(document.querySelectorAll('#app-sidebar nav[aria-label="主导航"] a.nav-item, #app-sidebar .sidebar-bottom a.nav-item')) as HTMLElement[]
+  const primaryButton=Array.from(document.querySelectorAll('.dashboard button.btn.primary')).find(el=>(el.textContent??'').includes('新建作品')) as HTMLElement|undefined
+  const primaryStyle=primaryButton?getComputedStyle(primaryButton):null
+  return {
+   tokens:{bg:rootStyle.getPropertyValue('--bg').trim(),ink:rootStyle.getPropertyValue('--ink').trim(),surface:rootStyle.getPropertyValue('--surface').trim(),muted:rootStyle.getPropertyValue('--muted').trim(),line:rootStyle.getPropertyValue('--line').trim(),accent:rootStyle.getPropertyValue('--accent').trim(),soft:rootStyle.getPropertyValue('--soft').trim(),green:rootStyle.getPropertyValue('--green').trim(),radius:rootStyle.getPropertyValue('--radius').trim()},
+   shellIsHome:shell?.classList.contains('is-home')??false,
+   contentClasses:(content as HTMLElement|null)?.className??'',
+   contentBg:effectiveBackground(content),
+   sidebarBg:effectiveBackground(sidebar),
+   topbarBg:effectiveBackground(topbar),
+   headingColor:headingEl?getComputedStyle(headingEl).color:'',
+   headingFontSize:headingEl?parseFloat(getComputedStyle(headingEl).fontSize):0,
+   bodyFontSize:parseFloat(bodyStyle.fontSize),
+   nav:navLinks.map(el=>{
+    const style=getComputedStyle(el)
+    return {
+     name:(el.textContent??'').replace(/\s+/g,' ').trim(),
+     active:el.classList.contains('active'),
+     color:style.color,
+     bg:effectiveBackground(el),
+    }
+   }),
+   primary:primaryButton&&primaryStyle?{color:primaryStyle.color,bg:effectiveBackground(primaryButton),backgroundImage:primaryStyle.backgroundImage}:null,
+  }
+ })
 }
 
 async function captureRoute(page:Page,viewportId:string,route:RouteCase){
@@ -375,45 +459,46 @@ test.describe('桌面 1366×850',()=>{
  test.use({viewport:{width:1366,height:850}})
  const viewport={id:'desktop-1366',width:1366,height:850}
 
- test('共享外壳：设计变量、深墨蓝导航、白顶栏、键盘焦点与主操作',async({page,baseURL})=>{
+ test('共享外壳：根浅色变量、暗色首页导航对比度、浅色内页、键盘焦点与主操作',async({page,baseURL})=>{
   const guard=installServiceGuard(page,baseURL)
   await page.goto('/',{waitUntil:'domcontentloaded'})
   await waitWorkspaceReady(page)
-  await expect(page.locator('.page-heading h1')).toBeVisible()
-  const shell=await page.evaluate(()=>{
-   const root=getComputedStyle(document.documentElement)
-   const sidebar=getComputedStyle(document.querySelector('.sidebar')!)
-   const topbar=getComputedStyle(document.querySelector('.topbar')!)
-   const body=getComputedStyle(document.body)
-   const h1=getComputedStyle(document.querySelector('main h1')!)
-   const primary=document.querySelector('.page-heading .btn.primary') as HTMLElement|null
-   const primaryStyle=primary?getComputedStyle(primary):null
-   const navActive=getComputedStyle(document.querySelector('#app-sidebar .nav-item.active')!)
-   return {
-    tokens:{bg:root.getPropertyValue('--bg').trim(),ink:root.getPropertyValue('--ink').trim(),surface:root.getPropertyValue('--surface').trim(),muted:root.getPropertyValue('--muted').trim(),line:root.getPropertyValue('--line').trim(),accent:root.getPropertyValue('--accent').trim(),soft:root.getPropertyValue('--soft').trim(),green:root.getPropertyValue('--green').trim(),radius:root.getPropertyValue('--radius').trim()},
-    sidebarBg:sidebar.backgroundColor,
-    sidebarWidth:sidebar.width,
-    topbarBg:topbar.backgroundColor,
-    bodyFontSize:parseFloat(body.fontSize),
-    h1FontSize:parseFloat(h1.fontSize),
-    primaryBg:primaryStyle?.backgroundColor??'',
-    primaryColor:primaryStyle?.color??'',
-    activeBg:navActive.backgroundColor,
-    activeColor:navActive.color,
+  await expect(page.locator('.app-shell')).toHaveClass(/\bis-home\b/)
+  await expect(page.locator('.dashboard.page-content')).toBeVisible()
+  const heading=page.locator('.page-heading h1')
+  await expect(heading).toBeVisible()
+  await expect(heading).toHaveText('今天想创作什么？')
+  const home=await collectThemeSnapshot(page)
+  expect(home.tokens,'根浅色 token 约定保持').toEqual(LIGHT_ROOT_TOKENS)
+  expect(home.shellIsHome).toBe(true)
+  expect(home.contentClasses.split(/\s+/)).toEqual(expect.arrayContaining(['dashboard','page-content']))
+  expect(home.contentBg,'首页应使用协议深色底 #121214').toBe('rgb(18, 18, 20)')
+  const sidebarLuminance=relativeLuminance(home.sidebarBg)
+  expect(sidebarLuminance,'首页导航背景应为可解析实色').toBeGreaterThanOrEqual(0)
+  expect(sidebarLuminance,'首页导航背景应为深色').toBeLessThan(0.1)
+  const homeTopbarLuminance=relativeLuminance(home.topbarBg)
+  expect(homeTopbarLuminance,'首页顶栏背景应为可解析实色').toBeGreaterThanOrEqual(0)
+  expect(homeTopbarLuminance,'首页顶栏应融入暗色首页').toBeLessThan(0.2)
+  expect(home.bodyFontSize).toBeGreaterThanOrEqual(14)
+  expect(home.headingFontSize).toBeGreaterThanOrEqual(24)
+  expect(relativeLuminance(home.headingColor),'首页主标题应为浅色文字').toBeGreaterThan(0.5)
+  expect(contrastRatio(home.headingColor,home.contentBg),'首页主标题与深色背景对比度应充分').toBeGreaterThanOrEqual(7)
+  expect(home.nav.length).toBeGreaterThanOrEqual(EXPECTED_NAV_PATHS.length)
+  for(const item of home.nav){
+   expect(item.name,'导航项需要有可访问名称').not.toBe('')
+   expect(contrastRatio(item.color,item.bg),`首页导航项「${item.name}」文字与背景对比度不足`).toBeGreaterThanOrEqual(4.5)
+  }
+  expect(home.nav.some(item=>item.active&&item.name.includes('创作工作台')),'首页应高亮当前导航项').toBe(true)
+  const homePrimary=page.getByRole('button',{name:'新建作品',exact:true}).and(page.locator('.dashboard .btn.primary'))
+  await expect(homePrimary).toBeVisible()
+  await expect(homePrimary).toHaveClass(/\bprimary\b/)
+  expect(home.primary,'首页主操作应为 .btn.primary').not.toBeNull()
+  if(home.primary){
+   expect(parseCssColor(home.primary.color),'首页主操作文字颜色应可解析').not.toBeNull()
+   if(home.primary.backgroundImage==='none'){
+    expect(contrastRatio(home.primary.color,home.primary.bg),'首页主操作文字与按钮背景对比度应充分').toBeGreaterThanOrEqual(4.5)
    }
-  })
-  expect(shell.tokens).toEqual({bg:'#F4F6FA',ink:'#18213D',surface:'#fff',muted:'#596781',line:'#DFE5F0',accent:'#5146E5',soft:'#EEEDFF',green:'#08775D',radius:'14px'})
-  const sidebarRgb=(shell.sidebarBg.match(/\d+/g)??[]).map(Number)
-  expect(sidebarRgb.length,'导航应使用深墨蓝实色背景').toBeGreaterThanOrEqual(3)
-  expect(Math.max(sidebarRgb[0],sidebarRgb[1],sidebarRgb[2])).toBeLessThan(90)
-  expect(sidebarRgb[2]).toBeGreaterThan(sidebarRgb[0])
-  expect(shell.topbarBg).toBe('rgb(255, 255, 255)')
-  expect(shell.bodyFontSize).toBeGreaterThanOrEqual(14)
-  expect(shell.h1FontSize).toBeGreaterThanOrEqual(24)
-  expect(shell.h1FontSize).toBeLessThanOrEqual(28)
-  expect(shell.primaryBg).toBe('rgb(81, 70, 229)')
-  expect(shell.primaryColor).toBe('rgb(255, 255, 255)')
-  expect(shell.activeBg).toBe('rgb(81, 70, 229)')
+  }
   // 键盘焦点：Tab 首先到达跳到主内容链接，再到达品牌链接，轮廓清晰可见。
   await page.evaluate(()=>{(document.activeElement as HTMLElement|null)?.blur()})
   await page.keyboard.press('Tab')
@@ -444,6 +529,23 @@ test.describe('桌面 1366×850',()=>{
    return value.endsWith('ms')?parseFloat(value):parseFloat(value)*1000
   })
   expect(transitionMs).toBeLessThanOrEqual(1)
+  // 内页保持浅色：不套用首页暗色外壳，根浅色变量、浅色页面底、浅色顶栏与深色标题保持。
+  await page.goto('/projects',{waitUntil:'domcontentloaded'})
+  await waitWorkspaceReady(page)
+  await expect(page.locator('.projects-page')).toBeVisible()
+  await expect(page.locator('.app-shell')).not.toHaveClass(/\bis-home\b/)
+  const inner=await collectThemeSnapshot(page)
+  expect(inner.tokens,'内页根浅色 token 约定保持').toEqual(LIGHT_ROOT_TOKENS)
+  expect(inner.shellIsHome).toBe(false)
+  expect(inner.contentClasses).toContain('projects-page')
+  const innerLuminance=relativeLuminance(inner.contentBg)
+  expect(innerLuminance,'内页背景应为可解析实色').toBeGreaterThanOrEqual(0)
+  expect(innerLuminance,'内页背景保持浅色').toBeGreaterThan(0.8)
+  const innerTopbarLuminance=relativeLuminance(inner.topbarBg)
+  expect(innerTopbarLuminance,'内页顶栏背景应为可解析实色').toBeGreaterThanOrEqual(0)
+  expect(innerTopbarLuminance,'内页顶栏保持浅色').toBeGreaterThan(0.8)
+  expect(relativeLuminance(inner.headingColor),'内页主标题应为深色文字').toBeLessThan(0.2)
+  expect(contrastRatio(inner.headingColor,inner.contentBg),'内页主标题与浅色背景对比度应充分').toBeGreaterThanOrEqual(7)
   expect(guard.blockedWrites).toEqual([])
   expect(guard.blockedExternal).toEqual([])
  })

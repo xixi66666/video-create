@@ -6,7 +6,8 @@ export const characterViews=['front','side','fullBody','expression','costume'] a
 export type CharacterView=typeof characterViews[number]
 export const characterViewNames:Record<CharacterView,string>={front:'正面',side:'侧面',fullBody:'全身',expression:'表情',costume:'服装'}
 export type VisualCharacterViews=Partial<Record<CharacterView,string>>
-export interface VisualCharacter {id:string;name:string;description:string;views:VisualCharacterViews;revision:number;updatedAt:string;profileId?:string;profileRevision?:number}
+export interface VisualCharacterScriptRole {name:string;shotIds:string[];lineCount:number;needId?:string}
+export interface VisualCharacter {id:string;name:string;description:string;views:VisualCharacterViews;revision:number;updatedAt:string;profileId?:string;profileRevision?:number;scriptRole?:VisualCharacterScriptRole}
 export interface VisualCharacterSnapshot {id:string;name:string;description:string;revision:number}
 
 export interface CharacterDraft {id:string;name:string;description:string;views:VisualCharacterViews}

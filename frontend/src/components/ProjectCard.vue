@@ -1,40 +1,26 @@
 <script setup lang="ts">
-import {computed} from 'vue'
+import {computed,ref} from 'vue'
 import {useWorkbench} from '../stores/workbench'
 import {progress,type Project,stages} from '../lib/domain'
+import {useProjectCover} from '../lib/use-project-cover'
 import Icon from './Icon.vue'
 const props=defineProps<{project:Project}>(),store=useWorkbench()
+const tones=['blue','sage','apricot','aurora','dunes','harbor']
 const totalNodes=computed(()=>store.catalog.nodes.length)
 const done=computed(()=>progress(props.project))
 const percent=computed(()=>totalNodes.value?Math.round(done.value/totalNodes.value*100):0)
+const progressScale=computed(()=>totalNodes.value?done.value/totalNodes.value:0)
 const current=computed(()=>store.catalog.nodes.find(n=>!['COMPLETED','SKIPPED'].includes(props.project.nodes[n.id]?.status)))
+const tone=computed(()=>tones.includes(props.project.poster)?props.project.poster:'blue')
+const posterEl=ref<HTMLElement|null>(null)
+const {coverKind,coverSrc,coverVars}=useProjectCover(()=>props.project,posterEl)
 const templateName=computed(()=>props.project.template==='AI_STORY'?'AI 故事':props.project.template==='REAL_PERSON'?'真人口播':'录屏解说')
 </script>
 <template>
  <RouterLink :to="'/projects/'+project.id" class="project-card">
-  <div :class="['poster',project.poster]">
-   <span class="poster-mark">FRAME ORIGINAL</span>
-   <span class="sample-tag" v-if="project.sample">示例</span>
-   <template v-if="project.poster==='sage'">
-    <span class="poster-sun" aria-hidden="true"/>
-    <span class="poster-orbit" aria-hidden="true"/>
-    <span class="poster-type sage-type">LESS,<br>BUT BETTER<span>把时间，留给重要的事。</span></span>
-    <span class="poster-bottom">A NOTE ON LIVING INTENTIONALLY</span>
-   </template>
-   <template v-else-if="project.poster==='apricot'">
-    <span class="poster-disc" aria-hidden="true"/>
-    <span class="poster-type studio-type">STUDIO<br>OF ONE<span>一个人，也能认真创作。</span></span>
-    <span class="poster-sticker" aria-hidden="true"><Icon name="ArrowUpRight" :size="22"/></span>
-    <span class="poster-bottom">IDEA → MAKE → SHARE</span>
-   </template>
-   <template v-else>
-    <span class="poster-type blue-type">日常里的<br><em>一点 AI</em></span>
-    <span class="poster-window" aria-hidden="true">
-     <span class="poster-dots"><i/><i/><i/></span>
-     <span class="poster-code">hello, possibility.<br><b>make something</b><br>that matters_</span>
-    </span>
-    <span class="poster-bottom">A PRACTICAL FIELD GUIDE</span>
-   </template>
+  <div ref="posterEl" :class="['poster',tone]" :data-cover-kind="coverKind" :style="coverVars">
+   <img class="poster-art" :src="coverSrc" alt="" width="640" height="360" loading="lazy" decoding="async" draggable="false">
+   <span v-if="project.sample" class="sample-tag">示例</span>
    <span class="poster-open" aria-hidden="true"><Icon name="ArrowUpRight" :size="17"/></span>
   </div>
   <div class="project-card-body">
@@ -45,9 +31,9 @@ const templateName=computed(()=>props.project.template==='AI_STORY'?'AI 故事':
     <span v-if="project.status&&project.status!=='ACTIVE'" class="badge warning">{{project.status==='PAUSED'?'已暂停':'已放弃'}}</span>
    </div>
    <h3 :title="project.title">{{project.title}}</h3>
-   <p>{{current?`${current.id} · ${current.name}`:'全部节点已完成，去看看复盘结果'}}</p>
+   <p class="project-node">{{current?`${current.id} · ${current.name}`:'全部节点已完成，去看看复盘结果'}}</p>
    <div class="progress-row">
-    <div class="progress-line"><span :style="{transform:'scaleX('+done/totalNodes+')'}"/></div>
+    <div class="progress-line"><span :style="{transform:'scaleX('+progressScale+')'}"/></div>
     <span class="progress-pct">{{percent}}%</span>
    </div>
    <div class="project-card-foot">
@@ -61,70 +47,86 @@ const templateName=computed(()=>props.project.template==='AI_STORY'?'AI 故事':
  </RouterLink>
 </template>
 <style scoped>
-.project-card{display:flex;flex-direction:column;min-width:0;background:var(--surface,#fff);border:1px solid var(--line,#DFE5F0);border-radius:var(--radius,14px);overflow:hidden;box-shadow:0 1px 2px rgba(24,33,61,.04);transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
-.project-card:hover{transform:translateY(-3px);border-color:#C3CBE2;box-shadow:0 14px 30px rgba(24,33,61,.09)}
+/* 卡片：默认浅色 /projects；首页 .dashboard 下切换为深色画廊 */
+.project-card{display:flex;flex-direction:column;min-width:0;background:var(--surface,#fff);border:1px solid var(--line,#DFE5F0);border-radius:var(--radius,14px);overflow:hidden;box-shadow:0 1px 2px rgba(24,33,61,.04);transition:transform .22s ease,border-color .22s ease,box-shadow .22s ease}
+.project-card:hover{transform:translateY(-3px);border-color:#C3CBE2;box-shadow:0 14px 30px rgba(24,33,61,.1)}
 .project-card:focus-visible{outline:2px solid var(--accent,#5146E5);outline-offset:3px}
 
-/* 封面：三种固定艺术方向，纯样式绘制，不依赖外部图片 */
-.project-card .poster{position:relative;width:100%;height:auto;min-height:168px;aspect-ratio:16/9.4;margin:0;padding:0;border-radius:0;overflow:hidden;isolation:isolate;background:#DDE5F5;color:#1C2B57}
-.project-card .poster.sage{background:#DCE7D6;color:#223A2C}
-.project-card .poster.blue{background:#DDE5F5;color:#1C2B57}
-.project-card .poster.apricot{background:#F2D7C2;color:#4A2918}
-.project-card .poster-mark{position:absolute;left:16px;top:14px;z-index:4;font-size:10px;line-height:1.4;letter-spacing:.16em;font-weight:700;opacity:.72;white-space:nowrap}
-.project-card .sample-tag{position:absolute;right:12px;top:11px;z-index:5;font-size:12px;font-weight:600;line-height:1.5;padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.9);color:#18213D;border:1px solid rgba(24,33,61,.08)}
-.project-card .poster-type{position:absolute;z-index:2;line-height:1;font-weight:750;letter-spacing:-.04em}
-.project-card .poster-type span{display:block;font-size:12px;line-height:1.5;letter-spacing:.04em;margin-top:9px;font-weight:600;white-space:normal}
-.project-card .poster-bottom{position:absolute;left:16px;bottom:12px;z-index:2;right:54px;display:-webkit-box;font-size:10.5px;line-height:1.4;letter-spacing:.12em;font-weight:700;opacity:.7;white-space:normal;overflow-wrap:anywhere;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* 封面：16:9 全幅画面，无内边距与额外描边，避免重边 */
+.project-card .poster{position:relative;display:block;width:100%;height:auto;min-height:0;aspect-ratio:16/9;margin:0;padding:0;border:0;border-radius:0;overflow:hidden;isolation:isolate;background:#0b1730;color:#fff}
+.project-card .poster.blue{background:#0b1730}
+.project-card .poster.sage{background:#5c8b79}
+.project-card .poster.apricot{background:#b34c34}
+.project-card .poster.aurora{background:#0e2038}
+.project-card .poster.dunes{background:#a8663a}
+.project-card .poster.harbor{background:#1c4a5a}
+.project-card .poster::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(4,8,16,.16) 0%,rgba(4,8,16,0) 30%,rgba(4,8,16,0) 58%,rgba(4,8,16,.46) 100%)}
+.project-card .poster-art{position:absolute;inset:0;z-index:0;display:block;width:100%;height:100%;object-fit:cover;transform:scaleX(var(--cover-mirror,1))}
+/* 默认封面才应用色相与镜像；真实图片和视频首帧保持原色、不镜像，仅保留悬浮放大 */
+.project-card .poster[data-cover-kind="default"] .poster-art{filter:hue-rotate(var(--cover-hue,0deg))}
+.project-card .poster[data-cover-kind="image"] .poster-art,.project-card .poster[data-cover-kind="video"] .poster-art{filter:none}
+/* 悬浮放大动画只在悬浮态启用，避免默认封面切到真实素材时出现翻转或闪烁过渡 */
+.project-card:hover .poster-art,.project-card:focus-visible .poster-art{transform:scale(1.035) scaleX(var(--cover-mirror,1));transition:transform .45s ease}
+.project-card .sample-tag{position:absolute;left:12px;top:12px;right:auto;bottom:auto;z-index:3;display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border:1px solid rgba(255,255,255,.55);border-radius:999px;background:rgba(255,249,238,.94);color:#2b1d10;font-size:12px;font-weight:650;line-height:1.5;letter-spacing:.02em;white-space:nowrap;box-shadow:0 2px 8px rgba(4,8,16,.18)}
+.project-card .sample-tag::before{content:"";width:5px;height:5px;border-radius:50%;background:#e58a2b}
+.project-card .poster-open{position:absolute;right:12px;bottom:12px;z-index:4;display:grid;place-items:center;width:34px;height:34px;border:1px solid rgba(255,255,255,.6);border-radius:50%;background:rgba(255,255,255,.92);color:#18213D;box-shadow:0 4px 12px rgba(4,8,16,.24);opacity:1;transform:none;transition:background .2s ease,color .2s ease,border-color .2s ease,transform .2s ease}
+.project-card:hover .poster-open,.project-card:focus-visible .poster-open{background:var(--accent,#5146E5);border-color:var(--accent,#5146E5);color:#fff;transform:translateY(-2px)}
 
-/* sage：留白、圆日与轨道 */
-.project-card .poster-sun{position:absolute;right:-24px;top:34px;width:138px;height:138px;border-radius:50%;background:#F7F2DE;z-index:0}
-.project-card .poster-orbit{position:absolute;right:12px;top:16px;width:86px;height:150px;border:1.5px solid rgba(47,84,62,.3);border-radius:50%;transform:rotate(28deg);z-index:1;pointer-events:none}
-.project-card .sage-type{left:16px;top:42px;font-size:28px;color:#213A2B;white-space:nowrap}
-.project-card .sage-type span{margin-top:10px;color:#33523F}
-
-/* apricot：暖色工作室与徽章 */
-.project-card .poster-disc{position:absolute;right:-22px;bottom:-44px;width:150px;height:150px;border-radius:50%;background:#FAEBDD;z-index:0}
-.project-card .studio-type{left:16px;top:42px;font-size:29px;line-height:.98;color:#472615;white-space:nowrap}
-.project-card .studio-type span{margin-top:10px;color:#6A3A22}
-.project-card .poster-sticker{position:absolute;right:14px;top:40px;z-index:3;width:46px;height:46px;border-radius:50%;background:#B25B35;color:#FFF3E6;display:grid;place-items:center;transform:rotate(8deg);box-shadow:0 6px 14px rgba(96,44,22,.22)}
-
-/* blue：冷色纸张与代码窗口 */
-.project-card .blue-type{left:16px;top:46px;font-family:'Microsoft YaHei','Segoe UI',sans-serif;font-size:25px;line-height:1.24;letter-spacing:-.01em;font-weight:700;color:#1B2B5A;white-space:nowrap}
-.project-card .blue-type em{font-style:normal;color:#4257B8}
-.project-card .poster-window{position:absolute;right:14px;top:44px;z-index:3;width:44%;max-width:158px;min-width:104px;padding:8px 9px;border-radius:10px;background:#FBFCFE;border:1px solid #BFCBE4;box-shadow:0 8px 18px rgba(42,60,112,.12);transform:rotate(-4deg);color:#31426F}
-.project-card .poster-dots{display:flex;gap:3px;margin-bottom:5px}
-.project-card .poster-dots i{display:block;width:4px;height:4px;border-radius:50%;background:#A9B6D6}
-.project-card .poster-code{display:block;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;line-height:1.65;color:#7B87A6;white-space:nowrap}
-.project-card .poster-code b{color:#3B4F94;font-weight:650}
-
-.project-card .poster-open{position:absolute;right:12px;bottom:12px;z-index:6;width:32px;height:32px;border-radius:50%;background:#fff;color:#18213D;display:grid;place-items:center;box-shadow:0 4px 10px rgba(24,33,61,.14);opacity:0;transform:translateY(4px);transition:opacity .18s ease,transform .18s ease}
-.project-card:hover .poster-open,.project-card:focus-visible .poster-open{opacity:1;transform:none}
-@media(hover:none){.project-card .poster-open{opacity:1;transform:none}}
-
-/* 卡片信息层 */
-.project-card-body{display:flex;flex-direction:column;flex:1;padding:14px 16px 15px;min-width:0}
-.project-meta{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;margin:0 0 8px}
-.project-meta .stage-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;line-height:1.4;color:#4036C4;background:var(--soft,#EEEDFF);padding:3px 9px;border-radius:999px;white-space:nowrap}
-.project-meta .stage-label i{width:5px;height:5px;border-radius:50%;background:currentColor;flex:none}
-.project-meta .workflow-card-badge{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#F0F2F8;color:#4B5875;font-size:12px;font-weight:500;padding:3px 8px;border-radius:6px}
-.project-meta>.small{font-size:12px;font-weight:500;color:#6B7387;background:#F4F6FA;padding:3px 8px;border-radius:6px;line-height:1.4}
-.project-meta .badge{font-size:12px;font-weight:600;padding:3px 8px;border-radius:6px;line-height:1.4}
-.project-meta .badge.warning{background:#FFF3DF;color:#8A5210}
-.project-card h3{margin:0;font-size:16px;font-weight:650;line-height:1.4;letter-spacing:-.01em;color:var(--ink,#18213D);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.project-card-body>p{margin:4px 0 0;font-size:13px;line-height:1.5;color:var(--muted,#596781);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
-
-.project-card .progress-row{display:flex;align-items:center;gap:10px;margin-top:14px}
-.project-card .progress-line{flex:1;height:5px;margin:0;background:#EDF0F6;border-radius:999px;overflow:hidden}
-.project-card .progress-line span{display:block;height:100%;width:100%;border-radius:inherit;background:var(--accent,#5146E5);transform-origin:left;transition:transform .5s ease}
-.project-card .progress-pct{flex:none;font-size:12px;font-weight:600;color:#4B5875;font-variant-numeric:tabular-nums;line-height:1;min-width:34px;text-align:right}
-.project-card .project-card-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;font-size:12px;line-height:1.4;color:#4B5875;font-variant-numeric:tabular-nums}
+/* 信息层：状态、标题、当前节点、进度、节点与平台 */
+.project-card .project-card-body{display:flex;flex-direction:column;flex:1;min-width:0;padding:13px 15px 14px}
+.project-card .project-meta{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;margin:0 0 7px}
+.project-card .project-meta .stage-label{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:var(--soft,#EEEDFF);color:#4036C4;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap}
+.project-card .project-meta .stage-label i{flex:none;width:5px;height:5px;border-radius:50%;background:currentColor}
+.project-card .project-meta .workflow-card-badge{max-width:100%;padding:3px 8px;border-radius:6px;background:#F0F2F8;color:#4B5875;font-size:12px;font-weight:500;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-card .project-meta>.small{padding:3px 8px;border-radius:6px;background:#F4F6FA;color:#6B7387;font-size:12px;font-weight:500;line-height:1.4}
+.project-card .project-meta .badge{font-size:12px;font-weight:600;line-height:1.4;padding:3px 8px;border-radius:6px}
+.project-card .project-meta .badge.warning{background:#FFF3DF;color:#8A5210}
+.project-card h3{margin:0;font-size:15.5px;font-weight:650;line-height:1.4;letter-spacing:-.01em;color:var(--ink,#18213D);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.project-card .project-node{margin:3px 0 0;font-size:12.5px;line-height:1.5;color:var(--muted,#596781);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-card .progress-row{display:flex;align-items:center;gap:10px;margin-top:11px}
+.project-card .progress-line{flex:1;height:5px;margin:0;border-radius:999px;background:#EDF0F6;overflow:hidden}
+.project-card .progress-line span{display:block;width:100%;height:100%;border-radius:inherit;background:var(--accent,#5146E5);transform-origin:left;transition:transform .5s ease}
+.project-card .progress-pct{flex:none;min-width:32px;font-size:12px;font-weight:600;line-height:1;color:#4B5875;text-align:right;font-variant-numeric:tabular-nums}
+.project-card .project-card-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;font-size:12px;line-height:1.4;color:#4B5875;font-variant-numeric:tabular-nums}
 .project-card .project-card-foot .muted{color:#7A84A0}
 .project-card .platforms{display:flex;gap:4px}
-.project-card .platforms span{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;font-size:11px;font-weight:600;line-height:1;border:1px solid #E2E7F1;border-radius:6px;color:#4B5875;background:#FAFBFD}
-.project-card .platforms span+span{color:#B0463C;border-color:#F1DEDA;background:#FFF8F6}
+.project-card .platforms span{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:1px solid #E2E7F1;border-radius:6px;background:#FAFBFD;color:#4B5875;font-size:11px;font-weight:600;line-height:1}
+.project-card .platforms span+span{border-color:#F1DEDA;background:#FFF8F6;color:#B0463C}
 
+/* 首页深色画廊：单层细边、青蓝强调色 */
+.dashboard .projects-section .project-card{background-color:#17191f;background-image:linear-gradient(180deg,#1a1d25 0%,#15171c 100%);border-color:rgba(255,255,255,.08);border-radius:16px;box-shadow:0 10px 26px -22px rgba(0,0,0,.9)}
+.dashboard .projects-section .project-card:hover{border-color:rgba(119,221,255,.42);box-shadow:0 22px 46px -24px rgba(0,0,0,.95)}
+.dashboard .projects-section .project-card:focus-visible{outline-color:#77ddff}
+.dashboard .projects-section .project-card .poster::after{background:linear-gradient(180deg,rgba(4,7,12,.22) 0%,rgba(4,7,12,0) 32%,rgba(4,7,12,0) 56%,rgba(4,7,12,.55) 100%)}
+.dashboard .projects-section .project-card .sample-tag{background:rgba(16,17,21,.68);border-color:rgba(255,255,255,.24);color:#f5f6f8;box-shadow:none;backdrop-filter:blur(8px)}
+.dashboard .projects-section .project-card .sample-tag::before{background:#ffcf7a}
+.dashboard .projects-section .project-card .poster-open{background:rgba(14,16,22,.6);border-color:rgba(255,255,255,.24);color:#f5f6f8;box-shadow:0 4px 14px rgba(0,0,0,.35);backdrop-filter:blur(8px)}
+.dashboard .projects-section .project-card:hover .poster-open,.dashboard .projects-section .project-card:focus-visible .poster-open{background:#77ddff;border-color:#77ddff;color:#0b1220}
+.dashboard .projects-section .project-card .project-meta .stage-label{background:rgba(119,221,255,.14);color:#9be9ff}
+.dashboard .projects-section .project-card .project-meta .stage-label i{background:#77ddff}
+.dashboard .projects-section .project-card .project-meta .workflow-card-badge{background:rgba(255,255,255,.07);color:#abb1bc}
+.dashboard .projects-section .project-card .project-meta>.small{background:rgba(255,255,255,.06);color:#abb1bc}
+.dashboard .projects-section .project-card .project-meta .badge.warning{background:rgba(255,196,107,.14);color:#ffd08c}
+.dashboard .projects-section .project-card h3{color:#f5f6f8}
+.dashboard .projects-section .project-card .project-node{color:#abb1bc}
+.dashboard .projects-section .project-card .progress-line{background:rgba(255,255,255,.1)}
+.dashboard .projects-section .project-card .progress-line span{background:linear-gradient(90deg,#5bc8ff,#77ddff)}
+.dashboard .projects-section .project-card .progress-pct{color:#abb1bc}
+.dashboard .projects-section .project-card .project-card-foot{color:#abb1bc}
+.dashboard .projects-section .project-card .project-card-foot .muted{color:rgba(171,177,188,.72)}
+.dashboard .projects-section .project-card .platforms span{border-color:rgba(255,255,255,.1);background:rgba(255,255,255,.05);color:#abb1bc}
+.dashboard .projects-section .project-card .platforms span+span{border-color:rgba(255,138,120,.26);background:rgba(255,138,120,.1);color:#ffb4a6}
+
+@media(max-width:380px){
+ .project-card .project-card-body{padding:12px 13px 13px}
+ .project-card h3{font-size:15px}
+ .project-card .sample-tag{left:10px;top:10px}
+ .project-card .poster-open{right:10px;bottom:10px;width:32px;height:32px}
+}
 @media(prefers-reduced-motion:reduce){
- .project-card,.project-card .poster-open,.project-card .progress-line span{transition:none}
+ .project-card,.project-card .poster-art,.project-card .poster-open,.project-card .progress-line span{transition:none}
  .project-card:hover{transform:none}
+ .project-card:hover .poster-art,.project-card:focus-visible .poster-art{transform:scaleX(var(--cover-mirror,1));transition:none}
+ .project-card:hover .poster-open,.project-card:focus-visible .poster-open{transform:none}
 }
 </style>

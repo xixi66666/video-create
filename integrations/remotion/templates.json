@@ -1,0 +1,58 @@
+{
+  "templates": [
+    {
+      "id": "title-card",
+      "name": "标题卡",
+      "description": "竖屏 9:16 开场标题与副标题，带可见入场、强调线与进度动画。",
+      "revision": "1.0.0",
+      "compositionId": "TitleCard",
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "durationInFrames": 90,
+      "params": [
+        {"key": "kicker", "label": "眉题", "type": "text", "required": false, "default": "制作手记", "maxLength": 24},
+        {"key": "title", "label": "主标题", "type": "text", "required": true, "default": "开场标题", "maxLength": 24},
+        {"key": "subtitle", "label": "副标题", "type": "text", "required": false, "default": "一句话说明", "maxLength": 48},
+        {"key": "accent", "label": "强调色", "type": "enum", "required": true, "default": "indigo", "options": ["indigo", "amber", "emerald"]}
+      ]
+    },
+    {
+      "id": "data-card",
+      "name": "数据卡片",
+      "description": "竖屏 9:16 关键数字与进度环动画，适合说明画面和结论卡。",
+      "revision": "1.0.0",
+      "compositionId": "DataCard",
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "durationInFrames": 120,
+      "params": [
+        {"key": "eyebrow", "label": "小标题", "type": "text", "required": false, "default": "关键数据", "maxLength": 20},
+        {"key": "value", "label": "数字或数值", "type": "text", "required": true, "default": "38", "maxLength": 12},
+        {"key": "unit", "label": "单位", "type": "text", "required": false, "default": "%", "maxLength": 8},
+        {"key": "title", "label": "说明标题", "type": "text", "required": true, "default": "完播率提升", "maxLength": 30},
+        {"key": "note", "label": "补充说明", "type": "text", "required": false, "default": "对比上期 5 条作品", "maxLength": 60},
+        {"key": "accent", "label": "强调色", "type": "enum", "required": true, "default": "indigo", "options": ["indigo", "amber", "emerald"]}
+      ]
+    },
+    {
+      "id": "key-points",
+      "name": "要点列表",
+      "description": "竖屏 9:16 三条要点依次入场，适合步骤、注意事项和对比结论。",
+      "revision": "1.0.0",
+      "compositionId": "KeyPoints",
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "durationInFrames": 150,
+      "params": [
+        {"key": "title", "label": "标题", "type": "text", "required": true, "default": "三个要点", "maxLength": 30},
+        {"key": "point1", "label": "要点 1", "type": "text", "required": true, "default": "先确认主体动作", "maxLength": 42},
+        {"key": "point2", "label": "要点 2", "type": "text", "required": false, "default": "再核对对白时标", "maxLength": 42},
+        {"key": "point3", "label": "要点 3", "type": "text", "required": false, "default": "最后检查安全区", "maxLength": 42},
+        {"key": "accent", "label": "强调色", "type": "enum", "required": true, "default": "indigo", "options": ["indigo", "amber", "emerald"]}
+      ]
+    }
+  ]
+}

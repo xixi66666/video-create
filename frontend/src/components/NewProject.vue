@@ -20,7 +20,7 @@ import {
 import Dialog from './Dialog.vue'
 import Icon from './Icon.vue'
 
-const props=defineProps<{open:boolean;workflowId?:string;workflowVersion?:number}>()
+const props=defineProps<{open:boolean;workflowId?:string;workflowVersion?:number;initialBrief?:string}>()
 const emit=defineEmits<{close:[]}>()
 const store=useWorkbench(),router=useRouter()
 const form=reactive({title:'',brief:'',template:'SCREENCAST',budget:100,platforms:['DOUYIN','XIAOHONGSHU'],autoSmart:false})
@@ -66,6 +66,7 @@ function applyWorkflowProps(){
 }
 function resetOnOpen(){
   resetForm()
+  if(props.initialBrief)form.brief=props.initialBrief
   if(props.workflowId)applyWorkflowProps()
 }
 watch(()=>props.open,open=>{if(open)resetOnOpen()},{immediate:true})

@@ -4,6 +4,7 @@ import {workflowBlockers} from './workflows.ts'
 import type {WorkflowDefinition,WorkflowResult} from './workflows.ts'
 import {applySaveCharacterProfile,MAX_CHARACTER_REVISION,PROFILE_ID_PATTERN} from './character-library.ts'
 import {parseCreatedExpertAutomation,resolveSetExpertAutomation,type ExpertAutomationConfig} from './expert-automation.ts'
+import {validateVoiceScript} from './voice-projects.ts'
 export type NodeStatus='NOT_STARTED'|'DRAFT'|'COMPLETED'|'SKIPPED'|'NEEDS_REVALIDATION'
 export interface TemplateOverride {mode?:string;skipReasonRequired?:boolean;responsibility?:string;recommendedCapabilities?:string[]}
 export type ReviewRisk='STANDARD'|'HIGH'
@@ -15,6 +16,8 @@ export interface AgentDraftReview {runId:string;fixture:boolean;uncertainties:st
 export interface NodeState {scriptReview?:{textSha256:string;reviewedAt:string};mediaReviews?:Record<string,import('./media-review').ReviewRecord>;acceptedMediaAssetId?:string;status:NodeStatus;draft:string;output:string;revision:number;dependencies:Record<string,number>;workflowDependencies?:Record<string,number>;updatedAt?:string;skipReason?:string;visualInputRevision?:number;agentDraftReview?:AgentDraftReview}
 export interface Approval {id:string;gateId?:string;platform?:string;scope?:string;fingerprint:string;at:string;decision:'APPROVED'|'REJECTED'}
 export interface VoiceCastEntry {speaker:string;roleId:string;name:string;version:string;profileId?:string;profileRevision?:number}
+export interface VoiceTake {id:string;name:string;type:string;size:number;source:string;fileRef:string;sha256?:string;createdAt:string}
+export interface VoiceProject {id:string;title:string;note:string;script:string;cast:VoiceCastEntry[];takes:VoiceTake[];migratedFrom?:string;createdAt:string;updatedAt:string}
 export interface Project {referenceVideo?:{runId:string;fileName:string};voiceCast?:VoiceCastEntry[];visualWorkbench?:VisualWorkbench;videoWorkbench?:{shots:Record<string,any>[];batches:Record<string,any>[];candidates:Record<string,any>[];adoptions:Record<string,any>[]};workflow?:WorkflowDefinition;workflowResults?:Record<string,WorkflowResult>;workflowHistory?:Record<string,WorkflowResult[]>;expertAutomation?:ExpertAutomationConfig;id:string;title:string;brief:string;template:string;platforms:string[];budget:number;sample:boolean;poster:string;createdAt:string;status?:'ACTIVE'|'PAUSED'|'ABANDONED';updatedAt?:string;nodes:Record<string,NodeState>;archivedNodes?:Record<string,NodeState>;archivedNodeBindings?:Record<string,Record<string,string>>;approvals:Record<string,Approval>;bindings:Record<string,string>;nodeBindings:Record<string,Record<string,string>>}
 export interface Model {id:string;name:string;provider:string;protocol:string;baseUrl:string;remoteModelId:string;credentialRef:string;capabilities:string[];parameters:Record<string,unknown>;enabled:boolean;verified:boolean}
 export interface Task {id:string;projectId:string;nodeId?:string;title:string;status:'COMPLETED'|'BLOCKED'|'PAUSED';detail:string;createdAt:string;deletedAt?:string}
@@ -23,7 +26,7 @@ export interface Asset {expectedScript?:string;sha256?:string;tags?:string[];rig
 export interface Idea {id:string;text:string;createdAt:string}
 export interface CharacterProfile {id:string;revision:number;name:string;ageGroup:string;voiceTraits:string[];faceShape:string;appearance:string;tags:string[];voiceRoleId:string;voiceVersion:string;portraitAssetId:string;portraitViews?:Partial<Record<'front'|'side'|'fullBody'|'expression'|'costume',string>>;sourceUrl:string;rightsNote:string;voiceAllowed:boolean;portraitAllowed:boolean}
 export type PortraitView='front'|'side'|'fullBody'|'expression'|'costume'
-export interface WorkspaceState {version:number;projects:Project[];models:Model[];tasks:Task[];assets:Asset[];ideas:Idea[];globalBindings:Record<string,string>;agentBindings:Record<string,Record<string,string>>;profile:Record<string,string>;ledger:{id:string;label:string;amount:number;kind:'income'|'cost';createdAt:string}[];workflows?:WorkflowDefinition[];characterProfiles?:CharacterProfile[]}
+export interface WorkspaceState {version:number;projects:Project[];voiceProjects:VoiceProject[];models:Model[];tasks:Task[];assets:Asset[];ideas:Idea[];globalBindings:Record<string,string>;agentBindings:Record<string,Record<string,string>>;profile:Record<string,string>;ledger:{id:string;label:string;amount:number;kind:'income'|'cost';createdAt:string}[];workflows?:WorkflowDefinition[];characterProfiles?:CharacterProfile[]}
 export interface Catalog {nodes:NodeDefinition[];agents:{id:string;name:string;workUnit:string;responsibility:string}[];capabilities:{id:string;name:string;purpose:string}[];gates:{id:string;name:string;after:string[];watches:string[];blocks:string[];decision:string;scope?:string}[];templates:{id:string;name:string;nodeIds?:string[];overrides?:Record<string,TemplateOverride>;notes?:string}[]}
 export interface Command {type:string;payload:Record<string,any>;expectedVersion?:number}
 export const stages:Record<string,string>={FOUNDATION:'创作基础',IDEATION:'灵感与选题',PREPRODUCTION:'脚本与分镜',PRODUCTION:'素材制作',POSTPRODUCTION:'剪辑后期',DELIVERY:'包装与发布',REVIEW:'反馈与复盘',LIBRARY:'资产沉淀',BUSINESS:'副业经营'}
@@ -42,11 +45,12 @@ export function makeProject(data:Record<string,any>,nodes:NodeDefinition[]):Proj
 export function initialState(catalog:Catalog):WorkspaceState{
  const titles=[['sample_focus','把时间，留给重要的事','把我的效率实践整理成一条有真实例子的短视频。','sage',22],['sample_ai','普通人的 AI 使用手册','用模拟会议材料演示 AI 纪要，再核对负责人和截止时间。','blue',14],['sample_studio','一个人的工作室','记录独立创作者从想法到成片的真实过程。','apricot',7]]
  const projects=titles.map(([id,title,brief,poster,count])=>{const p=makeProject({id,title,brief,poster,sample:true},catalog.nodes);catalog.nodes.slice(0,Number(count)).forEach(n=>{const text=`示例产物：${n.name}。此内容用于演示界面，不代表真实执行结果。`;p.nodes[n.id]={...blankNode(),status:'COMPLETED',revision:1,draft:text,output:text}});return p})
- return {version:0,projects,models:[],tasks:[],assets:[],ideas:[],globalBindings:{},agentBindings:{},profile:{},ledger:[]}
+ return {version:0,projects,voiceProjects:[],models:[],tasks:[],assets:[],ideas:[],globalBindings:{},agentBindings:{},profile:{},ledger:[]}
 }
 /** 移除退役节点的活动入口，保留历史产物和绑定，不改动其他节点 ID。 */
 export function migrateWorkspace(input:WorkspaceState):WorkspaceState {
  const state=JSON.parse(JSON.stringify(input)) as WorkspaceState
+ if(!Array.isArray(state.voiceProjects))state.voiceProjects=[]
  for(const p of state.projects){
   migrateVisualWorkbench(p)
   if(p.nodes.N01){(p.archivedNodes??={}).N01=p.nodes.N01;delete p.nodes.N01}
@@ -94,6 +98,99 @@ export function resolveModel(state:WorkspaceState,project:Project,node:NodeDefin
  return {model:undefined,source:state.globalBindings.$default?'全局模型不支持此能力，请单独选择':'未配置'}
 }
 export function progress(project:Project){return Object.values(project.nodes).filter(n=>['COMPLETED','SKIPPED'].includes(n.status)).length}
+const VOICE_PROJECT_ID_PATTERN=/^[a-zA-Z0-9_-]{1,90}$/
+const VOICE_CAST_ID_PATTERN=/^[A-Za-z0-9_-]{1,100}$/
+const VOICE_CAST_ROLE_PATTERN=/^[a-z][a-z0-9_]{2,31}$/
+function voiceProjectTitle(payload:Record<string,any>):string{
+ const value=payload.title
+ if(typeof value!=='string')throw new Error('请填写配音项目名称')
+ const title=value.trim()
+ if(!title)throw new Error('请填写配音项目名称')
+ if(title.length>100)throw new Error('配音项目名称须为 1–100 个字符')
+ return title
+}
+function voiceProjectNote(payload:Record<string,any>):string{
+ const value=payload.note
+ if(value===undefined||value===null)return ''
+ if(typeof value!=='string')throw new Error('配音项目备注须为文本')
+ if(value.length>10000)throw new Error('配音项目备注不能超过 10000 字')
+ return value
+}
+function voiceProjectScript(payload:Record<string,any>):string{
+ const value=payload.script
+ if(value===undefined||value===null)return ''
+ if(typeof value!=='string')throw new Error('项目台词须为文本')
+ if(value.length>200000)throw new Error('项目台词内容过长')
+ validateVoiceScript(value)
+ return value
+}
+function sameVoiceCastRow(left:VoiceCastEntry,right:VoiceCastEntry){
+ return left.speaker===right.speaker&&left.roleId===right.roleId&&left.name===right.name&&left.version===right.version
+  &&(left.profileId??'')===(right.profileId??'')&&(left.profileRevision??-1)===(right.profileRevision??-1)
+}
+function managedVoicePairs(state:WorkspaceState){
+ const pairs=new Set<string>()
+ const add=(roleId:unknown,version:unknown)=>{if(typeof roleId==='string'&&typeof version==='string'&&VOICE_CAST_ROLE_PATTERN.test(roleId)&&roleId.length<=32&&version.length>0&&version.length<=30)pairs.add(roleId+'\u0000'+version)}
+ for(const profile of state.characterProfiles??[])add(profile.voiceRoleId,profile.voiceVersion)
+ const history=(state as WorkspaceState&{characterVoiceHistory?:unknown}).characterVoiceHistory
+ if(Array.isArray(history))for(const item of history){if(item&&typeof item==='object'){const row=item as Record<string,unknown>;add(row.roleId,row.version)}}
+ for(const project of state.projects)for(const row of project.voiceCast??[]){if(row?.profileId)add(row.roleId,row.version)}
+ for(const project of state.voiceProjects??[])for(const row of project.cast??[]){if(row?.profileId)add(row.roleId,row.version)}
+ return pairs
+}
+function hasCurrentVoiceAuthorization(state:WorkspaceState,roleId:string,version:string){
+ return (state.characterProfiles??[]).some(profile=>profile.voiceAllowed===true&&profile.voiceRoleId===roleId&&profile.voiceVersion===version
+  &&String(profile.rightsNote??'').trim().length>0&&Number.isInteger(profile.revision)&&profile.revision>=1)
+}
+function normalizeVoiceProjectCast(state:WorkspaceState,raw:unknown,previous?:VoiceCastEntry[]):VoiceCastEntry[]{
+ if(raw===undefined||raw===null)throw new Error('选角列表无效')
+ if(!Array.isArray(raw)||raw.length>50)throw new Error('选角列表无效')
+ const rows:VoiceCastEntry[]=[]
+ const speakers=new Set<string>()
+ for(const item of raw){
+  if(!item||typeof item!=='object'||Array.isArray(item))throw new Error('选角信息无效')
+  const source=item as Record<string,unknown>
+  const text=(key:string,max:number)=>{const value=source[key];if(typeof value!=='string')throw new Error('选角信息无效');const trimmed=value.trim();if(!trimmed||trimmed.length>max)throw new Error('选角信息无效');return trimmed}
+  const speaker=text('speaker',100),roleId=text('roleId',32),name=text('name',100),version=text('version',30)
+  if(!VOICE_CAST_ROLE_PATTERN.test(roleId)||speakers.has(speaker))throw new Error('角色编号无效或说话人重复')
+  speakers.add(speaker)
+  const entry:VoiceCastEntry={speaker,roleId,name,version}
+  const profileValue=source.profileId
+  let profileId=''
+  if(profileValue!==undefined&&profileValue!==null){
+   if(typeof profileValue!=='string')throw new Error('选角信息无效')
+   profileId=profileValue.trim()
+  }
+  const hasRevision=source.profileRevision!==undefined&&source.profileRevision!==null
+  if(profileId){
+   if(!VOICE_CAST_ID_PATTERN.test(profileId))throw new Error('角色档案编号无效')
+   if(!hasRevision)throw new Error('绑定角色档案须提供档案版本')
+   const revision=source.profileRevision
+   if(typeof revision!=='number'||!Number.isInteger(revision)||revision<1||revision>MAX_CHARACTER_REVISION)throw new Error('角色档案版本 须为有效整数')
+   entry.profileId=profileId;entry.profileRevision=revision
+  }else if(hasRevision)throw new Error('未指定角色档案时不能提供档案版本')
+  rows.push(entry)
+ }
+ if(previous&&previous.length>rows.length){
+  const previousBySpeaker=new Map(previous.map(row=>[row.speaker,row]))
+  if(rows.every(row=>{const old=previousBySpeaker.get(row.speaker);return !!old&&sameVoiceCastRow(row,old)}))return rows.map(row=>({...previousBySpeaker.get(row.speaker)!}))
+ }
+ const managed=managedVoicePairs(state)
+ return rows.map(row=>{
+  if(row.profileId){
+   const profile=(state.characterProfiles??[]).find(item=>item.id===row.profileId)
+   if(!profile)throw new Error('角色档案不存在或已失效，请重新选角')
+   if(profile.revision!==row.profileRevision)throw new Error('角色档案已更新，请重新应用声音后再试')
+   if(!profile.voiceAllowed)throw new Error('角色档案未授权或已撤销声音克隆授权，请重新授权并选角')
+   if(!String(profile.rightsNote??'').trim())throw new Error('角色档案声音克隆授权说明缺失，请重新授权并选角')
+   if(!profile.voiceRoleId||!profile.voiceVersion)throw new Error('角色档案未绑定声音角色，请重新授权并选角')
+   if(profile.voiceRoleId!==row.roleId||profile.voiceVersion!==row.version)throw new Error('角色档案的声音角色或版本已变化，请重新绑定选角')
+  }else if(managed.has(row.roleId+'\u0000'+row.version)&&!hasCurrentVoiceAuthorization(state,row.roleId,row.version)){
+   throw new Error('该声音角色与版本已关联角色档案，但当前无有效声音克隆授权（未授权或已撤销），请重新选择角色档案并选角')
+  }
+  return row
+ })
+}
 export function applyCommand(input:WorkspaceState,command:Command,catalog:Catalog):WorkspaceState{
  // 状态来自 Vue 响应式对象，JSON 快照避免 structuredClone 无法复制 Proxy。
  const s=migrateWorkspace(input);const p=command.payload
@@ -109,6 +206,41 @@ export function applyCommand(input:WorkspaceState,command:Command,catalog:Catalo
  }
  switch(command.type){
  case 'CREATE_PROJECT':s.projects.unshift(makeProject(p,catalog.nodes));break
+ case 'CREATE_VOICE_PROJECT':{
+  let projectId:string
+  if(p.id!==undefined&&p.id!==null){
+   if(typeof p.id!=='string')throw new Error('配音项目 ID 无效')
+   projectId=p.id.trim()
+   if(!VOICE_PROJECT_ID_PATTERN.test(projectId))throw new Error('配音项目 ID 无效')
+  }else{
+   do{projectId=uid('vp')}while((s.voiceProjects??[]).some(item=>item.id===projectId))
+  }
+  const title=voiceProjectTitle(p),note=voiceProjectNote(p),script=voiceProjectScript(p)
+  const cast=normalizeVoiceProjectCast(s,p.cast??[],undefined)
+  if(s.projects.some(item=>item.id===projectId))throw new Error('配音项目 ID 与作品 ID 冲突')
+  if((s.voiceProjects??[]).some(item=>item.id===projectId))throw new Error('配音项目 ID 已存在')
+  const timestamp=new Date().toISOString()
+  ;(s.voiceProjects??=[]).unshift({id:projectId,title,note,script,cast,takes:[],createdAt:timestamp,updatedAt:timestamp})
+  break
+ }
+ case 'UPDATE_VOICE_PROJECT':{
+  const rawId=p.id!==undefined&&p.id!==null?p.id:p.voiceProjectId
+  if(typeof rawId!=='string'||!rawId.trim())throw new Error('请填写配音项目 ID')
+  const projectId=rawId.trim()
+  if(!VOICE_PROJECT_ID_PATTERN.test(projectId))throw new Error('配音项目 ID 无效')
+  const voiceProject=(s.voiceProjects??[]).find(item=>item.id===projectId)
+  if(!voiceProject)throw new Error('配音项目不存在')
+  const title=p.title!==undefined?voiceProjectTitle(p):undefined
+  const note=p.note!==undefined?voiceProjectNote(p):undefined
+  const script=p.script!==undefined?voiceProjectScript(p):undefined
+  const cast=p.cast!==undefined?normalizeVoiceProjectCast(s,p.cast,voiceProject.cast):undefined
+  if(title!==undefined)voiceProject.title=title
+  if(note!==undefined)voiceProject.note=note
+  if(script!==undefined)voiceProject.script=script
+  if(cast!==undefined)voiceProject.cast=cast
+  voiceProject.updatedAt=new Date().toISOString()
+  break
+ }
  case 'SET_VOICE_CAST':{
   const pr=project(),cast=p.cast
   if(!Array.isArray(cast)||cast.length>50)throw new Error('选角列表无效')

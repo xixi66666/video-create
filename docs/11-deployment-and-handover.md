@@ -24,6 +24,8 @@ python scripts/render_node_catalog.py --check
 
 先验证，再把工具状态由 DOCUMENTED 转为 CONFIGURED/VERIFIED/ENABLED。目标机器硬件不足时可换远端服务，不在本次文档中规定虚构的最低显存。
 
+本机 Remotion 模板渲染需要目标机登记 Node、模板工程依赖、模板清单与 FFprobe，并在 `model.local` 的 `remotion` 段配置工作目录与白名单；具体步骤与边界见 [Remotion 模板渲染](47-remotion-template-rendering.md)。
+
 ## 3. 开发与生产隔离
 
 开发使用示例素材、模拟会议数据、测试模型预算和独立输出目录。生产发布需要真实账号和明确 G05。开发模式不能通过一键切换误用生产发布凭据。

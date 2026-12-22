@@ -57,6 +57,11 @@ async function policySelectionSnapshot(page:Page,catalog:PolicyCatalog,node:Poli
 }
 function clearConsultantsButton(page:Page){return page.locator('form.run-launch').getByRole('button',{name:'清空',exact:true})}
 function restoreRecommendedButton(page:Page){return page.locator('form.run-launch').getByRole('button',{name:'恢复推荐',exact:true})}
+async function openAdvancedOptions(page:Page){
+ const details=page.locator('form.run-launch details.run-advanced')
+ if(!(await details.evaluate(element=>(element as HTMLDetailsElement).open)))await details.locator('summary').click()
+ await expect(details).toHaveAttribute('open','')
+}
 
 test('真实框架协作、返工、采纳为草稿、删除与恢复',async({page,request})=>{
  const ready=await(await request.get(api+'/api/v1/agent-runs/readiness')).json();expect(ready.data.online).toBe(true);expect(ready.data.liveModelsEnabled).toBe(false);expect(ready.data.profiles).toHaveLength(22)
@@ -96,6 +101,7 @@ test('FIXTURE按节点策略默认自动选人、排除主责、清空与恢复�
  await page.goto(`/runs?projectId=${projectId}&node=${node.id}`)
  await expect(page.getByRole('combobox',{name:'节点',exact:true})).toHaveValue(node.id)
  await expectPrimaryExcluded(page,node,catalog,expected)
+ await openAdvancedOptions(page)
 
  const first=expected[0]
  const extra=catalog.agents.find(agent=>agent.id!==node.agentRole&&!expected.includes(agent.id))!.id

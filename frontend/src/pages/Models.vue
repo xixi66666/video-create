@@ -8,20 +8,38 @@ import ModelDefaultSelect from '../components/ModelDefaultSelect.vue'
 import MimoSpeechTest from '../components/MimoSpeechTest.vue'
 
 const store=useWorkbench()
+const TTS='TTS'
+const tab=ref<'LLM'|'TTS'>('LLM'),dialogMode=ref<'LLM'|'TTS'>('LLM')
 const open=ref(false),query=ref(''),capFilter=ref(''),editing=ref('')
 const params=ref('{\n  "temperature": 0.6\n}')
-const blank=()=>({id:uid('model'),name:'',provider:'',protocol:'CHAT_COMPLETIONS_COMPATIBLE',baseUrl:'',remoteModelId:'',credentialRef:'CREATOR_MODEL_KEY',capabilities:['TEXT_REASONING'],parameters:{},enabled:false,verified:false})
+const blank=(mode:'LLM'|'TTS'='LLM')=>({id:uid('model'),name:'',provider:'',protocol:'CHAT_COMPLETIONS_COMPATIBLE',baseUrl:'',remoteModelId:'',credentialRef:'CREATOR_MODEL_KEY',capabilities:[mode==='TTS'?TTS:'TEXT_REASONING'],parameters:{},enabled:false,verified:false})
 const form=reactive<Model>(blank())
 const protocols=['CHAT_COMPLETIONS_COMPATIBLE','RESPONSES','ANTHROPIC_MESSAGES','GEMINI_GENERATE_CONTENT','CUSTOM_HTTP','LOCAL_GATEWAY']
-const filtered=computed(()=>store.state.models.filter(m=>(m.name+m.provider+m.remoteModelId).toLowerCase().includes(query.value.toLowerCase())&&(!capFilter.value||m.capabilities.includes(capFilter.value))))
+const isTts=(model:Model)=>model.capabilities.includes(TTS)
+const llmModels=computed(()=>store.state.models.filter(model=>!isTts(model)))
+const ttsModels=computed(()=>store.state.models.filter(isTts))
+const currentModels=computed(()=>tab.value==='TTS'?ttsModels.value:llmModels.value)
+const llmCapabilities=computed(()=>store.catalog.capabilities.filter(c=>c.id!==TTS))
+const capabilityOptions=computed(()=>store.catalog.capabilities.filter(c=>dialogMode.value==='TTS'?c.id===TTS:c.id!==TTS))
+const filtered=computed(()=>currentModels.value.filter(m=>(m.name+m.provider+m.remoteModelId).toLowerCase().includes(query.value.toLowerCase())&&(tab.value==='TTS'||!capFilter.value||m.capabilities.includes(capFilter.value))))
 const providerCount=computed(()=>new Set(store.state.models.map(model=>model.provider.trim()).filter(Boolean)).size)
-const filterActive=computed(()=>!!query.value.trim()||!!capFilter.value)
+const filterActive=computed(()=>!!query.value.trim()||(tab.value==='LLM'&&!!capFilter.value))
 
 function capabilityName(id:string){return store.catalog.capabilities.find(item=>item.id===id)?.name??id}
 function capabilitySummary(model:Model){return model.capabilities.map(capabilityName).join('、')}
 function clearFilters(){query.value='';capFilter.value=''}
+function switchTab(next:'LLM'|'TTS'){if(tab.value===next)return;tab.value=next;query.value='';capFilter.value=''}
 
-function edit(m?:Model){Object.assign(form,m?JSON.parse(JSON.stringify(m)):blank());editing.value=m?.id??'';params.value=JSON.stringify(form.parameters??{},null,2);open.value=true}
+function edit(m?:Model){
+ const mode:'LLM'|'TTS'=m?(isTts(m)?'TTS':'LLM'):tab.value
+ dialogMode.value=mode
+ const source=m?JSON.parse(JSON.stringify(m)):blank(mode)
+ if(mode==='TTS')source.capabilities=[TTS]
+ Object.assign(form,source)
+ editing.value=m?.id??''
+ params.value=JSON.stringify(form.parameters??{},null,2)
+ open.value=true
+}
 async function save(){
  try{
   const parameters=JSON.parse(params.value)
@@ -38,44 +56,58 @@ async function save(){
    <h1>你的模型团队<span class="heading-dot">.</span></h1>
    <p>一个工作台，连接不同服务商。让合适的模型，做擅长的事。</p>
   </div>
-  <button class="btn primary model-register-btn" @click="edit()"><Icon name="Plus" :size="16"/>登记模型</button>
+  <button class="btn primary model-register-btn" @click="edit()"><Icon name="Plus" :size="16"/>{{tab==='TTS'?'登记 TTS 模型':'登记模型'}}</button>
+ </div>
+ <div class="model-tabs" role="tablist" aria-label="模型类型">
+  <button type="button" role="tab" :aria-selected="tab==='LLM'" :class="['model-tab',{active:tab==='LLM'}]" @click="switchTab('LLM')"><Icon name="Boxes" :size="16"/>大模型<span class="model-tab-count">{{llmModels.length}}</span></button>
+  <button type="button" role="tab" :aria-selected="tab==='TTS'" :class="['model-tab',{active:tab==='TTS'}]" @click="switchTab('TTS')"><Icon name="AudioLines" :size="16"/>TTS 语音合成<span class="model-tab-count">{{ttsModels.length}}</span></button>
  </div>
  <div class="model-summary-strip">
-  <span><Icon name="Boxes" :size="15"/><b>{{store.state.models.length}}</b> 个已登记模型</span>
+  <span><Icon name="Boxes" :size="15"/><b>{{llmModels.length}}</b> 个大模型</span>
+  <span><Icon name="AudioLines" :size="15"/><b>{{ttsModels.length}}</b> 个 TTS 模型</span>
   <span><Icon name="Shapes" :size="15"/><b>{{store.catalog.capabilities.length}}</b> 类可选能力</span>
   <span><Icon name="GitBranch" :size="15"/><b>4</b> 级配置继承</span>
   <span v-if="providerCount"><Icon name="Plug" :size="15"/><b>{{providerCount}}</b> 个服务商</span>
   <span class="muted model-summary-note">登记不等于已连接；真实调用需显式授权并核验</span>
  </div>
  <div class="filter-bar model-filter-bar">
-  <div class="inline-search wide model-search"><Icon name="Search" :size="16"/><input v-model="query" placeholder="搜索模型、服务商或模型 ID" aria-label="搜索模型"></div>
-  <select v-model="capFilter" class="filter-select model-cap-filter" aria-label="按能力筛选"><option value="">全部模型能力</option><option v-for="c in store.catalog.capabilities" :key="c.id" :value="c.id">{{c.name}}</option></select>
+  <div class="inline-search wide model-search"><Icon name="Search" :size="16"/><input v-model="query" :placeholder="tab==='TTS'?'搜索 TTS 模型、服务商或模型 ID':'搜索大模型、服务商或模型 ID'" aria-label="搜索模型"></div>
+  <select v-if="tab==='LLM'" v-model="capFilter" class="filter-select model-cap-filter" aria-label="按能力筛选"><option value="">全部模型能力</option><option v-for="c in llmCapabilities" :key="c.id" :value="c.id">{{c.name}}</option></select>
   <button v-if="filterActive" type="button" class="btn model-clear-filter" @click="clearFilters"><Icon name="RotateCcw" :size="14"/>清空筛选</button>
  </div>
  <div class="model-table" v-if="filtered.length">
   <div class="model-table-header"><span>模型 / 服务商</span><span>能力</span><span>协议与状态</span><span/></div>
   <div v-for="m in filtered" :key="m.id" class="model-table-row">
-   <div class="model-name-cell"><span class="model-avatar" aria-hidden="true"><Icon name="Boxes" :size="20"/></span><div><b>{{m.name}}</b><small>{{m.provider||'自定义服务商'}} · {{m.remoteModelId}}</small></div></div>
+   <div class="model-name-cell"><span class="model-avatar" aria-hidden="true"><Icon :name="tab==='TTS'?'AudioLines':'Boxes'" :size="20"/></span><div><b>{{m.name}}</b><small>{{m.provider||'自定义服务商'}} · {{m.remoteModelId}}</small></div></div>
    <div class="capability-tags" :title="capabilitySummary(m)"><span v-for="c in m.capabilities.slice(0,3)" :key="c">{{capabilityName(c)}}</span><span v-if="m.capabilities.length>3" class="capability-more">+{{m.capabilities.length-3}}</span><span v-if="!m.capabilities.length" class="capability-more">未声明能力</span></div>
    <div class="model-protocol"><small class="protocol-label">{{m.protocol}}</small><span class="badge neutral model-status-badge">待接入验证</span></div>
    <button class="icon-btn model-edit-btn" :aria-label="'编辑'+m.name" @click="edit(m)"><Icon name="Pencil" :size="16"/></button>
   </div>
  </div>
  <div v-else class="empty-state model-empty">
-  <span class="empty-orbit" aria-hidden="true"><Icon name="Boxes" :size="32"/></span>
-  <h2>{{query||capFilter?'没有匹配的模型':'把你的第一个模型，带进工作台'}}</h2>
-  <p v-if="query||capFilter">当前搜索或能力筛选下没有结果，清空筛选后再试，或登记新的模型档案。</p>
+  <span class="empty-orbit" aria-hidden="true"><Icon :name="tab==='TTS'?'AudioLines':'Boxes'" :size="32"/></span>
+  <h2>{{filterActive?'没有匹配的模型':tab==='TTS'?'登记你的第一个 TTS 模型':'把你的第一个模型，带进工作台'}}</h2>
+  <p v-if="filterActive">当前搜索或能力筛选下没有结果，清空筛选后再试，或登记新的模型档案。</p>
+  <p v-else-if="tab==='TTS'">TTS 模型单独管理、单独绑定，不会与大模型混用默认。<br>支持自定义服务地址、真实模型 ID、协议和参数预设。</p>
   <p v-else>支持自定义服务地址、真实模型 ID、协议、能力和参数预设。<br>真实密钥由后端环境变量提供，不写入浏览器配置。</p>
   <button v-if="filterActive" type="button" class="btn primary" @click="clearFilters"><Icon name="RotateCcw" :size="15"/>清空筛选</button>
-  <button v-else type="button" class="btn primary" @click="edit()"><Icon name="Plus" :size="16"/>登记一个模型</button>
+  <button v-else type="button" class="btn primary" @click="edit()"><Icon name="Plus" :size="16"/>{{tab==='TTS'?'登记 TTS 模型':'登记一个模型'}}</button>
  </div>
- <MimoSpeechTest/>
- <section class="bindings-section" aria-labelledby="bindings-title">
-  <div class="global-default-panel"><ModelDefaultSelect scope="GLOBAL" label="全局默认模型"/><p>下方能力默认可覆盖全局模型。不支持的能力需要另选模型，未配置时不会强行使用语言模型执行 TTS 或视频生成。</p></div>
-  <div class="section-heading bindings-heading"><div><h2 id="bindings-title">全局能力默认</h2><p>节点覆盖 → 项目覆盖 → Agent 默认 → 全局默认。</p></div><span class="bindings-icon" aria-hidden="true"><Icon name="GitBranch" :size="18"/></span></div>
-  <div class="binding-grid"><label v-for="cap in store.catalog.capabilities.map(c=>c.id)" :key="cap"><span>{{capabilityName(cap)}}</span><select :value="store.state.globalBindings[cap]??''" @change="store.command({type:'SET_BINDING',payload:{scope:'GLOBAL',capability:cap,modelId:($event.target as HTMLSelectElement).value}},'全局默认已保存')"><option value="">继承全局模型（需支持此能力）</option><option v-for="m in store.state.models.filter(m=>m.capabilities.includes(cap))" :key="m.id" :value="m.id">{{m.name}}</option></select></label></div>
- </section>
- <Dialog :open="open" :title="editing?'编辑模型档案':'登记你的模型'" wide @close="open=false">
+ <template v-if="tab==='LLM'">
+  <section class="bindings-section" aria-labelledby="bindings-title">
+   <div class="global-default-panel"><ModelDefaultSelect scope="GLOBAL" label="全局默认模型"/><p>下方能力默认可覆盖全局模型。TTS 语音合成在单独的 TTS 页签中配置，不会混用大模型默认。</p></div>
+   <div class="section-heading bindings-heading"><div><h2 id="bindings-title">全局能力默认</h2><p>节点覆盖 → 项目覆盖 → Agent 默认 → 全局默认。</p></div><span class="bindings-icon" aria-hidden="true"><Icon name="GitBranch" :size="18"/></span></div>
+   <div class="binding-grid"><label v-for="cap in llmCapabilities.map(c=>c.id)" :key="cap"><span>{{capabilityName(cap)}}</span><select :value="store.state.globalBindings[cap]??''" @change="store.command({type:'SET_BINDING',payload:{scope:'GLOBAL',capability:cap,modelId:($event.target as HTMLSelectElement).value}},'全局默认已保存')"><option value="">继承全局模型（需支持此能力）</option><option v-for="m in store.state.models.filter(m=>m.capabilities.includes(cap))" :key="m.id" :value="m.id">{{m.name}}</option></select></label></div>
+  </section>
+ </template>
+ <template v-else>
+  <section class="bindings-section" aria-labelledby="tts-bindings-title">
+   <div class="section-heading bindings-heading"><div><h2 id="tts-bindings-title">TTS 默认模型</h2><p>语音合成单独绑定 TTS 模型，不继承大模型的全局默认。</p></div><span class="bindings-icon" aria-hidden="true"><Icon name="AudioLines" :size="18"/></span></div>
+   <div class="binding-grid"><label><span>{{capabilityName('TTS')}}</span><select :value="store.state.globalBindings['TTS']??''" @change="store.command({type:'SET_BINDING',payload:{scope:'GLOBAL',capability:'TTS',modelId:($event.target as HTMLSelectElement).value}},'TTS 默认模型已保存')"><option value="">未指定 TTS 模型</option><option v-for="m in ttsModels" :key="m.id" :value="m.id">{{m.name}}</option></select></label></div>
+  </section>
+  <MimoSpeechTest/>
+ </template>
+ <Dialog :open="open" :title="editing?(dialogMode==='TTS'?'编辑 TTS 模型档案':'编辑模型档案'):(dialogMode==='TTS'?'登记 TTS 模型':'登记你的模型')" wide @close="open=false">
   <form class="form-stack model-form" @submit.prevent="save">
    <div class="form-row">
     <label>显示名称<input v-model="form.name" required placeholder="例如：我的写作模型" maxlength="80"></label>
@@ -87,7 +119,7 @@ async function save(){
    </div>
    <label>服务地址<input v-model="form.baseUrl" type="url" required placeholder="https://your-provider.example/v1"></label>
    <label>认证环境变量名称<input v-model="form.credentialRef" required pattern="[A-Z][A-Z0-9_]*" placeholder="CREATOR_MODEL_KEY"><small>这里只填变量名，请勿粘贴 API Key。真实运行时由运行服务读取凭据并向模型服务商认证。</small></label>
-   <fieldset class="capability-picker"><legend>模型能力</legend><div class="capability-grid"><label v-for="c in store.catalog.capabilities" :key="c.id" class="checkbox-label capability-option"><input type="checkbox" :value="c.id" v-model="form.capabilities"><span>{{c.name}}</span></label></div></fieldset>
+   <fieldset class="capability-picker"><legend>{{dialogMode==='TTS'?'TTS 能力':'模型能力'}}</legend><div class="capability-grid"><label v-for="c in capabilityOptions" :key="c.id" class="checkbox-label capability-option"><input type="checkbox" :value="c.id" v-model="form.capabilities"><span>{{c.name}}</span></label></div><small v-if="dialogMode==='TTS'" class="capability-note">TTS 模型只在「TTS 语音合成」页签中管理和绑定，不会作为大模型默认。</small></fieldset>
    <label>参数预设（JSON）<textarea class="code-input" v-model="params" rows="5" spellcheck="false"/><small>真实调用前需按模型协议核对参数映射；当前仅保存档案。</small></label>
    <div class="dialog-actions model-form-actions">
     <button type="button" class="btn danger-text model-delete-btn" v-if="editing" @click="store.command({type:'DELETE_MODEL',payload:{id:editing}},'模型档案已移除，相关绑定已清理').then(ok=>{if(ok)open=false})"><Icon name="Trash2" :size="15"/>移除档案</button>
@@ -113,6 +145,13 @@ async function save(){
 .models-page .btn:disabled{opacity:.48;cursor:not-allowed;box-shadow:none}
 .models-page .btn:focus-visible{outline:2px solid var(--m-accent);outline-offset:2px}
 .model-register-btn{flex:none;min-height:42px;padding:0 17px}
+.model-tabs{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:100%;margin:0 0 14px;padding:4px;border:1px solid var(--m-line);border-radius:12px;background:#F4F6FA;box-sizing:border-box}
+.model-tab{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 14px;border:1px solid transparent;border-radius:9px;background:transparent;color:#56627B;font:inherit;font-size:14px;font-weight:600;line-height:1.3;white-space:nowrap;cursor:pointer;transition:background .15s,border-color .15s,color .15s,box-shadow .15s}
+.model-tab:hover{color:var(--m-ink)}
+.model-tab.active{border-color:#D9D5FA;background:#fff;color:var(--m-accent);box-shadow:0 1px 2px rgba(24,33,61,.06)}
+.model-tab:focus-visible{outline:2px solid var(--m-accent);outline-offset:1px}
+.model-tab-count{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#E7EAF2;color:#5A6680;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.model-tab.active .model-tab-count{background:var(--m-soft);color:#423BA3}
 .model-summary-strip{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;min-width:0;margin:0 0 14px;font-size:13px;line-height:1.6;color:#5B6780}
 .model-summary-strip>span{display:inline-flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
 .model-summary-strip>span>svg{color:var(--m-accent)}
@@ -181,6 +220,7 @@ async function save(){
 .model-form .capability-option:has(input:checked){border-color:#C5BFF6;background:#F5F4FF}
 .model-form .capability-option input{width:17px;height:17px;min-height:17px;margin:1px 0 0!important;flex:none;accent-color:var(--mp-accent)}
 .model-form .capability-option span{min-width:0;overflow-wrap:anywhere}
+.model-form .capability-note{display:block;margin:8px 2px 0;font-size:12px;font-weight:400;line-height:1.7;color:var(--mp-muted);overflow-wrap:anywhere}
 .model-form-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding-top:2px}
 .model-form-actions .btn{flex:0 1 auto;min-height:42px;padding:0 16px}
 .model-form-actions .model-delete-btn{margin-right:auto;border-color:#F0D2C8;color:#963A29}
@@ -203,6 +243,8 @@ async function save(){
 @media(max-width:700px){
  .models-page .page-heading{align-items:stretch;flex-direction:column;gap:12px}
  .model-register-btn{width:100%;min-height:44px}
+ .model-tabs{display:flex;width:100%}
+ .model-tab{flex:1 1 0;justify-content:center;min-height:44px;padding:0 10px}
  .model-summary-strip{gap:8px 14px}
  .model-summary-strip .model-summary-note{margin-left:0;flex:1 1 100%}
  .model-filter-bar{align-items:stretch;flex-direction:column}
@@ -229,6 +271,6 @@ async function save(){
  .bindings-heading h2{font-size:17px}
 }
 @media(prefers-reduced-motion:reduce){
- .models-page .btn,.model-table-row,.models-page .model-edit-btn,.model-filter-bar .model-search,.binding-grid select,.model-form input,.model-form select,.model-form textarea,.model-form .capability-option{transition:none}
+ .models-page .btn,.model-tab,.model-table-row,.models-page .model-edit-btn,.model-filter-bar .model-search,.binding-grid select,.model-form input,.model-form select,.model-form textarea,.model-form .capability-option{transition:none}
 }
 </style>

@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-08",
+  "checkedAt": "2026-12-21",
   "huobao": {
     "project": "chatfire-AI/huobao-drama",
     "release": "v5.0.5",
@@ -29,7 +29,22 @@
     "trialImage": "cgwire/cgwire:1.0.83-1.1.8-01",
     "trialImageDigest": "sha256:704556ddafd20e5728ab622ca915cac7667b95e4d2bff6dab3a07e60faa3d62d",
     "license": "AGPL-3.0",
-    "dependencies": ["PostgreSQL", "Redis", "FFmpeg"],
+    "dependencies": [
+      "PostgreSQL",
+      "Redis",
+      "FFmpeg"
+    ],
     "notes": "cgwire/kitsu-docker 镜像带演示账号和邮件捕获，只能隔离联调；正式自托管按 Zou/Kitsu 官方部署文档，使用已安装的服务。"
+  },
+  "remotion": {
+    "project": "remotion-dev/remotion",
+    "release": "v4.0.550",
+    "packages": {
+      "remotion": "4.0.550",
+      "@remotion/cli": "4.0.550"
+    },
+    "node": ">=22.6.0",
+    "license": "Remotion License（按团队规模与商业用途核对官方条款）",
+    "notes": "模板源码与锁文件在 integrations/remotion；node_modules、浏览器缓存与渲染产物不提交仓库。"
   }
 }

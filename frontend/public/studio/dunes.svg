@@ -1,0 +1,237 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360" role="img" aria-label="金色沙丘与巨大弯月：暮色沙海中的驼队剪影、层叠沙脊与暖金星夜">
+<defs>
+  <linearGradient id="skyG" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#1a0d32"/>
+    <stop offset=".2" stop-color="#2d1440"/>
+    <stop offset=".4" stop-color="#512343"/>
+    <stop offset=".56" stop-color="#853546"/>
+    <stop offset=".7" stop-color="#b85442"/>
+    <stop offset=".82" stop-color="#df7f48"/>
+    <stop offset=".92" stop-color="#f3ad5d"/>
+    <stop offset="1" stop-color="#f9c97c"/>
+  </linearGradient>
+  <radialGradient id="moonHalo" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#ffe3a6" stop-opacity=".6"/>
+    <stop offset=".34" stop-color="#ffc477" stop-opacity=".3"/>
+    <stop offset=".68" stop-color="#f09455" stop-opacity=".12"/>
+    <stop offset="1" stop-color="#f09455" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="moonG" cx=".34" cy=".68" r=".86">
+    <stop offset="0" stop-color="#fff9dc"/>
+    <stop offset=".36" stop-color="#ffe5a2"/>
+    <stop offset=".72" stop-color="#f7bc70"/>
+    <stop offset="1" stop-color="#dc8a4c"/>
+  </radialGradient>
+  <mask id="moonMask" maskUnits="userSpaceOnUse" x="0" y="0" width="640" height="360">
+    <rect width="640" height="360" fill="#fff"/>
+    <circle cx="500" cy="90" r="57" fill="#000"/>
+  </mask>
+  <linearGradient id="duneFar" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#f6c57c"/>
+    <stop offset=".42" stop-color="#e7a05c"/>
+    <stop offset="1" stop-color="#ca7a47"/>
+  </linearGradient>
+  <linearGradient id="duneMid" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#f0b065"/>
+    <stop offset=".4" stop-color="#d1884f"/>
+    <stop offset="1" stop-color="#a75b3f"/>
+  </linearGradient>
+  <linearGradient id="duneMain" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#e7a25d"/>
+    <stop offset=".46" stop-color="#c47a4a"/>
+    <stop offset="1" stop-color="#8e4a3a"/>
+  </linearGradient>
+  <linearGradient id="duneFront" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#8f4a3b"/>
+    <stop offset=".48" stop-color="#5f2a36"/>
+    <stop offset="1" stop-color="#34182a"/>
+  </linearGradient>
+  <linearGradient id="duneNear" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#3f1c2e"/>
+    <stop offset="1" stop-color="#1e0d20"/>
+  </linearGradient>
+  <radialGradient id="horizonGlow" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#ffd58c" stop-opacity=".52"/>
+    <stop offset=".5" stop-color="#f7a75d" stop-opacity=".2"/>
+    <stop offset="1" stop-color="#f7a75d" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="vig" cx=".5" cy=".46" r=".76">
+    <stop offset=".52" stop-color="#160718" stop-opacity="0"/>
+    <stop offset=".84" stop-color="#160718" stop-opacity=".32"/>
+    <stop offset="1" stop-color="#160718" stop-opacity=".72"/>
+  </radialGradient>
+  <filter id="blur2" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="2"/></filter>
+  <filter id="blur6" x="-45%" y="-45%" width="190%" height="190%"><feGaussianBlur stdDeviation="6"/></filter>
+  <filter id="grain" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency=".88" numOctaves="2" seed="71" stitchTiles="stitch"/>
+    <feColorMatrix type="saturate" values="0"/>
+  </filter>
+  <g id="camel">
+    <path d="M-20 -17 C-19 -24 -12 -26 -8 -22 C-5 -31 0 -35 5 -31 C9 -28 9 -23 8 -20 C11 -20 13 -23 14 -28 L15 -34 C15 -38 18 -40 21 -38 C24 -36 23 -33 21 -32 L19 -27 C19 -20 16 -15 12 -14 C6 -10 -2 -9 -9 -11 C-15 -11 -19 -13 -20 -17 Z"/>
+    <path d="M-16 -15 L-18 -1 L-15 -1 L-12 -14 Z"/>
+    <path d="M-9 -14 L-9 -1 L-6 -1 L-5 -13 Z"/>
+    <path d="M4 -14 L5 -1 L8 -1 L8 -13 Z"/>
+    <path d="M10 -13 L11 -1 L14 -1 L13 -14 Z"/>
+    <path d="M-20 -18 C-25 -20 -27 -15 -24 -10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M-7 -27 C-3 -32 2 -33 6 -29" fill="none" stroke="#ffcf8a" stroke-width="1.1" opacity=".48" stroke-linecap="round"/>
+    <path d="M15 -33 C17 -36 19 -37 21 -35" fill="none" stroke="#ffcf8a" stroke-width="1" opacity=".42" stroke-linecap="round"/>
+  </g>
+</defs>
+
+<!-- 暮色天空与星点 -->
+<rect width="640" height="360" fill="url(#skyG)"/>
+<g fill="#ffe8c4">
+  <circle cx="34" cy="28" r=".9" opacity=".7"/>
+  <circle cx="78" cy="60" r=".6" opacity=".45"/>
+  <circle cx="126" cy="22" r=".8" opacity=".6"/>
+  <circle cx="172" cy="48" r=".5" opacity=".4"/>
+  <circle cx="214" cy="18" r=".8" opacity=".55"/>
+  <circle cx="262" cy="44" r=".6" opacity=".45"/>
+  <circle cx="302" cy="26" r=".7" opacity=".5"/>
+  <circle cx="344" cy="58" r=".5" opacity=".35"/>
+  <circle cx="386" cy="22" r=".7" opacity=".45"/>
+  <circle cx="438" cy="34" r=".5" opacity=".35"/>
+  <circle cx="588" cy="26" r=".8" opacity=".55"/>
+  <circle cx="614" cy="64" r=".6" opacity=".42"/>
+  <circle cx="48" cy="88" r=".6" opacity=".4"/>
+  <circle cx="140" cy="102" r=".5" opacity=".35"/>
+  <circle cx="230" cy="86" r=".6" opacity=".4"/>
+</g>
+<path d="M110 64 l1.2 4.4 4.4 1.2 -4.4 1.2 -1.2 4.4 -1.2 -4.4 -4.4 -1.2 4.4 -1.2z" fill="#fff0cf" opacity=".82"/>
+<path d="M556 82 l1 3.6 3.6 1 -3.6 1 -1 3.6 -1 -3.6 -3.6 -1 3.6 -1z" fill="#ffe6bd" opacity=".7"/>
+<path d="M64 100 L106 76" fill="none" stroke="#ffe4b4" stroke-width="1.2" opacity=".36" stroke-linecap="round"/>
+<circle cx="106" cy="76" r="1.4" fill="#fff2d4" opacity=".7"/>
+
+<!-- 巨大弯月与夜云 -->
+<ellipse cx="468" cy="106" rx="148" ry="124" fill="url(#moonHalo)"/>
+<circle cx="474" cy="106" r="82" fill="none" stroke="#f8cf95" stroke-width="1" opacity=".22" stroke-dasharray="2 8"/>
+<g mask="url(#moonMask)">
+  <circle cx="474" cy="106" r="66" fill="url(#moonG)"/>
+  <g fill="#d18a4e" opacity=".22">
+    <ellipse cx="434" cy="130" rx="13" ry="9"/>
+    <ellipse cx="452" cy="148" rx="9" ry="6"/>
+    <ellipse cx="426" cy="106" rx="6" ry="5"/>
+    <ellipse cx="448" cy="112" rx="4.5" ry="4"/>
+  </g>
+  <ellipse cx="458" cy="142" rx="34" ry="20" fill="#f3ae68" opacity=".28" filter="url(#blur6)"/>
+</g>
+<path d="M420 136 C436 122 454 118 470 122" fill="none" stroke="#fff4d2" stroke-width="2" opacity=".5" stroke-linecap="round"/>
+<g filter="url(#blur2)">
+  <ellipse cx="516" cy="152" rx="128" ry="5" fill="#4c1c3c" opacity=".62"/>
+  <ellipse cx="472" cy="128" rx="78" ry="3.4" fill="#5a2142" opacity=".5"/>
+  <ellipse cx="590" cy="130" rx="66" ry="4" fill="#6b2844" opacity=".46"/>
+  <ellipse cx="282" cy="158" rx="126" ry="5" fill="#7a2f44" opacity=".5"/>
+  <ellipse cx="112" cy="150" rx="92" ry="4" fill="#662745" opacity=".42"/>
+</g>
+<g fill="none" stroke-linecap="round">
+  <path d="M400 154 C446 158 504 156 548 150" stroke="#ffc27a" stroke-width="1.3" opacity=".38"/>
+  <path d="M180 162 C232 166 286 164 330 160" stroke="#ffb36f" stroke-width="1.2" opacity=".3"/>
+</g>
+<g fill="none" stroke="#2c1230" stroke-width="1.4" opacity=".55" stroke-linecap="round">
+  <path d="M102 112 q5 -5 10 0 q5 -5 10 0"/>
+  <path d="M128 98 q4 -4 8 0 q4 -4 8 0"/>
+  <path d="M336 112 q4 -4 8 0 q4 -4 8 0"/>
+</g>
+
+<!-- 远处台地与地平线光 -->
+<path d="M0 196 V186 L24 182 L42 185 L58 179 L84 184 L106 191 L130 196 Z" fill="#6e3042" opacity=".82"/>
+<path d="M560 196 L590 186 L612 182 L640 186 L640 196 Z" fill="#6e3042" opacity=".7"/>
+<ellipse cx="316" cy="200" rx="310" ry="46" fill="url(#horizonGlow)"/>
+
+<!-- 远层沙丘 -->
+<path d="M0 198 C70 188 128 192 190 182 C252 172 306 180 368 170 C430 160 486 164 542 156 C578 151 612 152 640 146 L640 238 L0 238 Z" fill="url(#duneFar)"/>
+<path d="M0 198 C70 188 128 192 190 182 C252 172 306 180 368 170 C430 160 486 164 542 156 C578 151 612 152 640 146" fill="none" stroke="#ffe3ae" stroke-width="1.4" opacity=".5"/>
+
+<!-- 中景沙丘 -->
+<path d="M0 232 C70 214 140 202 212 210 C280 218 332 202 396 196 C460 190 520 200 578 188 C602 183 622 184 640 182 L640 282 L0 282 Z" fill="url(#duneMid)"/>
+<path d="M0 232 C70 214 140 202 212 210 C280 218 332 202 396 196 C460 190 520 200 578 188 C602 183 622 184 640 182" fill="none" stroke="#ffd798" stroke-width="1.5" opacity=".58"/>
+<g fill="none" stroke-linecap="round">
+  <path d="M44 248 C104 234 164 232 218 240" stroke="#ffe0a6" stroke-width="1.2" opacity=".32"/>
+  <path d="M250 244 C312 234 364 222 422 222" stroke="#ffe0a6" stroke-width="1.2" opacity=".3"/>
+  <path d="M456 232 C512 222 562 218 612 214" stroke="#ffe0a6" stroke-width="1.2" opacity=".28"/>
+  <path d="M120 260 C190 248 262 250 326 258" stroke="#8b4438" stroke-width="1.6" opacity=".34"/>
+  <path d="M372 252 C434 240 496 238 554 232" stroke="#8b4438" stroke-width="1.6" opacity=".32"/>
+</g>
+<path d="M42 214 C112 200 182 206 246 200" fill="none" stroke="#ffe7bb" stroke-width="3.4" opacity=".26" stroke-linecap="round" filter="url(#blur2)"/>
+
+<!-- 驼队所在主沙脊 -->
+<path d="M0 252 C80 232 152 220 226 216 C300 212 356 216 424 208 C486 200 538 202 586 194 C606 190 624 192 640 188 L640 310 L0 310 Z" fill="url(#duneMain)"/>
+<path d="M0 252 C80 232 152 220 226 216 C300 212 356 216 424 208 C486 200 538 202 586 194 C606 190 624 192 640 188" fill="none" stroke="#ffdf9e" stroke-width="1.6" opacity=".62"/>
+<g fill="none" stroke-linecap="round">
+  <path d="M70 270 C132 256 192 252 248 254" stroke="#ffdb9a" stroke-width="1.2" opacity=".3"/>
+  <path d="M296 254 C354 246 408 240 462 236" stroke="#ffdb9a" stroke-width="1.2" opacity=".28"/>
+  <path d="M500 236 C546 226 590 222 628 218" stroke="#ffdb9a" stroke-width="1.2" opacity=".26"/>
+  <path d="M22 284 C92 268 162 264 230 270" stroke="#6e3336" stroke-width="1.8" opacity=".32"/>
+  <path d="M282 276 C348 264 414 258 478 256" stroke="#6e3336" stroke-width="1.8" opacity=".3"/>
+  <path d="M518 250 C560 244 600 240 634 238" stroke="#6e3336" stroke-width="1.5" opacity=".28"/>
+</g>
+
+<!-- 驼队与牵驼人 -->
+<g fill="#2a1426">
+  <ellipse cx="244" cy="217" rx="14" ry="2.2" opacity=".4"/>
+  <use href="#camel" transform="translate(230 216) scale(.64)"/>
+  <ellipse cx="294" cy="215" rx="15" ry="2.3" opacity=".42"/>
+  <use href="#camel" transform="translate(280 214) scale(.7)"/>
+  <ellipse cx="350" cy="215" rx="14.4" ry="2.2" opacity=".42"/>
+  <use href="#camel" transform="translate(336 214) scale(.66)"/>
+  <ellipse cx="399" cy="213" rx="13" ry="2" opacity=".4"/>
+  <use href="#camel" transform="translate(386 212) scale(.6)"/>
+  <ellipse cx="441" cy="209" rx="11.6" ry="1.8" opacity=".38"/>
+  <use href="#camel" transform="translate(430 208) scale(.54)"/>
+  <ellipse cx="470" cy="204" rx="13" ry="2" opacity=".38"/>
+  <g transform="translate(466 203) scale(.86)">
+    <circle cx="0" cy="-36" r="3.6"/>
+    <path d="M-5 -38 C-4 -43 3 -44 5 -39 C6 -36 3 -34 0 -34 C-2 -34 -4 -35 -5 -38 Z"/>
+    <path d="M-4 -33 C-7 -26 -7 -15 -5 -4 L-1 -3 L0 -14 L2 -3 L6 -4 C8 -14 7 -25 4 -33 Z"/>
+    <path d="M3 -27 C8 -24 11 -20 13 -16" fill="none" stroke="#2a1426" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M14 -42 L15 0" fill="none" stroke="#2a1426" stroke-width="1.5" stroke-linecap="round"/>
+  </g>
+</g>
+<g fill="none" stroke="#f4c082" stroke-width=".85" opacity=".68" stroke-linecap="round">
+  <path d="M245 194 Q270 201 297 190"/>
+  <path d="M297 190 Q324 198 352 192"/>
+  <path d="M352 192 Q376 198 400 192"/>
+  <path d="M400 192 Q422 198 443 190"/>
+  <path d="M443 190 Q460 196 479 185"/>
+</g>
+<g fill="#2a1426" opacity=".5">
+  <circle cx="212" cy="220" r="1"/>
+  <circle cx="202" cy="224" r=".8"/>
+  <circle cx="262" cy="218" r=".9"/>
+  <circle cx="318" cy="217" r=".8"/>
+  <circle cx="368" cy="215" r=".8"/>
+  <circle cx="414" cy="212" r=".7"/>
+  <circle cx="452" cy="209" r=".7"/>
+  <circle cx="490" cy="205" r=".8"/>
+  <circle cx="498" cy="209" r=".6"/>
+</g>
+
+<!-- 前景沙丘 -->
+<path d="M0 360 V292 C84 268 180 270 262 294 C338 316 404 332 482 330 C552 328 600 316 640 304 V360 Z" fill="url(#duneFront)"/>
+<path d="M0 292 C84 268 180 270 262 294 C338 316 404 332 482 330 C552 328 600 316 640 304" fill="none" stroke="#f2b06c" stroke-width="1.5" opacity=".42"/>
+<path d="M0 360 V326 C62 308 134 310 200 326 C248 337 286 348 320 360 Z" fill="url(#duneNear)"/>
+<path d="M0 326 C62 308 134 310 200 326 C248 337 286 348 320 360" fill="none" stroke="#e39a5f" stroke-width="1.3" opacity=".32"/>
+<g fill="none" stroke-linecap="round">
+  <path d="M18 318 C96 294 186 298 252 316 C320 334 388 344 460 338" stroke="#f0ad6d" stroke-width="1.3" opacity=".3"/>
+  <path d="M46 332 C120 312 202 318 266 334 C322 348 372 350 418 346" stroke="#2a1124" stroke-width="2.2" opacity=".7"/>
+  <path d="M334 346 C398 350 452 338 506 320" stroke="#e5a063" stroke-width="1.4" opacity=".3"/>
+  <path d="M432 348 C500 342 566 324 624 306" stroke="#f0b170" stroke-width="1.4" opacity=".28"/>
+  <path d="M0 344 C40 336 78 336 112 344" stroke="#180a1c" stroke-width="2" opacity=".55"/>
+</g>
+<path d="M18 304 C92 284 178 284 246 302" fill="none" stroke="#ffd596" stroke-width="3.8" opacity=".2" stroke-linecap="round" filter="url(#blur2)"/>
+<g fill="none" stroke="#241021" stroke-linecap="round">
+  <path d="M54 336 C50 326 46 320 42 316 M56 336 C56 325 57 319 58 313 M58 336 C63 327 68 321 72 318" stroke-width="1.6" opacity=".75"/>
+  <path d="M588 322 C584 313 581 308 578 304 M590 322 C590 312 591 307 592 302 M592 322 C597 314 601 310 605 307" stroke-width="1.5" opacity=".68"/>
+</g>
+<g fill="#ffdfa8" opacity=".28">
+  <circle cx="150" cy="270" r=".9"/>
+  <circle cx="210" cy="258" r=".7"/>
+  <circle cx="350" cy="262" r=".8"/>
+  <circle cx="520" cy="270" r=".9"/>
+  <circle cx="602" cy="286" r=".7"/>
+</g>
+
+<!-- 暗角与胶片颗粒 -->
+<rect width="640" height="360" fill="url(#vig)"/>
+<rect width="640" height="360" filter="url(#grain)" opacity=".15" style="mix-blend-mode:overlay"/>
+</svg>

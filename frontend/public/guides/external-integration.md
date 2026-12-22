@@ -2,7 +2,7 @@
 
 ## 1. 当前边界
 
-**已实现远程媒体 Worker 的 HTTP 客户端和持久生成任务，也提供单机本地 ComfyUI 视频候选连接器。** 远程 Worker 默认关闭且尚未部署，其配置指向本项目的 Worker 协议，并非 ComfyUI 原生接口；本机连接器是独立实现，详见 [本机 ComfyUI 连接器](22-comfyui-local-connector.md)。OBS、视频剪辑、平台发布与指标尚未自动接入。登记 URL 不代表已经联通或完成生成。[配音工具](../voicelib/README.md)已接入 FFmpeg、Demucs 和 MiMo，但尚未接入自动成片。
+**已实现远程媒体 Worker 的 HTTP 客户端和持久生成任务，也提供单机本地 ComfyUI 视频候选连接器。** 远程 Worker 默认关闭且尚未部署，其配置指向本项目的 Worker 协议，并非 ComfyUI 原生接口；本机连接器是独立实现，详见 [本机 ComfyUI 连接器](22-comfyui-local-connector.md)。本机 Remotion 固定模板渲染器已接入 N33/N34，输出 MP4 素材并记录模板版本与参数，详见 [Remotion 模板渲染](47-remotion-template-rendering.md)。OBS、视频剪辑、平台发布与指标尚未自动接入。登记 URL 不代表已经联通或完成生成。[配音工具](../voicelib/README.md)已接入 FFmpeg、Demucs 和 MiMo，但尚未接入自动成片。
 
 工具生命周期：DOCUMENTED → CONFIGURED → VERIFIED → ENABLED；验证失败保留诊断，停用为 DISABLED。声明能力与实测能力分开。配置示例见 `examples/comfyui-registration.example.json`。
 
@@ -103,7 +103,7 @@ job_spec 包含本地 task/attempt ID、幂等键、模板版本与哈希、参�
 | OBS | 场景、采集源、音轨、输出、真实控制能力 | 导出拍摄清单，手工录制后上传 |
 | 浏览器演示 | 目标环境、模拟数据、允许网址、动作、录制与结果证据 | 用户操作录屏；生成画面不能代替实测 |
 | FFmpeg/ffprobe | 可执行版本、允许的处理模板、输入输出和限制 | 使用现有工具手工处理后导入 |
-| Remotion | 模板/代码版本、参数 Schema、字体、渲染环境、使用许可 | 导出素材与说明，人工渲染导入 |
+| Remotion | 模板/代码版本、参数 Schema、字体、渲染环境、使用许可 | 本机固定模板渲染已接入 N33/N34；未登记模板或执行器时导出素材与说明，人工渲染导入 |
 | 人工剪辑软件 | 版本、素材路径、工程/时间线交换能力、字体与色彩 | 交付素材包、字幕和剪辑要求，回传工程与成片 |
 | TTS/ASR 等 API | 供应商协议、认证、模型能力、单位与限制 | 使用外部工具制作，标记人工来源 |
 | 平台发布 | 账号身份、官方能力、草稿/定时/查询权限、费用 | 导出发布包，人工上传，导入链接和状态 |

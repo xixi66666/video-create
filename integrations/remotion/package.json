@@ -1,0 +1,22 @@
+{
+  "name": "creator-workbench-remotion-templates",
+  "private": true,
+  "version": "1.0.0",
+  "description": "帧序工作台 Remotion 模板渲染工程",
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio src/index.jsx",
+    "render:title-card": "remotion render src/index.jsx TitleCard out/title-card.mp4 --props=examples/title-card.props.json",
+    "render:data-card": "remotion render src/index.jsx DataCard out/data-card.mp4 --props=examples/data-card.props.json",
+    "render:key-points": "remotion render src/index.jsx KeyPoints out/key-points.mp4 --props=examples/key-points.props.json"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.550",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.550"
+  },
+  "engines": {
+    "node": ">=22.6.0"
+  }
+}

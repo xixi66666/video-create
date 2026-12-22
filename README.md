@@ -10,6 +10,8 @@
 
 N12 支持 rea-video 本机参考视频分析，选定的拆解摘要可供 N12 和 N24 的 Agent 参考。详见 [参考视频分析](docs/31-reference-video.md)。
 
+N33/N34 支持本机 Remotion 固定模板渲染，输出 MP4 作为作品素材；模板、参数 Schema、配置与安全边界见 [Remotion 模板渲染](docs/47-remotion-template-rendering.md)。
+
 首次运行请按 [0.2 安装与运行说明](docs/20-multi-agent-runtime.md) 安装 Python 运行服务，然后使用 `scripts/start-local.ps1`。入口：`http://127.0.0.1:5178/runs`。
 
 正式作品、素材和配音使用远端 MySQL 持久化；连接失败不会静默切回本地。配置、迁移与备份规则见 [作品存储规范](docs/30-workspace-storage.md)。旧本地数据保留，需对账后迁移。
@@ -54,7 +56,8 @@ N12 支持 rea-video 本机参考视频分析，选定的拆解摘要可供 N12 
 | [系统架构](docs/05-system-architecture.md) | 前后端模块、任务执行、外部 Worker、工程结构 |
 | [数据模型与接口](docs/06-data-model-and-api.md) | 实体、索引、事务、接口、异步事件和错误 |
 | [界面与交互](docs/07-interface-and-interaction.md) | 全部页面、模型选择、工作区、审片与异常状态 |
-| [外部工具接入流程](docs/08-external-integration.md) | 外部工具协议、步骤与验收；本机 ComfyUI 已有受限连接器 |
+| [外部工具接入流程](docs/08-external-integration.md) | 外部工具协议、步骤与验收；本机 ComfyUI 与 Remotion 固定模板已有受限连接器 |
+| [Remotion 模板渲染](docs/47-remotion-template-rendering.md) | N33/N34 固定模板、参数 Schema、本机渲染与素材入库 |
 | [安全、成本和质量](docs/09-security-cost-and-quality.md) | 凭据、预算、来源、质检、评测和日志 |
 | [开发计划与验收](docs/10-implementation-and-acceptance.md) | 分阶段开发、49 个活动节点覆盖、端到端验收 |
 | [异机部署与交接](docs/11-deployment-and-handover.md) | 控制端/执行端分离、数据迁移和交接清单 |

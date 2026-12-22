@@ -25,3 +25,7 @@ model.local
 *.log
 .idea/
 .vscode/
+integrations/remotion/node_modules/
+integrations/remotion/out/
+integrations/remotion/.remotion/
+.remotion/

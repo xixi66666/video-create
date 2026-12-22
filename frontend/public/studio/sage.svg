@@ -1,0 +1,371 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360" role="img" aria-label="青山层雾日出：层叠群山、晨雾湖面、扁舟与飞鸟">
+<defs>
+  <!-- 天光与日出 -->
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#0c2a33"/>
+    <stop offset=".22" stop-color="#1b4c4d"/>
+    <stop offset=".44" stop-color="#3f7970"/>
+    <stop offset=".62" stop-color="#82b29c"/>
+    <stop offset=".78" stop-color="#cfe0bd"/>
+    <stop offset=".9" stop-color="#f7e7bd"/>
+    <stop offset="1" stop-color="#f4d49a"/>
+  </linearGradient>
+  <radialGradient id="sunHalo" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#fff8dc" stop-opacity=".9"/>
+    <stop offset=".25" stop-color="#ffe9b5" stop-opacity=".55"/>
+    <stop offset=".55" stop-color="#ffd58c" stop-opacity=".2"/>
+    <stop offset="1" stop-color="#ffd58c" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="sunDisc" cx=".42" cy=".4" r=".66">
+    <stop offset="0" stop-color="#fffdf2"/>
+    <stop offset=".55" stop-color="#fff0c4"/>
+    <stop offset=".86" stop-color="#ffd88f"/>
+    <stop offset="1" stop-color="#ffc173"/>
+  </radialGradient>
+
+  <!-- 群山由远及近的雾色渐变 -->
+  <linearGradient id="farGrad" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#6f9e93"/>
+    <stop offset=".55" stop-color="#8fb9a7"/>
+    <stop offset="1" stop-color="#d6e7cf"/>
+  </linearGradient>
+  <linearGradient id="midFarGrad" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#4f8779"/>
+    <stop offset=".55" stop-color="#3d7467"/>
+    <stop offset="1" stop-color="#8bb6a2"/>
+  </linearGradient>
+  <linearGradient id="midGrad" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#2b6156"/>
+    <stop offset=".45" stop-color="#1f5048"/>
+    <stop offset="1" stop-color="#4d8474"/>
+  </linearGradient>
+  <linearGradient id="nearGrad" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#1e4b41"/>
+    <stop offset=".5" stop-color="#163f37"/>
+    <stop offset="1" stop-color="#0d2a25"/>
+  </linearGradient>
+  <linearGradient id="lakeG" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#f4e2b8"/>
+    <stop offset=".22" stop-color="#cbdcb9"/>
+    <stop offset=".5" stop-color="#7fa998"/>
+    <stop offset=".8" stop-color="#3f6f64"/>
+    <stop offset="1" stop-color="#254f48"/>
+  </linearGradient>
+  <radialGradient id="vig" cx=".5" cy=".44" r=".76">
+    <stop offset=".52" stop-color="#03110f" stop-opacity="0"/>
+    <stop offset=".84" stop-color="#03110f" stop-opacity=".26"/>
+    <stop offset="1" stop-color="#03110f" stop-opacity=".62"/>
+  </radialGradient>
+
+  <!-- 柔雾、颗粒与松树笔形 -->
+  <filter id="blur2" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="2"/></filter>
+  <filter id="blur4" x="-45%" y="-45%" width="190%" height="190%"><feGaussianBlur stdDeviation="4"/></filter>
+  <filter id="blur7" x="-55%" y="-60%" width="210%" height="220%"><feGaussianBlur stdDeviation="7"/></filter>
+  <filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="3"/></filter>
+  <filter id="grain" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency=".86" numOctaves="2" seed="23" stitchTiles="stitch"/>
+    <feColorMatrix type="saturate" values="0"/>
+  </filter>
+  <path id="pine" d="M0 0 L3.2 -6 L2 -6 L5 -13 L3.6 -13 L6.8 -21 L8 -18 L9.2 -21 L12.4 -13 L11 -13 L14 -6 L12.8 -6 L16 0 Z"/>
+  <path id="bird" d="M-13 3 Q-5 -8 0 -1 Q5 -8 13 3 Q5 -3 0 0 Q-5 -3 -13 3 Z"/>
+</defs>
+
+<!-- 天空、星点与朝阳 -->
+<rect width="640" height="360" fill="url(#sky)"/>
+<g fill="#f4f0d6">
+  <circle cx="36" cy="24" r=".9" opacity=".6"/>
+  <circle cx="82" cy="44" r=".6" opacity=".4"/>
+  <circle cx="140" cy="18" r=".8" opacity=".55"/>
+  <circle cx="196" cy="52" r=".6" opacity=".35"/>
+  <circle cx="252" cy="28" r=".9" opacity=".5"/>
+  <circle cx="308" cy="46" r=".6" opacity=".35"/>
+  <circle cx="352" cy="20" r=".7" opacity=".45"/>
+  <circle cx="398" cy="40" r=".5" opacity=".3"/>
+  <circle cx="560" cy="30" r=".8" opacity=".45"/>
+  <circle cx="606" cy="54" r=".6" opacity=".35"/>
+  <circle cx="624" cy="22" r=".7" opacity=".4"/>
+  <circle cx="118" cy="70" r=".5" opacity=".3"/>
+</g>
+<circle cx="432" cy="128" r="178" fill="url(#sunHalo)"/>
+<g filter="url(#blur4)">
+  <ellipse cx="480" cy="112" rx="92" ry="6" fill="#ffe7ba" opacity=".45"/>
+  <ellipse cx="386" cy="152" rx="72" ry="5" fill="#ffe3ae" opacity=".36"/>
+  <ellipse cx="120" cy="108" rx="104" ry="8" fill="#8fb9a8" opacity=".28"/>
+  <ellipse cx="560" cy="82" rx="82" ry="7" fill="#86b3a3" opacity=".3"/>
+  <ellipse cx="78" cy="62" rx="90" ry="6" fill="#5f958b" opacity=".25"/>
+</g>
+<circle cx="432" cy="128" r="44" fill="#fff3cf" opacity=".45" filter="url(#glow)"/>
+<circle cx="432" cy="128" r="42" fill="url(#sunDisc)"/>
+<g filter="url(#blur2)">
+  <ellipse cx="424" cy="152" rx="66" ry="4.4" fill="#fff0cf" opacity=".4"/>
+  <ellipse cx="468" cy="118" rx="48" ry="3.2" fill="#ffe8bd" opacity=".45"/>
+</g>
+<path d="M252 138 C300 132 350 134 396 138 C350 140 300 142 252 138 Z" fill="#fbe8c4" opacity=".28" filter="url(#blur2)"/>
+
+<!-- 远处飞鸟 -->
+<g fill="#173d37">
+  <use href="#bird" transform="translate(330 88) scale(.92) rotate(-8)"/>
+  <use href="#bird" transform="translate(362 72) scale(.62) rotate(-14)"/>
+  <use href="#bird" transform="translate(392 94) scale(1.08) rotate(5)"/>
+  <use href="#bird" transform="translate(418 68) scale(.68) rotate(-10)"/>
+  <use href="#bird" transform="translate(452 90) scale(.52) rotate(4)"/>
+  <use href="#bird" transform="translate(478 62) scale(.8) rotate(-6)"/>
+  <use href="#bird" transform="translate(506 82) scale(.48) rotate(8)"/>
+  <use href="#bird" transform="translate(296 108) scale(.6) rotate(-12)"/>
+  <use href="#bird" transform="translate(536 98) scale(.4) rotate(5)"/>
+  <use href="#bird" transform="translate(176 92) scale(.42) rotate(-16)"/>
+</g>
+
+<!-- 最远山脊 -->
+<path d="M-10 196 L24 184 L48 172 L70 160 L92 166 L112 154 L134 162 L156 148 L178 158 L204 170 L236 178 L266 172 L296 182 L330 186 L366 180 L398 186 L428 178 L456 182 L482 166 L506 138 L520 128 L534 144 L554 152 L578 150 L600 164 L622 172 L650 184 L650 250 L-10 250 Z" fill="url(#farGrad)"/>
+<g>
+  <path d="M482 166 L506 138 L520 128 L512 152 L496 176 Z" fill="#ffe7b5" opacity=".34"/>
+  <path d="M520 128 L534 144 L540 170 L512 162 Z" fill="#518679" opacity=".5"/>
+  <path d="M366 180 L398 186 L382 198 L352 194 Z" fill="#b8d6c1" opacity=".42"/>
+  <path d="M112 154 L134 162 L122 178 L100 170 Z" fill="#c7dfca" opacity=".36"/>
+  <path d="M156 148 L178 158 L168 174 L146 166 Z" fill="#fff0c8" opacity=".2"/>
+</g>
+
+<!-- 一层薄雾 -->
+<g filter="url(#blur7)">
+  <ellipse cx="160" cy="190" rx="170" ry="12" fill="#f4efd9" opacity=".5"/>
+  <ellipse cx="430" cy="190" rx="156" ry="10" fill="#fff0d2" opacity=".66"/>
+  <ellipse cx="590" cy="196" rx="90" ry="9" fill="#eef0dc" opacity=".45"/>
+</g>
+<path d="M24 186 C96 182 168 186 236 184 M340 186 C410 182 494 184 566 188" fill="none" stroke="#fff6e2" stroke-width="1.2" opacity=".35" stroke-linecap="round"/>
+
+<!-- 中远山脊与山间小塔 -->
+<path d="M-10 240 L20 226 L44 214 L64 208 L88 216 L112 200 L132 206 L158 190 L182 200 L204 214 L232 208 L258 216 L286 210 L312 220 L342 216 L370 226 L400 218 L428 228 L456 222 L480 208 L502 200 L530 206 L552 194 L574 200 L598 192 L620 204 L650 216 L650 292 L-10 292 Z" fill="url(#midFarGrad)"/>
+<g>
+  <path d="M552 194 L574 200 L560 224 L536 218 Z" fill="#ffe4b0" opacity=".3"/>
+  <path d="M552 194 L530 206 L522 236 L548 232 Z" fill="#285d54" opacity=".34"/>
+  <path d="M158 190 L182 200 L166 226 L142 218 Z" fill="#ffe4b0" opacity=".24"/>
+  <path d="M158 190 L132 206 L140 236 L160 228 Z" fill="#285d54" opacity=".32"/>
+  <path d="M480 208 L502 200 L510 232 L484 238 Z" fill="#2b6258" opacity=".3"/>
+  <path d="M312 220 L342 216 L356 232 L322 238 Z" fill="#d8ead2" opacity=".36"/>
+  <path d="M20 226 L44 214 L58 240 L30 246 Z" fill="#d8ead2" opacity=".26"/>
+  <path d="M598 192 L620 204 L612 232 L586 222 Z" fill="#ffe4b0" opacity=".22"/>
+</g>
+<!-- 山脊松林剪影 -->
+<g fill="#2c6156">
+  <use href="#pine" transform="translate(100 204) scale(.5)"/>
+  <use href="#pine" transform="translate(116 202) scale(.62)"/>
+  <use href="#pine" transform="translate(130 202) scale(.55)"/>
+  <use href="#pine" transform="translate(170 198) scale(.52)"/>
+  <use href="#pine" transform="translate(500 202) scale(.56)"/>
+  <use href="#pine" transform="translate(514 203) scale(.62)"/>
+  <use href="#pine" transform="translate(560 196) scale(.58)"/>
+  <use href="#pine" transform="translate(578 199) scale(.5)"/>
+</g>
+<g transform="translate(248 186)">
+  <path d="M0 29 H18 V31 H0 Z" fill="#1d4a43"/>
+  <rect x="4" y="23" width="10" height="6" fill="#1d4a43"/>
+  <path d="M1 23 L9 18 L17 23 Z" fill="#1d4a43"/>
+  <rect x="5" y="18" width="8" height="5" fill="#1d4a43"/>
+  <path d="M2 18 L9 13 L16 18 Z" fill="#1d4a43"/>
+  <rect x="6" y="13" width="6" height="5" fill="#1d4a43"/>
+  <path d="M3 13 L9 8 L15 13 Z" fill="#1d4a43"/>
+  <path d="M9 8 V2 M7 4 H11" fill="none" stroke="#1d4a43" stroke-width="1.2" stroke-linecap="round"/>
+  <rect x="8" y="24" width="2" height="2.4" fill="#ffd58c"/>
+  <rect x="8" y="19" width="2" height="2" fill="#ffd58c" opacity=".85"/>
+  <rect x="10" y="14" width="1.4" height="1.8" fill="#ffd58c" opacity=".7"/>
+</g>
+<ellipse cx="257" cy="218" rx="16" ry="2" fill="#fff0cf" opacity=".35"/>
+
+<!-- 二层流动雾带 -->
+<g filter="url(#blur7)">
+  <ellipse cx="120" cy="232" rx="140" ry="12" fill="#f6f0dc" opacity=".5"/>
+  <ellipse cx="340" cy="240" rx="156" ry="9" fill="#fff4dd" opacity=".58"/>
+  <ellipse cx="540" cy="228" rx="120" ry="11" fill="#f6f0dc" opacity=".46"/>
+</g>
+<path d="M52 232 C118 226 184 232 248 230 M300 240 C360 236 420 240 480 238" fill="none" stroke="#fff8e8" stroke-width="1.3" opacity=".38" stroke-linecap="round"/>
+
+<!-- 中景青绿主山 -->
+<path d="M-10 270 C18 254 42 238 68 226 C92 214 112 206 132 202 C150 198 164 212 180 218 C198 226 218 222 238 230 C262 240 284 248 308 252 C334 256 356 248 378 240 C398 234 414 240 432 244 C456 250 474 242 494 230 C514 220 532 206 552 200 C574 194 596 202 614 210 C628 216 640 220 650 224 L650 310 L-10 310 Z" fill="url(#midGrad)"/>
+<g>
+  <path d="M494 230 L532 206 L552 200 L544 224 L514 244 L486 248 Z" fill="#f6d79b" opacity=".2"/>
+  <path d="M132 202 L164 212 L184 234 L160 238 L140 224 Z" fill="#a6cbb1" opacity=".24"/>
+  <path d="M552 200 L574 194 L596 202 L580 224 L560 230 Z" fill="#163f38" opacity=".38"/>
+  <path d="M68 226 L92 214 L104 240 L82 246 Z" fill="#163f38" opacity=".34"/>
+  <path d="M308 252 C332 256 356 248 378 240 C386 252 372 266 346 270 C328 268 314 262 308 252 Z" fill="#163f38" opacity=".24"/>
+  <path d="M132 202 C146 224 170 242 214 260 M552 200 C548 226 528 248 498 262 M378 240 C392 250 404 258 420 264" fill="none" stroke="#143b34" stroke-width="1.2" opacity=".5" stroke-linecap="round"/>
+</g>
+<g fill="#16433b">
+  <use href="#pine" transform="translate(74 230) scale(.62)"/>
+  <use href="#pine" transform="translate(88 224) scale(.78)"/>
+  <use href="#pine" transform="translate(102 218) scale(.72)"/>
+  <use href="#pine" transform="translate(114 214) scale(.92)"/>
+  <use href="#pine" transform="translate(126 212) scale(.86)"/>
+  <use href="#pine" transform="translate(138 208) scale(1.02)"/>
+  <use href="#pine" transform="translate(150 206) scale(.9)"/>
+  <use href="#pine" transform="translate(162 208) scale(.82)"/>
+  <use href="#pine" transform="translate(176 222) scale(.78)"/>
+  <use href="#pine" transform="translate(190 228) scale(.68)"/>
+  <use href="#pine" transform="translate(210 240) scale(.62)"/>
+  <use href="#pine" transform="translate(496 236) scale(.72)"/>
+  <use href="#pine" transform="translate(510 230) scale(.86)"/>
+  <use href="#pine" transform="translate(524 222) scale(1)"/>
+  <use href="#pine" transform="translate(538 214) scale(1.06)"/>
+  <use href="#pine" transform="translate(552 210) scale(1.1)"/>
+  <use href="#pine" transform="translate(568 206) scale(.92)"/>
+  <use href="#pine" transform="translate(582 212) scale(.82)"/>
+  <use href="#pine" transform="translate(596 218) scale(.72)"/>
+  <use href="#pine" transform="translate(610 224) scale(.64)"/>
+</g>
+<!-- 山涧飞瀑 -->
+<path d="M214 236 C210 250 216 262 212 278" fill="none" stroke="#dff1e5" stroke-width="2.6" opacity=".78" stroke-linecap="round"/>
+<path d="M214 236 C210 250 216 262 212 278" fill="none" stroke="#ffffff" stroke-width="1" opacity=".65" stroke-linecap="round"/>
+<path d="M472 252 C470 262 474 272 470 282" fill="none" stroke="#e6f4ea" stroke-width="1.6" opacity=".6" stroke-linecap="round"/>
+<ellipse cx="212" cy="281" rx="13" ry="4" fill="#fff8ea" opacity=".55" filter="url(#blur2)"/>
+
+<!-- 山脚雾带 -->
+<g filter="url(#blur7)">
+  <ellipse cx="330" cy="270" rx="200" ry="11" fill="#fff6e2" opacity=".5"/>
+  <ellipse cx="90" cy="262" rx="100" ry="9" fill="#f6f0dc" opacity=".36"/>
+  <ellipse cx="550" cy="264" rx="100" ry="8" fill="#f6f0dc" opacity=".38"/>
+</g>
+
+<!-- 雾中湖面与日光倒影 -->
+<rect x="0" y="278" width="640" height="82" fill="url(#lakeG)"/>
+<g filter="url(#blur7)">
+  <ellipse cx="430" cy="286" rx="190" ry="10" fill="#fff3d6" opacity=".78"/>
+  <ellipse cx="180" cy="288" rx="120" ry="8" fill="#f4efdc" opacity=".52"/>
+  <ellipse cx="580" cy="290" rx="96" ry="8" fill="#f4efdc" opacity=".46"/>
+</g>
+<ellipse cx="432" cy="286" rx="92" ry="24" fill="#ffe2a6" opacity=".52" filter="url(#blur4)"/>
+<g fill="#ffe9b0">
+  <ellipse cx="430" cy="281" rx="22" ry="1.5" opacity=".92"/>
+  <ellipse cx="424" cy="285" rx="10" ry="1.3" opacity=".85"/>
+  <ellipse cx="438" cy="288" rx="24" ry="1.6" opacity=".82"/>
+  <ellipse cx="428" cy="292" rx="12" ry="1.4" opacity=".78"/>
+  <ellipse cx="444" cy="296" rx="26" ry="1.7" opacity=".72"/>
+  <ellipse cx="430" cy="300" rx="16" ry="1.5" opacity=".68"/>
+  <ellipse cx="452" cy="305" rx="24" ry="1.7" opacity=".6"/>
+  <ellipse cx="436" cy="310" rx="12" ry="1.5" opacity=".55"/>
+  <ellipse cx="462" cy="316" rx="28" ry="1.8" opacity=".48"/>
+  <ellipse cx="444" cy="322" rx="14" ry="1.5" opacity=".45"/>
+  <ellipse cx="470" cy="329" rx="26" ry="1.8" opacity=".38"/>
+  <ellipse cx="452" cy="337" rx="12" ry="1.5" opacity=".32"/>
+</g>
+<g fill="#fff8e4" opacity=".8">
+  <ellipse cx="436" cy="285" rx="6" ry="1.1"/>
+  <ellipse cx="444" cy="296" rx="10" ry="1.2"/>
+  <ellipse cx="438" cy="306" rx="6" ry="1.1"/>
+  <ellipse cx="458" cy="318" rx="8" ry="1.2"/>
+</g>
+<g fill="none" stroke="#e7f2e2" stroke-width=".9" stroke-linecap="round" opacity=".36">
+  <path d="M272 294 h34 M318 300 h22 M350 292 h18 M482 298 h30 M500 308 h22 M288 312 h40 M370 314 h26 M486 322 h28 M302 326 h34 M396 330 h24 M324 338 h40 M470 340 h22"/>
+</g>
+<g fill="none" stroke="#224e45" stroke-width="1" stroke-linecap="round" opacity=".3">
+  <path d="M286 306 h26 M344 302 h30 M374 322 h26 M492 314 h20 M300 320 h18 M482 334 h22 M410 336 h20"/>
+</g>
+
+<!-- 湖心扁舟与渔人 -->
+<g>
+  <ellipse cx="320" cy="312" rx="16" ry="1.8" fill="#0d2b26" opacity=".38"/>
+  <path d="M296 307 C304 313 330 314 342 306 C332 309 308 309 296 307 Z" fill="#102f29"/>
+  <path d="M299 307 C308 309 330 309 339 306" fill="none" stroke="#ffdf9f" stroke-width="1" opacity=".7" stroke-linecap="round"/>
+  <path d="M316 306 L316 292 C316 288 318 286 320 286 C322 286 323 288 323 291 L322 306 Z" fill="#0e2a25"/>
+  <path d="M310 286 C314 279 326 279 330 286 C324 284 316 284 310 286 Z" fill="#0e2a25"/>
+  <path d="M323 291 L346 322" fill="none" stroke="#0e2a25" stroke-width="1.4" stroke-linecap="round"/>
+  <path d="M302 307 C308 311 328 312 338 306" fill="none" stroke="#0a211d" stroke-width="2" opacity=".8" stroke-linecap="round"/>
+  <path d="M317 312 L317 321" fill="none" stroke="#0d2b26" stroke-width="3.4" opacity=".22" stroke-linecap="round" filter="url(#blur2)"/>
+</g>
+
+<!-- 近景两侧青山 -->
+<path d="M-10 306 C18 292 38 272 62 256 C84 242 104 234 122 232 C140 230 154 242 168 252 C184 262 204 270 220 280 C230 286 236 300 238 320 L240 360 L-10 360 Z" fill="url(#nearGrad)"/>
+<path d="M650 306 C632 292 616 278 596 266 C578 256 560 246 542 244 C524 242 510 252 496 262 C484 270 470 280 458 288 C448 296 440 312 438 330 L436 360 L650 360 Z" fill="url(#nearGrad)"/>
+<g>
+  <path d="M122 232 C140 230 154 242 168 252 C184 262 204 270 220 280 C206 276 186 268 170 258 C154 246 138 238 122 232 Z" fill="#e2d9a2" opacity=".22"/>
+  <path d="M542 244 C524 242 510 252 496 262 C484 270 470 280 458 288 C472 274 488 262 504 254 C518 248 530 244 542 244 Z" fill="#f6dca6" opacity=".28"/>
+  <path d="M62 256 C84 242 104 234 122 232 C108 246 96 264 92 286 C82 276 72 266 62 256 Z" fill="#0d2a25" opacity=".42"/>
+  <path d="M596 266 C578 256 560 246 542 244 C556 258 568 276 572 296 C582 286 590 276 596 266 Z" fill="#0d2a25" opacity=".42"/>
+  <path d="M24 292 C42 274 56 262 74 254 M148 244 C166 260 188 274 214 288 M486 272 C506 258 524 252 544 250 M464 290 C478 280 490 270 502 264" fill="none" stroke="#3c7163" stroke-width="1.1" opacity=".4" stroke-linecap="round"/>
+</g>
+<g fill="#0f332c">
+  <use href="#pine" transform="translate(66 262) scale(.8)"/>
+  <use href="#pine" transform="translate(82 254) scale(.96)"/>
+  <use href="#pine" transform="translate(96 248) scale(1.06)"/>
+  <use href="#pine" transform="translate(110 245) scale(1.16)"/>
+  <use href="#pine" transform="translate(124 242) scale(1.08)"/>
+  <use href="#pine" transform="translate(138 246) scale(1.2)"/>
+  <use href="#pine" transform="translate(150 252) scale(1.06)"/>
+  <use href="#pine" transform="translate(164 262) scale(.94)"/>
+  <use href="#pine" transform="translate(180 270) scale(.86)"/>
+  <use href="#pine" transform="translate(198 280) scale(.78)"/>
+  <use href="#pine" transform="translate(512 258) scale(.94)"/>
+  <use href="#pine" transform="translate(526 252) scale(1.14)"/>
+  <use href="#pine" transform="translate(540 248) scale(1.22)"/>
+  <use href="#pine" transform="translate(554 250) scale(1.16)"/>
+  <use href="#pine" transform="translate(568 256) scale(1.24)"/>
+  <use href="#pine" transform="translate(584 264) scale(1.06)"/>
+  <use href="#pine" transform="translate(600 272) scale(.96)"/>
+  <use href="#pine" transform="translate(616 280) scale(.86)"/>
+</g>
+<g fill="#ffe6a6">
+  <circle cx="268" cy="296" r="1.4" opacity=".55"/>
+  <circle cx="352" cy="280" r="1" opacity=".5"/>
+  <circle cx="374" cy="328" r="1.2" opacity=".45"/>
+  <circle cx="484" cy="292" r="1.1" opacity=".5"/>
+  <circle cx="242" cy="306" r="1" opacity=".4"/>
+  <circle cx="414" cy="318" r="1.3" opacity=".5"/>
+</g>
+
+<!-- 近岸草坡与浮叶 -->
+<path d="M96 360 C140 346 200 342 280 344 C360 346 440 342 520 348 C566 350 604 354 640 358 V360 Z" fill="#071b18"/>
+<g fill="none" stroke="#0a211d" stroke-width="1.5" stroke-linecap="round">
+  <path d="M148 346 C146 336 142 328 136 320 M154 345 C156 334 160 326 166 320 M162 345 C164 338 170 332 178 328 M222 344 C220 336 216 330 210 326 M230 344 C232 336 236 330 242 326 M268 344 C270 336 274 330 280 328 M408 344 C410 336 414 330 420 326 M418 345 C422 338 428 332 436 330 M468 346 C470 338 474 332 480 330"/>
+</g>
+<g fill="none" stroke="#b99f68" stroke-width="1" stroke-linecap="round" opacity=".42">
+  <path d="M294 344 C296 337 300 332 306 328 M304 344 C310 338 316 334 324 332 M446 345 C448 338 452 334 458 330"/>
+</g>
+
+<!-- 近景苍松与山石（左侧主体） -->
+<path d="M-10 360 V320 C14 312 38 316 58 326 C74 332 92 342 112 350 C118 354 122 358 124 360 Z" fill="#071b18"/>
+<path d="M2 326 C18 316 38 318 56 327 C72 333 88 341 104 348" fill="none" stroke="#e2c489" stroke-width="1.1" opacity=".28" stroke-linecap="round"/>
+<g fill="none" stroke="#081d19" stroke-linecap="round">
+  <path d="M70 352 C70 330 68 310 64 292 C60 270 66 250 78 232" stroke-width="7"/>
+  <path d="M64 296 C48 288 30 286 12 288" stroke-width="5"/>
+  <path d="M68 248 C52 242 36 238 18 238" stroke-width="5"/>
+  <path d="M82 222 C102 206 126 196 156 190 C176 186 194 186 208 188" stroke-width="5.5"/>
+  <path d="M76 286 C98 278 124 276 150 280" stroke-width="5"/>
+  <path d="M84 200 C76 186 62 176 46 170" stroke-width="4"/>
+  <path d="M88 174 C94 160 104 148 118 138" stroke-width="4"/>
+  <path d="M96 152 C106 138 120 130 136 126" stroke-width="2.6"/>
+</g>
+<path d="M44 360 C52 330 58 306 64 284 C72 256 78 228 80 200 C82 184 86 168 96 154 C100 146 104 138 112 132 L122 138 C112 146 108 154 106 164 C102 180 100 196 98 212 C94 240 88 268 82 294 C76 320 70 342 66 360 Z" fill="#081d19"/>
+<g fill="#0b2621">
+  <path d="M62 134 C70 122 86 114 104 116 C112 104 132 98 150 102 C162 104 170 110 176 118 C166 122 154 122 146 118 C136 128 118 134 102 132 C90 140 72 142 62 134 Z"/>
+  <path d="M86 198 C100 184 122 176 146 178 C160 168 184 164 204 170 C218 172 228 178 236 186 C226 194 210 196 196 192 C184 204 160 210 138 206 C120 212 98 208 86 198 Z"/>
+  <path d="M-10 236 C8 222 34 216 56 222 C70 210 92 208 108 216 C102 228 88 236 72 234 C60 248 38 252 18 248 C8 250 -4 246 -10 236 Z"/>
+  <path d="M74 292 C88 278 112 270 136 274 C152 264 178 264 196 274 C208 278 218 286 224 294 C212 300 198 298 186 294 C174 304 150 308 128 304 C110 310 88 304 74 292 Z"/>
+  <path d="M28 174 C34 160 50 150 68 150 C78 142 94 142 106 150 C98 160 84 164 72 162 C62 174 44 180 28 174 Z"/>
+</g>
+<g fill="none" stroke-linecap="round">
+  <path d="M70 124 C82 113 96 110 106 113 C114 102 132 97 150 101 C160 103 168 107 173 113" stroke="#f0d9a2" stroke-width="1.2" opacity=".36"/>
+  <path d="M94 188 C110 176 130 173 146 175 C160 166 182 163 202 168 C214 170 224 175 232 182" stroke="#f0d9a2" stroke-width="1.2" opacity=".36"/>
+  <path d="M0 230 C16 220 36 216 56 220 C70 210 90 208 104 214" stroke="#f0d9a2" stroke-width="1.2" opacity=".32"/>
+  <path d="M82 288 C96 276 114 270 136 272 C152 262 178 263 196 272 C208 277 216 284 222 291" stroke="#f0d9a2" stroke-width="1.2" opacity=".34"/>
+  <path d="M34 170 C40 158 54 150 68 149 C78 141 92 142 103 148" stroke="#f0d9a2" stroke-width="1.1" opacity=".3"/>
+  <path d="M82 126 q8 -9 18 -8 M110 116 q10 -8 22 -6 M138 108 q10 -4 18 2 M154 110 q8 0 14 4 M24 178 q8 -8 18 -8 M54 166 q8 -4 16 -2 M42 228 q12 -7 24 -5 M78 222 q10 -3 20 0 M94 192 q10 -7 22 -6 M126 184 q14 -7 28 -5 M170 172 q12 0 22 4 M196 178 q10 2 18 6 M88 288 q12 -7 24 -5 M122 278 q12 -3 24 0 M164 274 q12 2 22 7 M200 284 q10 4 14 8" stroke="#4a7d69" stroke-width="1" opacity=".5"/>
+  <path d="M100 122 l-6 8 M118 112 l-6 8 M136 104 l-4 8 M72 130 l-5 7 M112 190 l-6 8 M140 182 l-5 8 M168 176 l-4 8 M100 204 l-6 6 M136 276 l-6 8 M168 268 l-4 8 M100 296 l-6 6" stroke="#6b9a85" stroke-width=".9" opacity=".45"/>
+</g>
+
+<!-- 右侧前景松枝 -->
+<g fill="#071b18">
+  <path d="M622 360 C618 334 614 312 608 290 C604 274 598 260 592 248 L584 252 C588 262 592 274 596 288 C600 308 604 334 608 360 Z"/>
+  <path d="M578 236 C588 224 604 218 622 222 C634 216 646 218 650 224 L650 240 C636 244 620 242 608 236 C596 242 584 242 578 236 Z"/>
+  <path d="M558 262 C570 250 590 244 610 248 C622 242 640 244 650 252 L650 268 C636 272 618 270 606 264 C590 272 570 270 558 262 Z"/>
+  <path d="M584 300 C598 288 618 284 636 288 L650 292 L650 312 C634 314 614 310 600 304 C594 308 586 308 584 300 Z"/>
+</g>
+<g fill="none" stroke-linecap="round">
+  <path d="M582 232 C592 222 606 218 622 222 C632 216 644 218 650 222" stroke="#f0d9a2" stroke-width="1.1" opacity=".3"/>
+  <path d="M562 258 C574 248 592 244 610 248 C622 242 640 244 650 250" stroke="#f0d9a2" stroke-width="1.1" opacity=".28"/>
+  <path d="M588 298 C602 286 620 284 638 288 L650 290" stroke="#f0d9a2" stroke-width="1.1" opacity=".26"/>
+  <path d="M594 228 q10 -6 20 -2 M622 230 q10 -4 18 0 M576 254 q10 -6 22 -4 M610 250 q10 -2 18 2 M600 294 q10 -5 22 -3 M626 292 q10 0 18 3" stroke="#3d6e5d" stroke-width="1" opacity=".45"/>
+</g>
+
+<!-- 暗角与胶片颗粒 -->
+<rect width="640" height="360" fill="url(#vig)"/>
+<rect width="640" height="360" filter="url(#grain)" opacity=".16" style="mix-blend-mode:overlay"/>
+</svg>

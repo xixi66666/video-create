@@ -23,6 +23,8 @@ package cn.creator.workbench.service;
 import cn.creator.workbench.api.WorkspaceCommand;
 import cn.creator.workbench.persistence.WorkspaceMapper;
 import com.google.gson.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
@@ -57,6 +59,7 @@ public class WorkspaceService {
     // 以节点 id 为键的目录索引：execute/blocking 需要 O(1) 取节点定义，避免每次线性查找。
     private final Map<String,JsonObject> definitions=new LinkedHashMap<>();
     // 进程内互斥锁：保证同一进程内「读-改-写」不交叉；ReentrantLock 允许 load 内部再次进入。
+    private static final Logger LOG=LoggerFactory.getLogger(WorkspaceService.class);
     private final ReentrantLock workspaceLock=new ReentrantLock();
     /**
      * 构造器：加载节点目录与初始状态，并建立节点索引。
@@ -193,11 +196,127 @@ public class WorkspaceService {
             return;
         }
         request.add("blockedVoicePairs",CharacterProfileService.blockedVoicePairs(state,"配音待处理："));
+        if(request.has("scope")){
+            var scope=request.get("scope");
+            if(scope==null||!scope.isJsonPrimitive()||!scope.getAsJsonPrimitive().isString()||!"voiceProject".equals(scope.getAsString())){
+                throw bad("配音范围无效");
+            }
+            if(!"dub_start".equals(action))throw bad("配音项目仅支持手动确认生成");
+            String voiceProjectId=required(request,"projectId",90);
+            var voiceProject=findVoiceProject(state,voiceProjectId);
+            if(voiceProject==null)throw new BusinessException(404,"配音项目不存在");
+            checkVoiceProjectRequest(state,voiceProject,request);
+            return;
+        }
         var project=find(state.getAsJsonArray("projects"),required(request,"projectId",90));
         if(project==null)throw new BusinessException(404,"作品不存在");
         ProductionScript.checkDub(project,request);
         // 正式合成前复核已保存选角与本次请求里绑定角色档案的条目，授权撤销或档案更新后明确拒绝。
         CharacterProfileService.checkVoiceRequest(state,project,request);
+    }
+
+    /** 配音项目生成配音前核对台词与选角仍与已保存内容一致，并复核角色档案/受管声音授权。 */
+    private void checkVoiceProjectRequest(JsonObject state,JsonObject voiceProject,JsonObject request){
+        var savedLines=ProductionScript.parseVoiceScript(ProductionScript.string(voiceProject,"script"));
+        var requestedLines=ProductionScript.normalizedVoiceLines(request.get("lines"));
+        if(!savedLines.equals(requestedLines)||savedLines.isEmpty()){
+            throw new BusinessException(409,"配音项目台词已变化，请先保存配音项目再生成");
+        }
+        var savedCast=normalizeVoiceProjectCast(voiceProject.get("cast"),false);
+        var requestedCast=normalizeVoiceProjectCast(request.get("cast"),true);
+        if(!savedCast.equals(requestedCast)){
+            throw new BusinessException(409,"配音项目选角已更新，请刷新后重试");
+        }
+        var context=new JsonObject();
+        context.add("voiceCast",savedCast.deepCopy());
+        CharacterProfileService.checkVoiceRequest(state,context,request);
+    }
+
+    /** 规范化保存/请求中的选角条目，供配音项目对比与授权校验；仅保留已知字段并按说话人排序。 */
+    private static JsonArray normalizeVoiceProjectCast(JsonElement value,boolean request){
+        if(value==null||value.isJsonNull()){
+            if(request)throw bad("选角信息无效");
+            return new JsonArray();
+        }
+        if(!value.isJsonArray()){
+            if(request)throw bad("选角信息无效");
+            throw new BusinessException(409,"配音项目选角数据异常，请重新保存");
+        }
+        var rows=new ArrayList<JsonObject>();
+        for(var item:value.getAsJsonArray()){
+            if(item==null||!item.isJsonObject()){
+                if(request)throw bad("选角信息无效");
+                throw new BusinessException(409,"配音项目选角数据异常，请重新保存");
+            }
+            var raw=item.getAsJsonObject();
+            var row=new JsonObject();
+            for(String key:List.of("speaker","roleId","name","version")){
+                var field=raw.get(key);
+                if(field==null||!field.isJsonPrimitive()||!field.getAsJsonPrimitive().isString()){
+                    if(request)throw bad("选角信息无效");
+                    throw new BusinessException(409,"配音项目选角数据异常，请重新保存");
+                }
+                String text=field.getAsString().strip();
+                if(text.isEmpty()){
+                    if(request)throw bad("选角信息无效");
+                    throw new BusinessException(409,"配音项目选角数据异常，请重新保存");
+                }
+                row.addProperty(key,text);
+            }
+            var profileValue=raw.get("profileId");
+            boolean hasProfile=profileValue!=null&&!profileValue.isJsonNull();
+            String profileId="";
+            if(hasProfile){
+                if(!profileValue.isJsonPrimitive()||!profileValue.getAsJsonPrimitive().isString()){
+                    if(request)throw bad("选角信息无效");
+                    throw new BusinessException(409,"配音项目选角数据异常，请重新保存");
+                }
+                profileId=profileValue.getAsString().strip();
+            }
+            var revisionValue=raw.get("profileRevision");
+            boolean hasRevision=revisionValue!=null&&!revisionValue.isJsonNull();
+            if(!profileId.isEmpty()){
+                if(!hasRevision){
+                    if(request)throw bad("选角信息无效");
+                    throw new BusinessException(409,"配音项目选角数据异常，请重新保存");
+                }
+                long revision;
+                try{
+                    if(!revisionValue.isJsonPrimitive()||!revisionValue.getAsJsonPrimitive().isNumber())throw new ArithmeticException();
+                    revision=revisionValue.getAsBigDecimal().longValueExact();
+                }catch(ArithmeticException|NumberFormatException error){
+                    if(request)throw bad("选角信息无效");
+                    throw new BusinessException(409,"配音项目选角数据异常，请重新保存");
+                }
+                if(revision<1){
+                    if(request)throw bad("选角信息无效");
+                    throw new BusinessException(409,"配音项目选角数据异常，请重新保存");
+                }
+                row.addProperty("profileId",profileId);
+                row.addProperty("profileRevision",revision);
+            }else if(hasRevision){
+                if(request)throw bad("选角信息无效");
+                throw new BusinessException(409,"配音项目选角数据异常，请重新保存");
+            }
+            rows.add(row);
+        }
+        rows.sort(Comparator.comparing(item->item.get("speaker").getAsString()));
+        var result=new JsonArray();
+        for(var row:rows)result.add(row);
+        return result;
+    }
+
+    private static JsonObject findVoiceProject(JsonObject state,String id){
+        var value=state.get("voiceProjects");
+        if(value==null||value.isJsonNull())return null;
+        if(!value.isJsonArray())throw new BusinessException(409,"配音项目数据结构无效，请刷新后重试");
+        for(var item:value.getAsJsonArray()){
+            if(item==null||!item.isJsonObject())continue;
+            var project=item.getAsJsonObject();
+            var idValue=project.get("id");
+            if(idValue!=null&&idValue.isJsonPrimitive()&&idValue.getAsJsonPrimitive().isString()&&id.equals(idValue.getAsString()))return project;
+        }
+        return null;
     }
 
     private JsonObject projectById(String id){
@@ -485,6 +604,10 @@ public class WorkspaceService {
         var state=load();long version=state.get("version").getAsLong();if(command.expectedVersion()!=version)throw new BusinessException(409,"工作区已在其他窗口更新，请刷新后重试。");
         var p=command.payload();
         JsonObject touched=null;
+        // 画布布局只保存纯布局字段，不参与媒体签收过期或工作流协调等业务副作用。
+        boolean layoutOnly="SAVE_CREATIVE_CANVAS".equals(command.type());
+        // 手动同步剧本角色只读写视觉角色与选型需求，不触发节点、工作流或媒体签收的其它流程副作用。
+        boolean manualCharacterSync="SYNC_SCRIPT_CHARACTERS".equals(command.type());
         // 用字符串 switch 而不是枚举：命令集合随前端演进，未知类型统一落到 default 报 400，便于灰度。
         switch(command.type()){
             // 视觉类命令整组交给 VisualCandidateService，它返回受影响的节点 id，用于做失效传播。
@@ -503,6 +626,10 @@ public class WorkspaceService {
             }
             // 新建作品：生成 49 个节点骨架、默认平台与预算，并置于列表最前。
             case "CREATE_PROJECT" -> touched=createProject(state,p);
+            // 新建配音项目：独立于视频作品保存，不写入 projects 也不触发 N28 失效。
+            case "CREATE_VOICE_PROJECT" -> createVoiceProject(state,p);
+            // 更新配音项目：仅更新出现的字段，台词/选角复用角色档案与授权校验。
+            case "UPDATE_VOICE_PROJECT" -> updateVoiceProject(state,p);
             // 保存自建工作流：版本化追加，不改历史与预设。
             case "SAVE_WORKFLOW" -> workflowEngine.saveWorkflow(state,p);
             // 运行工作流专业步骤：仅 INPUT/REVIEW/PROGRAM，固定 NODE 必须回工作台完成。
@@ -537,6 +664,10 @@ public class WorkspaceService {
             case "SAVE_NODE" -> saveNode(state,p);
             // 记录/更新媒体签收结论（人工确认或驳回）。
             case "SAVE_MEDIA_REVIEW" -> saveMediaReview(state,p);
+            // 保存作品专属创作画布布局：只写入 project.creativeCanvas，不触碰节点与业务状态。
+            case "SAVE_CREATIVE_CANVAS" -> CreativeCanvas.save(project(state,p),p);
+            // 手动同步剧本角色：仅接受 projectId，从已保存草稿优先、空则回退正式产物补建选型角色与需求。
+            case "SYNC_SCRIPT_CHARACTERS" -> syncScriptCharacters(state,p);
             // 跳过节点：仅允许模板声明为 CONDITIONAL 的节点。
             case "SKIP_NODE" -> skipNode(state,p);
             // 人工拍板：校验拍板门前置条件与内容指纹，写入 approval 记录。
@@ -566,12 +697,14 @@ public class WorkspaceService {
             // 未知命令直接拒绝，不做「尽力而为」的兼容处理。
             default -> throw bad("不支持的操作");
         }
-        // 任何涉及作品内容的命令结束后，都检查媒体签收依据是否已过期。
-        if(touched==null&&p.has("projectId"))touched=find(state.getAsJsonArray("projects"),p.get("projectId").getAsString());
-        if(touched!=null){
-            markStaleMedia(touched);
-            // 工作流结果、平台条件与固定节点状态在同一聚合事务内协调，避免旧结果被重复使用。
-            if(touched.has("workflow"))workflowEngine.reconcile(touched);
+        if(!layoutOnly&&!manualCharacterSync){
+            // 任何涉及作品内容的命令结束后，都检查媒体签收依据是否已过期。
+            if(touched==null&&p.has("projectId"))touched=find(state.getAsJsonArray("projects"),p.get("projectId").getAsString());
+            if(touched!=null){
+                markStaleMedia(touched);
+                // 工作流结果、平台条件与固定节点状态在同一聚合事务内协调，避免旧结果被重复使用。
+                if(touched.has("workflow"))workflowEngine.reconcile(touched);
+            }
         }
         // 统一提版本：所有分支成功执行到这里，才允许写回数据库。
         state.addProperty("version",version+1);
@@ -625,6 +758,109 @@ public class WorkspaceService {
         prepend(s,"projects",p);
         return p;
     }
+    // 新建配音项目：独立保存名称、备注、台词、选角与试音素材，绝不触碰视频作品集合。
+    private void createVoiceProject(JsonObject s,JsonObject p){
+        String projectId;
+        if(p.has("id")&&!p.get("id").isJsonNull()){
+            var idValue=p.get("id");
+            if(!idValue.isJsonPrimitive()||!idValue.getAsJsonPrimitive().isString())throw bad("配音项目 ID 无效");
+            projectId=idValue.getAsString().strip();
+            if(!projectId.matches("[a-zA-Z0-9_-]{1,90}"))throw bad("配音项目 ID 无效");
+        }else{
+            do{projectId=id("vp");}while(findVoiceProject(s,projectId)!=null);
+        }
+        String title=voiceProjectTitle(p);
+        String note=voiceProjectNote(p);
+        String script=voiceProjectScript(p);
+        var cast=voiceProjectCast(s,p,null,true);
+        var projectsValue=s.get("projects");
+        if(projectsValue!=null&&projectsValue.isJsonArray()&&find(projectsValue.getAsJsonArray(),projectId)!=null)throw bad("配音项目 ID 与作品 ID 冲突");
+        if(findVoiceProject(s,projectId)!=null)throw bad("配音项目 ID 已存在");
+        var projects=ensureVoiceProjects(s);
+        var created=new JsonObject();
+        String timestamp=now();
+        created.addProperty("id",projectId);
+        created.addProperty("title",title);
+        created.addProperty("note",note);
+        created.addProperty("script",script);
+        created.add("cast",cast);
+        created.add("takes",new JsonArray());
+        created.addProperty("createdAt",timestamp);
+        created.addProperty("updatedAt",timestamp);
+        var merged=new JsonArray();
+        merged.add(created);
+        for(var item:projects)merged.add(item);
+        s.add("voiceProjects",merged);
+    }
+
+    // 更新配音项目：未出现字段保持原值，选角传入上一版以保留“纯移除过期绑定”语义。
+    private void updateVoiceProject(JsonObject s,JsonObject p){
+        String projectId=p.has("id")&&!p.get("id").isJsonNull()?required(p,"id",90):required(p,"voiceProjectId",90);
+        if(!projectId.matches("[a-zA-Z0-9_-]{1,90}"))throw bad("配音项目 ID 无效");
+        var project=findVoiceProject(s,projectId);
+        if(project==null)throw new BusinessException(404,"配音项目不存在");
+        String title=p.has("title")?voiceProjectTitle(p):null;
+        String note=p.has("note")?voiceProjectNote(p):null;
+        String script=p.has("script")?voiceProjectScript(p):null;
+        JsonArray cast=null;
+        if(p.has("cast")){
+            var value=p.get("cast");
+            if(value==null||!value.isJsonArray()||value.getAsJsonArray().size()>50)throw bad("选角列表无效");
+            var previous=project.has("cast")&&project.get("cast").isJsonArray()?project.getAsJsonArray("cast"):null;
+            cast=CharacterProfileService.voiceCast(s,value.getAsJsonArray(),previous);
+        }
+        if(title!=null)project.addProperty("title",title);
+        if(note!=null)project.addProperty("note",note);
+        if(script!=null)project.addProperty("script",script);
+        if(cast!=null)project.add("cast",cast);
+        project.addProperty("updatedAt",now());
+    }
+
+    private static JsonArray ensureVoiceProjects(JsonObject s){
+        var value=s.get("voiceProjects");
+        if(value==null||value.isJsonNull()){var created=new JsonArray();s.add("voiceProjects",created);return created;}
+        if(!value.isJsonArray())throw new BusinessException(409,"配音项目数据结构无效，请刷新后重试");
+        return value.getAsJsonArray();
+    }
+
+    private static String voiceProjectTitle(JsonObject p){
+        var value=p.get("title");
+        if(value==null||value.isJsonNull()||!value.isJsonPrimitive()||!value.getAsJsonPrimitive().isString())throw bad("请填写配音项目名称");
+        String title=value.getAsString().strip();
+        if(title.isEmpty())throw bad("请填写配音项目名称");
+        if(title.length()>100)throw bad("配音项目名称须为 1–100 个字符");
+        return title;
+    }
+
+    private static String voiceProjectNote(JsonObject p){
+        var value=p.get("note");
+        if(value==null||value.isJsonNull())return "";
+        if(!value.isJsonPrimitive()||!value.getAsJsonPrimitive().isString())throw bad("配音项目备注须为文本");
+        String note=value.getAsString();
+        if(note.length()>10000)throw bad("配音项目备注不能超过 10000 字");
+        return note;
+    }
+
+    private static String voiceProjectScript(JsonObject p){
+        var value=p.get("script");
+        if(value==null||value.isJsonNull())return "";
+        if(!value.isJsonPrimitive()||!value.getAsJsonPrimitive().isString())throw bad("项目台词须为文本");
+        String script=value.getAsString();
+        if(script.length()>200000)throw bad("项目台词内容过长");
+        ProductionScript.parseVoiceScript(script);
+        return script;
+    }
+
+    private JsonArray voiceProjectCast(JsonObject s,JsonObject p,JsonArray previous,boolean optional){
+        var value=p.get("cast");
+        if(value==null||value.isJsonNull()){
+            if(optional)return new JsonArray();
+            throw bad("选角列表无效");
+        }
+        if(!value.isJsonArray()||value.getAsJsonArray().size()>50)throw bad("选角列表无效");
+        return CharacterProfileService.voiceCast(s,value.getAsJsonArray(),previous);
+    }
+
     // 更新作品元信息：只处理请求里出现的字段，未出现的保持原值。
     private void updateProject(JsonObject s,JsonObject p){
         // 自动协作设置只能经专用命令或新建作品校验写入，拒绝从通用项目更新注入。
@@ -644,6 +880,20 @@ public class WorkspaceService {
         project.addProperty("status",status);project.addProperty("updatedAt",now());
         // 转为暂停/放弃，或从非活动状态恢复时，自动暂停已启用的 LIVE 自动协作；恢复 LIVE 仍须显式确认与开关校验。
         if(!status.equals("ACTIVE")||!wasActive)ExpertAutomationSettings.pauseLiveForInactiveProject(project);
+    }
+    // 手动同步剧本角色：payload 仅接受 projectId，仅活动作品可用，由执行器统一走 lock/version/CAS。
+    private void syncScriptCharacters(JsonObject s,JsonObject p){
+        for(String key:p.keySet())if(!"projectId".equals(key))throw bad("同步剧本角色仅接受 projectId");
+        ScriptCharacters.sync(project(s,p),true);
+    }
+    // 完成 N22—N24 时在同一事务内自动补齐角色与选型需求；仅容忍已知业务冲突并记录简明警告，其它异常不得吞掉。
+    private static void autoSyncScriptCharacters(JsonObject project){
+        try{ScriptCharacters.sync(project,false);}
+        catch(BusinessException error){
+            if(error.getStatus()!=409)throw error;
+            String projectId=project.has("id")&&project.get("id").isJsonPrimitive()&&project.get("id").getAsJsonPrimitive().isString()?project.get("id").getAsString():"";
+            LOG.warn("剧本角色自动同步因业务冲突已跳过（projectId={}, status={}）：{}",projectId,error.getStatus(),error.getMessage());
+        }
     }
     // 保存节点：complete=false 只存草稿；complete=true 需要满足全部业务前提才允许置为完成。
     private void saveNode(JsonObject s,JsonObject p){
@@ -677,7 +927,7 @@ public class WorkspaceService {
             if(productionScript && !alreadyReviewed(node,text))reviewAgentDraft(node,p,text);}
         // 状态机：先写草稿；完成时写 output、revision+1、快照依赖修订号，并让下游失效。
         // 仅当「已完成的产物内容与本次完全一致」时才提前返回，避免重复完成把修订号推高。
-        node.addProperty("draft",text);if(complete&&node.get("status").getAsString().equals("COMPLETED")&&node.get("output").getAsString().equals(text))return;if(complete){node.addProperty("output",text);node.addProperty("status","COMPLETED");node.addProperty("revision",node.get("revision").getAsInt()+1);var dependencies=new JsonObject();for(var dependency:definition.getAsJsonArray("dependsOn")){String dep=dependency.getAsString();dependencies.addProperty(dep,project.getAsJsonObject("nodes").getAsJsonObject(dep).get("revision").getAsInt());}node.add("dependencies",dependencies);workflowEngine.snapshotNodeDependencies(project,key);invalidate(project,key);}else if(node.get("status").getAsString().equals("NOT_STARTED"))node.addProperty("status","DRAFT");
+        node.addProperty("draft",text);if(complete&&node.get("status").getAsString().equals("COMPLETED")&&node.get("output").getAsString().equals(text)){if(productionScript&&active(project))autoSyncScriptCharacters(project);return;}if(complete){node.addProperty("output",text);node.addProperty("status","COMPLETED");node.addProperty("revision",node.get("revision").getAsInt()+1);var dependencies=new JsonObject();for(var dependency:definition.getAsJsonArray("dependsOn")){String dep=dependency.getAsString();dependencies.addProperty(dep,project.getAsJsonObject("nodes").getAsJsonObject(dep).get("revision").getAsInt());}node.add("dependencies",dependencies);workflowEngine.snapshotNodeDependencies(project,key);invalidate(project,key);}else if(node.get("status").getAsString().equals("NOT_STARTED"))node.addProperty("status","DRAFT");
         else if(productionScript&&"COMPLETED".equals(node.get("status").getAsString())&&!node.get("output").getAsString().equals(text)){
             node.addProperty("status","NEEDS_REVALIDATION");
             invalidate(project,key);
@@ -689,6 +939,7 @@ public class WorkspaceService {
                 invalidate(project,id);
             }
         }
+        if(complete&&productionScript&&active(project))autoSyncScriptCharacters(project);
         node.addProperty("updatedAt",now());
     }
 

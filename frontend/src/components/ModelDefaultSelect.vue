@@ -3,6 +3,8 @@ import {computed} from 'vue'
 import {useWorkbench} from '../stores/workbench'
 const props=withDefaults(defineProps<{scope:'GLOBAL'|'PROJECT'|'NODE'|'AGENT';label:string;projectId?:string;nodeId?:string;agentId?:string}>(),{projectId:'',nodeId:'',agentId:''})
 const store=useWorkbench()
+// TTS 模型单独在模型中心的 TTS 页签绑定，不作为大模型默认候选。
+const models=computed(()=>store.state.models.filter(model=>!model.capabilities.includes('TTS')))
 const value=computed(()=>{
  const project=store.state.projects.find(p=>p.id===props.projectId)
  const map=props.scope==='GLOBAL'?store.state.globalBindings:props.scope==='AGENT'?store.state.agentBindings[props.agentId]:props.scope==='PROJECT'?project?.bindings:project?.nodeBindings[props.nodeId]
@@ -14,12 +16,12 @@ function select(event:Event){store.command({type:'SET_DEFAULT_MODEL',payload:{sc
 <label class="default-model-field">
  <span class="default-model-label">{{label}}</span>
  <span class="default-model-control">
-  <select :aria-label="label" :value="value" :disabled="store.saving||!store.ready" @change="select">
-   <option value="">{{scope==='GLOBAL'?'暂不设置全局模型':'继承上级模型'}}</option>
-   <option v-for="model in store.state.models" :key="model.id" :value="model.id">{{model.name}}</option>
-  </select>
- </span>
- <small v-if="!store.state.models.length">请先在模型中心登记模型。</small>
+   <select :aria-label="label" :value="value" :disabled="store.saving||!store.ready" @change="select">
+    <option value="">{{scope==='GLOBAL'?'暂不设置全局模型':'继承上级模型'}}</option>
+    <option v-for="model in models" :key="model.id" :value="model.id">{{model.name}}</option>
+   </select>
+  </span>
+  <small v-if="!models.length">请先在模型中心登记模型。</small>
 </label>
 </template>
 <style scoped>

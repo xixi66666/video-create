@@ -194,6 +194,7 @@ public class VisualCandidateService {
         if(!w.has("characters")||!w.get("characters").isJsonArray())w.add("characters",new JsonArray());
         JsonArray characters=w.getAsJsonArray("characters");
         JsonObject existing=null;
+        boolean pendingExisting=false;
         for(var item:characters){
             if(!item.isJsonObject())throw bad("角色记录格式异常");
             var character=item.getAsJsonObject();
@@ -201,20 +202,38 @@ public class VisualCandidateService {
             if(profileId.equals(boundProfileId)){
                 if(existing!=null)throw new BusinessException(409,"作品内存在重复的导入角色记录，请先核对");
                 existing=character;
+                pendingExisting=false;
             }else if(profileId.equals(optionalStoredText(character,"id"))&&boundProfileId.isEmpty()){
-                throw new BusinessException(409,"角色编号与现有作品角色冲突，无法导入该人物档案");
+                if(isPendingScriptCharacter(character)&&name.equals(optionalStoredText(character,"name"))){
+                    if(existing!=null)throw new BusinessException(409,"作品内存在重复的导入角色记录，请先核对");
+                    existing=character;
+                    pendingExisting=true;
+                }else{
+                    throw new BusinessException(409,"角色编号与现有作品角色冲突，无法导入该人物档案");
+                }
             }
         }
-        if(existing!=null){
-            long existingRevision=storedProfileRevision(existing);
-            if(existingRevision>profileRevision)throw new BusinessException(409,"作品已导入更高版本 v"+existingRevision+"，不能用旧版 v"+profileRevision+" 覆盖");
-            if(existingRevision==profileRevision&&CharacterProfileService.profileCharacterMatches(state,w,projectId,existing,views))return;
+        if(existing==null){
+            for(var item:characters){
+                if(!item.isJsonObject())continue;
+                var character=item.getAsJsonObject();
+                if(!name.equals(optionalStoredText(character,"name")))continue;
+                if(!isPendingScriptCharacter(character))throw bad("同一作品内角色名称不能重复");
+                if(existing!=null)throw bad("同一作品内角色名称不能重复");
+                existing=character;
+                pendingExisting=true;
+            }
         }
         for(var item:characters){
             if(!item.isJsonObject())continue;
             var character=item.getAsJsonObject();
             if(character==existing)continue;
             if(name.equals(optionalStoredText(character,"name")))throw bad("同一作品内角色名称不能重复");
+        }
+        if(existing!=null&&!pendingExisting){
+            long existingRevision=storedProfileRevision(existing);
+            if(existingRevision>profileRevision)throw new BusinessException(409,"作品已导入更高版本 v"+existingRevision+"，不能用旧版 v"+profileRevision+" 覆盖");
+            if(existingRevision==profileRevision&&CharacterProfileService.profileCharacterMatches(state,w,projectId,existing,views))return;
         }
         var assetsValue=state.get("assets");
         if(assetsValue==null||!assetsValue.isJsonArray())throw new BusinessException(409,"素材数据异常，请刷新后重试");
@@ -384,6 +403,12 @@ public class VisualCandidateService {
         if(value==null||!value.isJsonPrimitive()||!value.getAsJsonPrimitive().isNumber())throw new BusinessException(409,"导入记录缺少有效的来源档案版本，请重新导入");
         try{long revision=value.getAsBigDecimal().longValueExact();if(revision<1||revision>1000000000L)throw new ArithmeticException();return revision;}
         catch(ArithmeticException e){throw new BusinessException(409,"导入记录缺少有效的来源档案版本，请重新导入");}
+    }
+
+    private static boolean isPendingScriptCharacter(JsonObject character){
+        if(character==null||!optionalStoredText(character,"profileId").isEmpty())return false;
+        var views=character.get("views");
+        return views!=null&&views.isJsonObject()&&views.getAsJsonObject().size()==0;
     }
 
     private static String optionalStoredText(JsonObject obj,String key){
@@ -602,7 +627,7 @@ public class VisualCandidateService {
         if(project.has("visualWorkbench")){var w=project.getAsJsonObject("visualWorkbench");if(w.get("schemaVersion").getAsInt()!=3){for(var x:w.getAsJsonArray("needs")){var n=x.getAsJsonObject();var binding=new JsonObject();for(String k:List.of("sourceNodeId","consumerNodeIds"))if(n.has(k))binding.add(k,n.get(k).deepCopy());String source=n.has("sourceNodeId")?n.get("sourceNodeId").getAsString():"";n.add("legacyBinding",binding);if(isOwner(source))n.addProperty("productionNodeId",source);n.remove("sourceNodeId");n.remove("consumerNodeIds");}w.addProperty("schemaVersion",3);w.add("uses",new JsonArray());changed=true;}}
     }return changed;}
     public static JsonObject inputs(JsonObject project,String nodeId){if(!project.has("visualWorkbench"))return null;var w=project.getAsJsonObject("visualWorkbench");var result=new JsonObject();var needs=new JsonArray();var placements=new JsonArray();var candidates=new JsonArray();var ids=new HashSet<String>();var selected=new HashSet<String>();for(var raw:w.getAsJsonArray("uses")){var u=raw.getAsJsonObject();if(u.get("nodeId").getAsString().equals(nodeId))for(var id:u.getAsJsonArray("placementIds"))selected.add(id.getAsString());}for(var x:w.getAsJsonArray("placements")){var p=x.getAsJsonObject();if(selected.contains(p.get("id").getAsString()))ids.add(p.get("needId").getAsString());}for(var x:w.getAsJsonArray("needs")){var n=x.getAsJsonObject();if(ids.contains(n.get("id").getAsString())||nodeId.equals(n.has("productionNodeId")?n.get("productionNodeId").getAsString():"")){needs.add(n.deepCopy());ids.add(n.get("id").getAsString());}}if(needs.isEmpty())return null;var candidateIds=new HashSet<String>();for(var raw:w.getAsJsonArray("placements")){var p=raw.getAsJsonObject();if(selected.contains(p.get("id").getAsString())||(isOwner(nodeId)&&active(p)&&ids.contains(p.get("needId").getAsString()))){placements.add(p.deepCopy());candidateIds.add(p.get("candidateId").getAsString());}}for(var raw:w.getAsJsonArray("candidates"))if(candidateIds.contains(raw.getAsJsonObject().get("id").getAsString()))candidates.add(raw.deepCopy());result.add("needs",needs);result.add("placements",placements);result.add("candidates",candidates);return result;}
-    private static JsonObject empty(){var w=new JsonObject();w.addProperty("schemaVersion",3);w.addProperty("revision",0);for(String key:List.of("needs","batches","candidates","placements","uses","legacyAdoptions"))w.add(key,new JsonArray());return w;}
+    static JsonObject empty(){var w=new JsonObject();w.addProperty("schemaVersion",3);w.addProperty("revision",0);for(String key:List.of("needs","batches","candidates","placements","uses","legacyAdoptions","characters"))w.add(key,new JsonArray());return w;}
     private static JsonObject workbench(JsonObject project){if(!project.has("visualWorkbench"))project.add("visualWorkbench",empty());return project.getAsJsonObject("visualWorkbench");}
     private static Set<String> changed(JsonObject w,JsonObject need){need.addProperty("revision",need.get("revision").getAsLong()+1);w.addProperty("revision",w.get("revision").getAsLong()+1);var result=new LinkedHashSet<String>();if(need.has("productionNodeId"))result.add(owner(need.get("productionNodeId").getAsString()));for(var raw:w.getAsJsonArray("uses")){var u=raw.getAsJsonObject();for(var id:u.getAsJsonArray("placementIds"))if(find(w,"placements",id.getAsString()).get("needId").equals(need.get("id")))result.add(u.get("nodeId").getAsString());}return result;}
     private static Set<String> usePlan(JsonObject w,JsonObject p){String nodeId=string(p,"nodeId",5,true);if(!Set.of("N31","N32").contains(nodeId))throw bad("采用方案只能交给粗剪或精剪");if(!p.has("placementIds")||!p.get("placementIds").isJsonArray()||p.getAsJsonArray("placementIds").isEmpty()||p.getAsJsonArray("placementIds").size()>2000)throw bad("请选择实际使用的成片画面");var ids=new JsonArray();var unique=new HashSet<String>();for(var id:p.getAsJsonArray("placementIds")){var x=find(w,"placements",id.getAsString());if(!active(x)||!x.get("purpose").getAsString().equals("TIMELINE"))throw bad("只能交接有效成片画面");owner(string(find(w,"needs",x.get("needId").getAsString()),"productionNodeId",5,true));if(unique.add(id.getAsString()))ids.add(id.deepCopy());}var uses=w.getAsJsonArray("uses");uses.asList().removeIf(x->x.getAsJsonObject().get("nodeId").getAsString().equals(nodeId));var use=new JsonObject();use.addProperty("nodeId",nodeId);use.add("placementIds",ids);uses.add(use);return Set.of(nodeId);}

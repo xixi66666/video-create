@@ -19,6 +19,7 @@ for(const guide of ['44-casting-plan.md','45-expert-automation.md','46-expert-pr
 }
 fs.copyFileSync(path.join(root,'docs/22-comfyui-local-connector.md'),path.join(root,'frontend/public/guides/22-comfyui-local-connector.md'))
 fs.copyFileSync(path.join(root,'docs/32-media-quality-and-shot-production.md'),path.join(root,'frontend/public/guides/32-media-quality-and-shot-production.md'))
+fs.copyFileSync(path.join(root,'docs/47-remotion-template-rendering.md'),path.join(root,'frontend/public/guides/47-remotion-template-rendering.md'))
 console.log(`Catalog synchronized: 49 active nodes, ${catalog.agents.length} roles, 25 capabilities, 6 gates.`)
 
 for(const destination of ["frontend/src/data/model-parameter-policy.json","backend/src/main/resources/model-parameter-policy.json"]){fs.copyFileSync(path.join(root,"specs/model-parameter-policy.json"),path.join(root,destination))}

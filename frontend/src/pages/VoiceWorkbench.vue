@@ -5,6 +5,7 @@ import { useWorkbench } from '../stores/workbench'
 import Icon from '../components/Icon.vue'
 import SmartCasting from '../components/SmartCasting.vue'
 import VoiceAudition from '../components/VoiceAudition.vue'
+import VoiceProjects from '../components/VoiceProjects.vue'
 import VoiceRoleLibrary from '../components/VoiceRoleLibrary.vue'
 import { projectLinkedVoiceId, sampleDisplayLabel } from '../lib/voice-audition'
 
@@ -494,8 +495,10 @@ onUnmounted(() => { alive=false; scriptSeq++; listenSeq++; clearTimeout(timer); 
           </div>
           <div class="voice-create-actions"><label class="voice-check"><input v-model="clean" type="checkbox">素材已是干声，跳过 BGM 分离</label><button class="btn primary" :disabled="busy" @click="extract"><Icon name="Sparkles" :size="16"/>提取声音</button></div>
         </section>
+        <VoiceProjects :voices="voices" :configured="configured"/>
         <section class="voice-create voice-cast" aria-labelledby="cast-heading">
           <div class="voice-section-head"><div><h2 id="cast-heading">为作品选角</h2><p>把当前声音分配给作品中的说话人。</p></div></div>
+          <p class="voice-hint voice-linkage-note">以下为视频作品交付用的联动区域（N23/N27/N28）：纯试音或配音请使用上方「配音项目」，不要为此新建视频作品。</p>
           <div class="voice-form-grid"><label class="voice-label">作品<select v-model="projectId"><option value="">选择作品</option><option v-for="p in store.state.projects" :key="p.id" :value="p.id">{{ p.title }}</option></select></label><label class="voice-label">说话人<input v-model="speaker" placeholder="例如：旁白"></label></div>
           <div class="voice-create-actions"><span class="voice-hint">{{ current?.selected ? '当前角色：'+current.name : '先选择已定档的声音角色' }}</span><button class="btn primary" :disabled="!project || !current?.selected || store.saving" @click="cast">保存选角</button></div>
           <div v-if="project?.voiceCast?.length" class="voice-cast-list"><div v-for="item in project.voiceCast" :key="item.speaker"><span><strong>{{ item.speaker }}</strong> · {{ voices.find(v => v.id === item.roleId)?.name ?? item.name }} <small>v{{ item.version }}</small><small v-if="item.profileId"> · 档案 v{{ item.profileRevision }}</small></span><button class="voice-link" @click="removeCast(item.speaker)">移除</button></div></div>
@@ -503,6 +506,7 @@ onUnmounted(() => { alive=false; scriptSeq++; listenSeq++; clearTimeout(timer); 
         <SmartCasting :project-id="projectId" :script-text="dubScript" :loaded-script="loadedScript" :voices="voices" :loading-script="loadingScript" :script-status="scriptStatus" :node-id="planNodeId" @load-script="loadProjectScript" @preview="previewVoiceFromCasting" @mimo="openMimoFromCasting"/>
         <section class="voice-create voice-dub" aria-labelledby="dub-heading">
           <div class="voice-section-head"><div><h2 id="dub-heading">作品自动配音</h2><p>按作品选角逐句生成配音，并保存完整音轨。</p></div></div>
+          <p class="voice-hint voice-linkage-note">这是给视频作品 N28 交付用的联动区域；纯试音或配音请使用上方「配音项目」，不要为此新建视频作品。</p>
           <p v-if="!project" class="voice-hint">请先在上方选择作品并为说话人保存选角。</p>
           <template v-else>
             <div class="voice-subhead"><h3>配音台词</h3><button type="button" class="voice-link" :disabled="dubBusy || loadingScript" @click="loadProjectScript">读取作品脚本</button></div>

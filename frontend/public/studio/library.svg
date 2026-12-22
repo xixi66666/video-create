@@ -1,0 +1,281 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360" role="img" aria-label="素材与资产：暖色阳光下的叠放相片与拍立得">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#fdf2da"/>
+    <stop offset=".35" stop-color="#f9e0ba"/>
+    <stop offset=".7" stop-color="#f2c594"/>
+    <stop offset="1" stop-color="#e4a671"/>
+  </linearGradient>
+  <radialGradient id="sunwash" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#fffbe9" stop-opacity=".9"/>
+    <stop offset=".45" stop-color="#ffe9bd" stop-opacity=".45"/>
+    <stop offset="1" stop-color="#ffe9bd" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="warmCorner" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#d98a56" stop-opacity=".38"/>
+    <stop offset="1" stop-color="#d98a56" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="frameG" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#fffefb"/>
+    <stop offset=".55" stop-color="#fff9ee"/>
+    <stop offset="1" stop-color="#f3e6d3"/>
+  </linearGradient>
+  <linearGradient id="p1sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#8fd8dc"/>
+    <stop offset=".6" stop-color="#d9f0dc"/>
+    <stop offset="1" stop-color="#ffe9b8"/>
+  </linearGradient>
+  <linearGradient id="p1sea" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#3aa7b0"/>
+    <stop offset="1" stop-color="#12566c"/>
+  </linearGradient>
+  <linearGradient id="p2sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffd79a"/>
+    <stop offset=".6" stop-color="#f59d55"/>
+    <stop offset="1" stop-color="#ea7a44"/>
+  </linearGradient>
+  <linearGradient id="p3sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#4a327f"/>
+    <stop offset=".55" stop-color="#b0548f"/>
+    <stop offset="1" stop-color="#ffb07c"/>
+  </linearGradient>
+  <linearGradient id="p4sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffd88f"/>
+    <stop offset=".5" stop-color="#f79a55"/>
+    <stop offset="1" stop-color="#dc5a40"/>
+  </linearGradient>
+  <linearGradient id="p4lake" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#f9b268"/>
+    <stop offset=".35" stop-color="#d86446"/>
+    <stop offset="1" stop-color="#5e2a4c"/>
+  </linearGradient>
+  <radialGradient id="p4sun" cx=".42" cy=".38" r=".68">
+    <stop offset="0" stop-color="#fffbe8"/>
+    <stop offset=".55" stop-color="#ffe6a8"/>
+    <stop offset="1" stop-color="#ffc46a"/>
+  </radialGradient>
+  <radialGradient id="vig" cx=".5" cy=".46" r=".78">
+    <stop offset=".56" stop-color="#5a2e1c" stop-opacity="0"/>
+    <stop offset=".86" stop-color="#5a2e1c" stop-opacity=".2"/>
+    <stop offset="1" stop-color="#5a2e1c" stop-opacity=".46"/>
+  </radialGradient>
+  <filter id="shadow" x="-35%" y="-35%" width="170%" height="170%">
+    <feDropShadow dx="0" dy="7" stdDeviation="7" flood-color="#5a2e1c" flood-opacity=".34"/>
+  </filter>
+  <filter id="blur2" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2"/></filter>
+  <filter id="blur10" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="10"/></filter>
+  <filter id="blur14" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="14"/></filter>
+  <filter id="grain" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency=".86" numOctaves="2" seed="71" stitchTiles="stitch"/>
+    <feColorMatrix type="saturate" values="0"/>
+  </filter>
+  <clipPath id="p1clip"><rect x="-82" y="-56" width="164" height="100" rx="2"/></clipPath>
+  <clipPath id="p2clip"><rect x="-79" y="-55" width="158" height="98" rx="2"/></clipPath>
+  <clipPath id="p3clip"><rect x="-92" y="-59" width="184" height="108" rx="2"/></clipPath>
+  <clipPath id="p4clip"><rect x="-82" y="-95" width="164" height="162" rx="2"/></clipPath>
+  <path id="star" d="M0 -9 Q1.2 -1.2 9 0 Q1.2 1.2 0 9 Q-1.2 1.2 -9 0 Q-1.2 -1.2 0 -9 Z"/>
+</defs>
+
+<!-- 暖阳背景与叶影 -->
+<rect width="640" height="360" fill="url(#bg)"/>
+<circle cx="96" cy="48" r="330" fill="url(#sunwash)"/>
+<ellipse cx="590" cy="330" rx="230" ry="180" fill="url(#warmCorner)"/>
+<path d="M-40 0 L110 0 L360 360 L210 360 Z" fill="#fff6df" opacity=".22" filter="url(#blur10)"/>
+<path d="M250 -10 L330 -10 L600 360 L520 360 Z" fill="#fff6df" opacity=".14" filter="url(#blur10)"/>
+<g filter="url(#blur14)" fill="#b87243">
+  <path d="M560 -30 C518 6 508 50 548 82 C594 58 616 20 636 -22 Z" opacity=".3"/>
+  <path d="M654 58 C618 68 598 96 612 128 C642 122 656 98 662 74 Z" opacity=".24"/>
+  <path d="M-30 296 C14 278 54 288 74 322 C40 348 0 344 -30 326 Z" opacity=".26"/>
+  <path d="M60 370 C54 330 72 298 104 278 C118 312 102 344 78 370 Z" opacity=".18"/>
+</g>
+<!-- 角落手绘枝叶 -->
+<g fill="none" stroke="#a9693f" opacity=".42" stroke-linecap="round">
+  <path d="M4 358 C24 332 42 310 70 286" stroke-width="2.2"/>
+  <path d="M22 334 C14 320 16 306 26 298 C36 308 36 324 22 334 Z" fill="#c98f5c" stroke-width="1.2"/>
+  <path d="M40 314 C32 300 36 286 46 278 C56 290 54 306 40 314 Z" fill="#d9a36d" stroke-width="1.2"/>
+  <path d="M56 298 C64 286 78 280 90 284 C84 296 70 302 56 298 Z" fill="#c98f5c" stroke-width="1.2"/>
+  <path d="M30 326 C44 322 58 328 64 338 C50 344 38 338 30 326 Z" fill="#d9a36d" stroke-width="1.2"/>
+  <path d="M70 286 C70 272 78 260 90 256 C94 268 88 280 70 286 Z" fill="#c98f5c" stroke-width="1.2"/>
+</g>
+<g fill="#fff4d6" filter="url(#blur2)">
+  <circle cx="574" cy="44" r="17" opacity=".55"/>
+  <circle cx="606" cy="302" r="13" opacity=".45"/>
+  <circle cx="42" cy="182" r="10" opacity=".45"/>
+  <circle cx="516" cy="26" r="8" opacity=".4"/>
+</g>
+
+<!-- 相片叠放投影 -->
+<ellipse cx="326" cy="338" rx="232" ry="22" fill="#7a4326" opacity=".24" filter="url(#blur14)"/>
+
+<!-- 相片一：海风与帆（后左） -->
+<g transform="translate(192 172) rotate(-13)">
+  <rect x="-93" y="-67" width="186" height="134" rx="6" fill="url(#frameG)" filter="url(#shadow)"/>
+  <g clip-path="url(#p1clip)">
+    <rect x="-82" y="-56" width="164" height="100" fill="url(#p1sky)"/>
+    <circle cx="36" cy="-22" r="22" fill="#ffe9a8" opacity=".32"/>
+    <circle cx="36" cy="-22" r="13" fill="#ffe9a8"/>
+    <path d="M-82 -4 H82 V44 H-82 Z" fill="url(#p1sea)"/>
+    <path d="M-82 -4 L-60 -4 L-50 -13 L-40 -6 L-34 -4 Z" fill="#1f6c79"/>
+    <path d="M-82 -4 H82" fill="none" stroke="#fff3d0" stroke-width="1.4" opacity=".65"/>
+    <g fill="#fff0d0" opacity=".8">
+      <ellipse cx="36" cy="6" rx="12" ry="1.4"/>
+      <ellipse cx="33" cy="13" rx="7" ry="1.2"/>
+      <ellipse cx="38" cy="20" rx="10" ry="1.4"/>
+      <ellipse cx="35" cy="28" rx="6" ry="1.2"/>
+      <ellipse cx="40" cy="36" rx="9" ry="1.4"/>
+    </g>
+    <g fill="none" stroke="#c9f2ec" stroke-width="1" stroke-linecap="round" opacity=".55">
+      <path d="M-64 10 q12 -3 24 0 M-46 19 q10 -3 20 0 M4 24 q12 -3 24 0 M-24 34 q12 -3 24 0 M20 38 q10 -2 20 0"/>
+    </g>
+    <g transform="translate(-18 2)">
+      <path d="M-11 8 C-6 12 8 12 13 7 L11 12 C5 15 -5 15 -9 12 Z" fill="#c05a3a"/>
+      <path d="M0 7 V-16" fill="none" stroke="#4a2a2a" stroke-width="1.6"/>
+      <path d="M1 -15 L1 5 L12 5 Z" fill="#fff8e8"/>
+      <path d="M-1 -11 L-1 5 L-10 5 Z" fill="#ffe3b8"/>
+      <path d="M-6 17 q8 2 16 0" fill="none" stroke="#fff3d0" stroke-width="1.2" opacity=".5"/>
+    </g>
+    <g fill="none" stroke="#2f6e78" stroke-width="1.2" stroke-linecap="round">
+      <path d="M-6 -33 q4 -4 8 0 M2 -37 q4 -4 8 0 M-30 -40 q3 -3 6 0"/>
+    </g>
+  </g>
+  <rect x="-82" y="-56" width="164" height="100" rx="2" fill="none" stroke="#3b1d12" stroke-opacity=".18"/>
+  <path d="M-70 56 h24" fill="none" stroke="#e07a55" stroke-width="2.4" stroke-linecap="round" opacity=".8"/>
+  <circle cx="64" cy="56" r="3" fill="#f0b25e"/>
+  <g transform="translate(-62 -62) rotate(-8)">
+    <rect x="-26" y="-9" width="52" height="18" rx="2" fill="#f4c467" opacity=".86"/>
+    <path d="M-18 -9 v18 M-6 -9 v18 M6 -9 v18 M18 -9 v18" fill="none" stroke="#fff3d0" stroke-width="2" opacity=".5"/>
+  </g>
+</g>
+
+<!-- 相片二：金色沙丘（后右） -->
+<g transform="translate(470 158) rotate(10)">
+  <rect x="-90" y="-66" width="180" height="132" rx="6" fill="url(#frameG)" filter="url(#shadow)"/>
+  <g clip-path="url(#p2clip)">
+    <rect x="-79" y="-55" width="158" height="98" fill="url(#p2sky)"/>
+    <circle cx="26" cy="-16" r="24" fill="#ffe6a8" opacity=".35"/>
+    <circle cx="26" cy="-16" r="17" fill="#fff2c8"/>
+    <path d="M-70 -36 C-50 -40 -30 -38 -12 -34" fill="none" stroke="#fff1cf" stroke-width="2" opacity=".5" stroke-linecap="round"/>
+    <path d="M-79 12 C-52 -8 -22 -4 2 8 C26 0 54 -2 79 12 V43 H-79 Z" fill="#d9773f"/>
+    <path d="M-79 31 C-40 15 4 17 40 27 C56 31 70 35 79 39 V43 H-79 Z" fill="#a84a2e"/>
+    <path d="M-74 15 C-52 0 -26 2 -4 11 M8 12 C28 4 50 4 72 14" fill="none" stroke="#ffd39a" stroke-width="1.6" opacity=".55" stroke-linecap="round"/>
+    <path d="M-40 32 C-22 24 0 24 20 30" fill="none" stroke="#f6b27a" stroke-width="1.2" opacity=".45" stroke-linecap="round"/>
+    <g fill="#5b2a24">
+      <path d="M-46 22 l3 -5 3 5 z M-40 24 l2.4 -4 2.4 4 z"/>
+    </g>
+    <g fill="none" stroke="#8a3d2a" stroke-width="1.2" stroke-linecap="round">
+      <path d="M-10 -40 q4 -4 8 0 M0 -44 q4 -4 8 0 M12 -40 q3 -3 6 0"/>
+    </g>
+  </g>
+  <rect x="-79" y="-55" width="158" height="98" rx="2" fill="none" stroke="#3b1d12" stroke-opacity=".18"/>
+  <circle cx="-58" cy="55" r="6" fill="none" stroke="#e08a4a" stroke-width="2"/>
+  <path d="M-68 55 h4 M-52 55 h4 M-58 45 v4 M-58 61 v4 M-65 48 l3 3 M-51 62 l-3 -3 M-51 48 l-3 3 M-65 62 l3 -3" fill="none" stroke="#e08a4a" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M34 55 h20 M58 55 h8" fill="none" stroke="#d9773f" stroke-width="2.2" stroke-linecap="round" opacity=".7"/>
+  <g transform="translate(64 -60) rotate(12)">
+    <rect x="-25" y="-9" width="50" height="18" rx="2" fill="#9fc7a0" opacity=".88"/>
+    <path d="M-16 -9 v18 M-4 -9 v18 M8 -9 v18 M20 -9 v18" fill="none" stroke="#e9f5e2" stroke-width="2" opacity=".5"/>
+  </g>
+</g>
+
+<!-- 相片三：紫色黄昏（中下） -->
+<g transform="translate(388 264) rotate(6)">
+  <rect x="-103" y="-70" width="206" height="140" rx="6" fill="url(#frameG)" filter="url(#shadow)"/>
+  <g clip-path="url(#p3clip)">
+    <rect x="-92" y="-59" width="184" height="108" fill="url(#p3sky)"/>
+    <circle cx="30" cy="4" r="20" fill="#ffd8a0" opacity=".7"/>
+    <circle cx="30" cy="4" r="13" fill="#fff0c4"/>
+    <path d="M-92 18 L-64 -2 L-42 12 L-18 -14 L6 12 L28 0 L52 10 L74 -8 L92 8 V49 H-92 Z" fill="#38255e"/>
+    <path d="M-18 -14 L-8 0 L-17 3 L-26 -2 Z" fill="#ffd9c0" opacity=".8"/>
+    <path d="M-18 -14 L-30 2 L-42 12 L-26 8 L-14 0 Z" fill="#241844" opacity=".6"/>
+    <path d="M-92 34 C-60 26 -26 28 4 34 C36 28 66 30 92 36 V49 H-92 Z" fill="#1d1638"/>
+    <g fill="none" stroke="#ffc4a0" stroke-width="1.2" opacity=".5" stroke-linecap="round">
+      <path d="M-60 38 h16 M-30 42 h20 M22 40 h18 M48 44 h14"/>
+    </g>
+  </g>
+  <rect x="-92" y="-59" width="184" height="108" rx="2" fill="none" stroke="#3b1d12" stroke-opacity=".18"/>
+  <path d="M-76 60 h30" fill="none" stroke="#7a4b8f" stroke-width="2.4" stroke-linecap="round" opacity=".7"/>
+</g>
+
+<!-- 主相片四：湖畔日落拍立得（最前） -->
+<g transform="translate(328 196) rotate(3.5)">
+  <rect x="-95" y="-108" width="190" height="216" rx="7" fill="url(#frameG)" filter="url(#shadow)"/>
+  <g clip-path="url(#p4clip)">
+    <rect x="-82" y="-95" width="164" height="162" fill="url(#p4sky)"/>
+    <circle cx="20" cy="-4" r="40" fill="#ffdf9c" opacity=".4"/>
+    <circle cx="20" cy="-4" r="26" fill="url(#p4sun)"/>
+    <g filter="url(#blur2)">
+      <ellipse cx="14" cy="-30" rx="52" ry="3" fill="#c9563f" opacity=".55"/>
+      <ellipse cx="34" cy="-48" rx="40" ry="2.6" fill="#d96a49" opacity=".5"/>
+      <ellipse cx="-30" cy="-64" rx="44" ry="3" fill="#ffe0a8" opacity=".3"/>
+    </g>
+    <path d="M-82 12 L-56 -8 L-36 6 L-10 -18 L14 6 L34 -6 L58 -14 L82 6 V14 H-82 Z" fill="#7c3f66"/>
+    <path d="M-10 -18 L0 -4 L-9 0 L-19 -5 Z" fill="#ffe2b8" opacity=".85"/>
+    <path d="M58 -14 L68 -2 L60 1 L51 -4 Z" fill="#ffd0a0" opacity=".7"/>
+    <path d="M-56 -8 L-46 2 L-56 4 L-64 0 Z" fill="#d99a9a" opacity=".55"/>
+    <rect x="-82" y="10" width="164" height="57" fill="url(#p4lake)"/>
+    <ellipse cx="20" cy="22" rx="46" ry="10" fill="#ffe2a4" opacity=".45" filter="url(#blur2)"/>
+    <g fill="#ffeab4">
+      <ellipse cx="20" cy="14" rx="20" ry="1.6" opacity=".95"/>
+      <ellipse cx="17" cy="19" rx="11" ry="1.4" opacity=".88"/>
+      <ellipse cx="23" cy="24" rx="18" ry="1.7" opacity=".85"/>
+      <ellipse cx="18" cy="30" rx="10" ry="1.5" opacity=".78"/>
+      <ellipse cx="25" cy="37" rx="18" ry="1.8" opacity=".7"/>
+      <ellipse cx="19" cy="45" rx="11" ry="1.6" opacity=".6"/>
+      <ellipse cx="27" cy="54" rx="17" ry="1.8" opacity=".48"/>
+      <ellipse cx="23" cy="62" rx="10" ry="1.5" opacity=".38"/>
+    </g>
+    <g fill="none" stroke="#ffe2b0" stroke-width="1.1" stroke-linecap="round" opacity=".5">
+      <path d="M-62 24 q12 -3 24 0 M-48 38 q10 -3 20 0 M48 28 q12 -3 24 0 M44 48 q10 -2 20 0 M-24 58 q12 -3 24 0"/>
+    </g>
+    <g fill="none" stroke="#5a2a4a" stroke-width="1.1" stroke-linecap="round" opacity=".45">
+      <path d="M-40 32 q10 -2 20 0 M54 40 q8 -2 16 0 M-8 50 q10 -2 20 0"/>
+    </g>
+    <g transform="translate(-34 24)">
+      <path d="M-9 7 C-5 10 6 10 10 6 L8 10 C4 12 -4 12 -8 10 Z" fill="#4a2440"/>
+      <path d="M0 6 V-12" fill="none" stroke="#4a2440" stroke-width="1.4"/>
+      <path d="M1 -11 L1 4 L9 4 Z" fill="#fff3d8"/>
+      <path d="M-1 -8 L-1 4 L-8 4 Z" fill="#ffd6a0"/>
+      <path d="M-5 14 q7 2 14 0" fill="none" stroke="#ffe2b0" stroke-width="1.1" opacity=".5"/>
+    </g>
+    <g fill="#3a1b3d">
+      <path d="M-82 67 V46 L-76 54 L-73 40 L-67 52 L-63 36 L-58 50 L-53 44 L-50 56 L-45 50 L-42 67 Z"/>
+      <path d="M82 67 V48 L76 56 L73 44 L68 54 L63 42 L59 54 L54 50 L50 60 L46 56 L44 67 Z"/>
+    </g>
+    <g fill="none" stroke="#5a2a4a" stroke-width="1.3" stroke-linecap="round">
+      <path d="M-44 -62 q4 -4 8 0 M-34 -68 q4 -4 8 0 M42 -72 q4 -4 8 0 M52 -66 q3 -3 6 0"/>
+    </g>
+  </g>
+  <rect x="-82" y="-95" width="164" height="162" rx="2" fill="none" stroke="#3b1d12" stroke-opacity=".2"/>
+  <path d="M46 90 C40 84 36 81 36 77 C36 73 41 71 46 75 C51 71 56 73 56 77 C56 81 52 84 46 90 Z" fill="#e2604a"/>
+  <g transform="translate(-56 83)" fill="none" stroke="#e8945a" stroke-width="2" stroke-linecap="round">
+    <circle r="7"/>
+    <path d="M0 -12 V-9 M0 12 V9 M-12 0 H-9 M12 0 H9 M-8.5 -8.5 L-6.4 -6.4 M8.5 8.5 L6.4 6.4 M-8.5 8.5 L-6.4 6.4 M8.5 -8.5 L6.4 -6.4"/>
+  </g>
+  <path d="M-34 84 C-20 79 -4 79 12 83" fill="none" stroke="#e8b07a" stroke-width="2" stroke-linecap="round"/>
+  <g transform="translate(2 -110) rotate(-3)">
+    <rect x="-30" y="-10" width="60" height="20" rx="2" fill="#ffb07a" opacity=".88"/>
+    <path d="M-20 -10 v20 M-4 -10 v20 M12 -10 v20 M24 -10 v20" fill="none" stroke="#fff0dc" stroke-width="2.2" opacity=".55"/>
+  </g>
+</g>
+
+<!-- 暖光星屑 -->
+<g fill="#fff8e6">
+  <use href="#star" transform="translate(48 92) scale(.8)"/>
+  <use href="#star" transform="translate(592 70) scale(.9)"/>
+  <use href="#star" transform="translate(604 182) scale(.55)"/>
+  <use href="#star" transform="translate(52 250) scale(.7)"/>
+  <use href="#star" transform="translate(590 330) scale(.8)"/>
+  <use href="#star" transform="translate(250 44) scale(.55)"/>
+  <use href="#star" transform="translate(462 46) scale(.65)"/>
+  <circle cx="112" cy="58" r="2" opacity=".7"/>
+  <circle cx="66" cy="152" r="1.6" opacity=".6"/>
+  <circle cx="618" cy="122" r="1.8" opacity=".6"/>
+  <circle cx="478" cy="30" r="1.5" opacity=".55"/>
+  <circle cx="28" cy="286" r="1.8" opacity=".55"/>
+  <circle cx="616" cy="282" r="1.6" opacity=".55"/>
+  <circle cx="540" cy="342" r="1.8" opacity=".5"/>
+</g>
+
+<!-- 暗角与胶片颗粒 -->
+<rect width="640" height="360" fill="url(#vig)"/>
+<rect width="640" height="360" filter="url(#grain)" opacity=".14" style="mix-blend-mode:overlay"/>
+</svg>

@@ -6,6 +6,7 @@ import './style.css'
 
 const router=createRouter({history:createWebHistory(),routes:[
  {path:'/',component:()=>import('./pages/Dashboard.vue')}, {path:'/projects',component:()=>import('./pages/Projects.vue')},
+ {path:'/projects/:id/canvas',component:()=>import('./pages/CreativeCanvas.vue'),meta:{canvas:true}},
  {path:'/projects/:id/:tab?',component:()=>import('./pages/Workspace.vue')}, {path:'/flows',component:()=>import('./pages/Flows.vue')}, {path:'/models',component:()=>import('./pages/Models.vue')},
  {path:'/candidates',component:()=>import('./pages/VideoCandidates.vue')},
  {path:'/voice',component:()=>import('./pages/VoiceWorkbench.vue')},

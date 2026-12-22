@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.4.0",
+    "@vue-flow/core": "1.48.2",
     "gsap": "^3.12.7",
     "lucide-vue-next": "^0.468.0",
     "pinia": "^3.0.1",

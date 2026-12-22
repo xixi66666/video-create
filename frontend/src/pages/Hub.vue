@@ -2,23 +2,65 @@
 import {computed,reactive,ref,watch} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import {useWorkbench} from '../stores/workbench'
-import {stages,statusNames,validApproval,fingerprint,projectActive,uid,type NodeDefinition,type Task} from '../lib/domain'
+import {stages,statusNames,validApproval,fingerprint,projectActive,blockingReasons,templateNode,uid,type NodeDefinition,type Task} from '../lib/domain'
 import Icon from '../components/Icon.vue'
 import Dialog from '../components/Dialog.vue'
 import AssetLibrary from '../components/AssetLibrary.vue'
 import ModelDefaultSelect from '../components/ModelDefaultSelect.vue'
-import {comfyApi,type ComfyReadiness} from '../lib/comfy-api'
+import ProductionMonitor from '../components/ProductionMonitor.vue'
+import type {ComfyReadiness} from '../lib/comfy-api'
+import type {RemotionReadiness} from '../lib/remotion'
 import {componentKindNames,stepComponent,workflowStatusNames} from '../lib/project-flow'
 import {stepStatus} from '../lib/workflows'
 const emit=defineEmits<{create:[]}>(),route=useRoute(),router=useRouter(),store=useWorkbench(),query=ref(''),idea=ref(''),taskFilter=ref('ALL'),taskToDelete=ref<Task|null>(null),libraryRef=ref<InstanceType<typeof AssetLibrary>|null>(null)
-const section=computed(()=>String(route.params.section)),meta:Record<string,{title:string;subtitle:string;eyebrow:string}>={ideas:{title:'灵感收件箱',subtitle:'先收下那些转瞬即逝的念头，再慢慢找到表达。',eyebrow:'好作品，常常从一个小问题开始'},workflow:{title:'每一步，都有着落',subtitle:'49 个制作节点。先选择作品，再进入该作品的节点；也可以只查看通用流程。',eyebrow:'完整的创作地图'},library:{title:'你的创作资产',subtitle:'个人素材库：留下可复用的素材、参考与完成过的表达，管理标签、授权与跨作品复用。',eyebrow:'每一次创作，都在积累'},agents:{title:'一个人，也有团队',subtitle:'',eyebrow:'角色协作，模型自由选择'},tools:{title:'连接你的制作现场',subtitle:'控制台管理全流程，外部工具在合适的机器上执行。',eyebrow:'工具与执行环境'},tasks:{title:'让每一步都可追溯',subtitle:'查看计划检查、执行前提和需要你处理的问题。',eyebrow:'任务中心'},approvals:{title:'重要的事，由你决定',subtitle:'在关键阶段确认确定版本，其他重复工作交给流程。',eyebrow:'六个阶段拍板'},business:{title:'让创作，持续下去',subtitle:'看清真实投入与回报，再决定下一步怎么走。',eyebrow:'副业经营'},settings:{title:'属于你的工作空间',subtitle:'管理数据保存、备份和当前版本的能力边界。',eyebrow:'工作区设置'},'creator-profile':{title:'先认识创作者自己',subtitle:'真实的经历与清晰的方向，是每个作品的起点。',eyebrow:'创作档案'}}
+const section=computed(()=>String(route.params.section)),meta:Record<string,{title:string;subtitle:string;eyebrow:string}>={ideas:{title:'灵感收件箱',subtitle:'先收下那些转瞬即逝的念头，再慢慢找到表达。',eyebrow:'好作品，常常从一个小问题开始'},workflow:{title:'制作流程',subtitle:'49 个活动节点，一张动态图谱看清真实进度、上下游与阻塞。',eyebrow:'完整的创作地图'},library:{title:'你的创作资产',subtitle:'个人素材库：留下可复用的素材、参考与完成过的表达，管理标签、授权与跨作品复用。',eyebrow:'每一次创作，都在积累'},agents:{title:'一个人，也有团队',subtitle:'',eyebrow:'角色协作，模型自由选择'},tools:{title:'连接你的制作现场',subtitle:'控制台管理全流程，外部工具在合适的机器上执行。',eyebrow:'工具与执行环境'},tasks:{title:'让每一步都可追溯',subtitle:'查看计划检查、执行前提和需要你处理的问题。',eyebrow:'任务中心'},approvals:{title:'重要的事，由你决定',subtitle:'在关键阶段确认确定版本，其他重复工作交给流程。',eyebrow:'六个阶段拍板'},business:{title:'让创作，持续下去',subtitle:'看清真实投入与回报，再决定下一步怎么走。',eyebrow:'副业经营'},settings:{title:'属于你的工作空间',subtitle:'管理数据保存、备份和当前版本的能力边界。',eyebrow:'工作区设置'},'creator-profile':{title:'先认识创作者自己',subtitle:'真实的经历与清晰的方向，是每个作品的起点。',eyebrow:'创作档案'}}
 const agentCount=computed(()=>store.catalog.agents.length),current=computed(()=>section.value==='agents'?{...meta.agents,subtitle:`${agentCount.value} 个独立专家包；主管在节点协作中真实委派，独立评审把关。当前默认用测试模型验收执行链路。`}:meta[section.value]??meta.settings),profile=reactive<Record<string,string>>({...store.state.profile}),entry=reactive({label:'',amount:0,kind:'cost'})
 watch(()=>store.state.profile,p=>Object.assign(profile,p),{deep:true});watch(section,()=>query.value='')
+interface MediaToolStatus {available?:boolean;message?:string;version?:string}
+interface VideoPostReadiness {ffmpeg?:MediaToolStatus;ffprobe?:MediaToolStatus}
 const comfyReadiness=ref<ComfyReadiness>({enabled:false,online:false,templates:[]})
-watch([section,()=>store.connection],async([current,connection])=>{if(current!=='tools'||connection!=='server')return;try{comfyReadiness.value=await comfyApi<ComfyReadiness>('/readiness')}catch{comfyReadiness.value={enabled:false,online:false,templates:[]}}},{immediate:true})
+const videoPostReadiness=ref<VideoPostReadiness|null>(null)
+const remotionReadiness=ref<RemotionReadiness|null>(null)
+const toolProbe=reactive({checked:false,loading:false,comfyFailed:false,videoPostFailed:false,remotionFailed:false})
+async function readReadiness<T>(path:string):Promise<T>{
+ const response=await fetch(path,{signal:AbortSignal.timeout(12000)})
+ const result=await response.json()
+ if(!response.ok)throw new Error(result?.message??'就绪检查失败')
+ return result.data as T
+}
+async function refreshToolReadiness(){
+ if(store.connection!=='server'){toolProbe.checked=true;toolProbe.comfyFailed=true;toolProbe.videoPostFailed=true;toolProbe.remotionFailed=true;return}
+ toolProbe.loading=true
+ try{
+  const [comfy,post,remotion]=await Promise.allSettled([readReadiness<ComfyReadiness>('/api/v1/comfy-runs/readiness'),readReadiness<VideoPostReadiness>('/api/v1/video-post/readiness'),readReadiness<RemotionReadiness>('/api/v1/remotion/readiness')])
+  toolProbe.comfyFailed=comfy.status==='rejected'
+  toolProbe.videoPostFailed=post.status==='rejected'
+  toolProbe.remotionFailed=remotion.status==='rejected'
+  if(comfy.status==='fulfilled')comfyReadiness.value={...comfy.value,templates:comfy.value.templates??[]}
+  if(post.status==='fulfilled')videoPostReadiness.value=post.value
+  if(remotion.status==='fulfilled')remotionReadiness.value={...remotion.value,templates:remotion.value.templates??[]}
+ }finally{toolProbe.loading=false;toolProbe.checked=true}
+}
+watch([section,()=>store.connection],async([current,connection])=>{if(current!=='tools')return;if(connection!=='server'){toolProbe.checked=true;toolProbe.comfyFailed=true;toolProbe.videoPostFailed=true;toolProbe.remotionFailed=true;return}await refreshToolReadiness()},{immediate:true})
 const profileFields=[['resources','能力、经历与可用资源'],['audience','希望帮助的观众'],['positioning','我的账号定位'],['pillars','计划持续创作的栏目'],['account','平台账号与主页说明'],['standard','视觉、声音和制作规范']]
 const selectedProject=computed(()=>store.state.projects.find(p=>p.id===route.query.projectId))
-const selectedWorkflowNode=computed(()=>store.catalog.nodes.find(n=>n.id===route.query.node))
+const explicitWorkflowNode=computed(()=>store.catalog.nodes.find(n=>n.id===route.query.node))
+// 未显式指定 node 时：通用流程默认 N22；作品优先需复查、草稿、可做节点。
+const defaultWorkflowNodeId=computed(()=>{
+ const project=selectedProject.value,nodes=store.catalog.nodes
+ if(!project)return 'N22'
+ const stateOf=(node:NodeDefinition)=>project.nodes[node.id]?.status??'NOT_STARTED'
+ const first=(predicate:(node:NodeDefinition)=>boolean)=>nodes.find(predicate)?.id
+ const reviewing=first(node=>stateOf(node)==='NEEDS_REVALIDATION')
+ if(reviewing)return reviewing
+ const drafting=first(node=>stateOf(node)==='DRAFT')
+ if(drafting)return drafting
+ const active=projectActive(project)
+ const doable=first(node=>stateOf(node)==='NOT_STARTED'&&active&&blockingReasons(project,templateNode(store.catalog,project.template,node),store.catalog).length===0)
+ if(doable)return doable
+ return first(node=>stateOf(node)==='NOT_STARTED')??first(node=>!['COMPLETED','SKIPPED'].includes(stateOf(node)))??nodes[0]?.id??''
+})
+const selectedWorkflowNode=computed(()=>explicitWorkflowNode.value??store.catalog.nodes.find(n=>n.id===defaultWorkflowNodeId.value))
 const selectedWorkflowSteps=computed(()=>{
  const project=selectedProject.value,node=selectedWorkflowNode.value
  if(!project?.workflow||!node)return []
@@ -29,6 +71,7 @@ const filteredNodes=computed(()=>store.catalog.nodes.filter(n=>(!stageFilter.val
 const hasNodeFilter=computed(()=>!!stageFilter.value||!!query.value.trim())
 const responsibilityCounts=computed(()=>({A:store.catalog.nodes.filter(n=>n.responsibility==='A').length,B:store.catalog.nodes.filter(n=>n.responsibility==='B').length,C:store.catalog.nodes.filter(n=>n.responsibility==='C').length}))
 function workflowProject(value:string){router.replace({query:{...route.query,projectId:value||undefined}})}
+function selectWorkflowNode(id:string){if(route.query.node===id||!store.catalog.nodes.some(n=>n.id===id))return;router.replace({query:{...route.query,node:id}})}
 function openWorkflowNode(id:string){if(selectedProject.value)router.push('/projects/'+selectedProject.value.id+'?node='+id);else router.replace({query:{...route.query,node:id}})}
 function clearNodeFilters(){query.value='';if(!stageFilter.value)return;const next={...route.query};delete next.stage;router.replace({query:next})}
 async function deleteTask(){if(taskToDelete.value&&await store.command({type:'DELETE_TASK',payload:{id:taskToDelete.value.id}},'任务已移到已删除，可随时恢复'))taskToDelete.value=null}
@@ -38,6 +81,37 @@ const tasks=computed(()=>store.state.tasks.filter(t=>taskFilter.value==='DELETED
 const taskTabs=[{id:'ALL',name:'全部任务'},{id:'BLOCKED',name:'等待处理'},{id:'COMPLETED',name:'检查完成'},{id:'DELETED',name:'已删除'}]
 const income=computed(()=>store.state.ledger.filter(e=>e.kind==='income').reduce((s,e)=>s+e.amount,0)),cost=computed(()=>store.state.ledger.filter(e=>e.kind==='cost').reduce((s,e)=>s+e.amount,0))
 const tools=[{name:'ComfyUI',icon:'Workflow',description:'节点式图像、视频与声音素材工作流',kind:'生成式素材'},{name:'FFmpeg / ffprobe',icon:'Film',description:'转码、合成、媒体参数与技术检查',kind:'媒体处理'},{name:'Remotion',icon:'PanelsTopLeft',description:'程序化图文、字幕动画与视频模板',kind:'模板渲染'},{name:'OBS / 浏览器录屏',icon:'MonitorPlay',description:'真实操作、窗口、画面与声音采集',kind:'录屏与实测'},{name:'人工剪辑软件',icon:'Scissors',description:'精剪、调色、声音后期与工程交接',kind:'人工编辑'},{name:'抖音 / 小红书',icon:'Send',description:'发布包交付、真实发布状态与数据导入',kind:'平台交付'}]
+interface ToolState {label:string;tone:'success'|'warning'|'neutral';detail:string}
+function toolState(name:string):ToolState{
+ if(name==='ComfyUI'){
+  if(!toolProbe.checked)return {label:'检测中',tone:'neutral',detail:'正在读取本机 ComfyUI 就绪状态…'}
+  if(toolProbe.comfyFailed)return {label:'检测失败',tone:'warning',detail:'无法读取 ComfyUI 就绪状态，请检查后端服务'}
+  const c=comfyReadiness.value,ready=c.templates.filter(t=>t.ready).length
+  if(c.online)return {label:'本机已连接',tone:'success',detail:`工作流就绪 ${ready}/${c.templates.length} 个`}
+  if(c.enabled)return {label:c.onDemand?'未连接 · 可按需启动':'未连接',tone:'warning',detail:c.message||(c.onDemand?'提交任务后启动 ComfyUI 并检查模型。':'本机 ComfyUI 未启动或不可达。')}
+  return {label:'未接入',tone:'neutral',detail:c.message||'未登记工作流模板'}
+ }
+ if(name==='FFmpeg / ffprobe'){
+  if(!toolProbe.checked)return {label:'检测中',tone:'neutral',detail:'正在检测本机媒体工具…'}
+  if(toolProbe.videoPostFailed||!videoPostReadiness.value)return {label:'检测失败',tone:'warning',detail:'无法读取媒体工具就绪状态，请检查后端服务'}
+  const f=videoPostReadiness.value.ffmpeg,g=videoPostReadiness.value.ffprobe
+  if(f?.available&&g?.available)return {label:'本机可用',tone:'success',detail:[f.version,g.version].filter(Boolean).join(' / ')||'转码、合成与媒体探测可用'}
+  if(f?.available||g?.available)return {label:'部分可用',tone:'warning',detail:!f?.available?(f?.message??'FFmpeg 不可用'):(g?.message??'FFprobe 不可用')}
+  return {label:'不可用',tone:'warning',detail:f?.message??g?.message??'未检测到本机 FFmpeg / ffprobe'}
+ }
+ if(name==='OBS / 浏览器录屏')return {label:'人工流程',tone:'neutral',detail:'按录制规范人工采集，完成后上传素材'}
+ if(name==='人工剪辑软件')return {label:'人工流程',tone:'neutral',detail:'按交付要求人工剪辑，回传工程与成片'}
+ if(name==='Remotion'){
+  if(!toolProbe.checked)return {label:'检测中',tone:'neutral',detail:'正在读取 Remotion 就绪状态…'}
+  if(toolProbe.remotionFailed)return {label:'检测失败',tone:'warning',detail:'无法读取 Remotion 就绪状态，请检查后端服务'}
+  const r=remotionReadiness.value
+  if(!r)return {label:'未配置',tone:'neutral',detail:'未在 model.local 中启用 Remotion'}
+  if(!r.enabled)return {label:'未配置',tone:'neutral',detail:r.message||'未在 model.local 中启用 Remotion'}
+  if(r.available)return {label:'本机可用',tone:'success',detail:`模板 ${r.templates?.length??0} 个${r.remotionVersion?` · Remotion ${r.remotionVersion}`:''}`}
+  return {label:'未就绪',tone:'warning',detail:r.message||'Remotion 配置未就绪'}
+ }
+ return {label:'未接入',tone:'neutral',detail:'当前仅支持发布包交付与人工登记，不自动发布'}
+}
 const filteredIdeas=computed(()=>{const q=query.value.trim().toLowerCase();return store.state.ideas.filter(i=>!q||i.text.toLowerCase().includes(q))})
 async function capture(){if(await store.command({type:'ADD_IDEA',payload:{text:idea.value}},'已存入灵感收件箱'))idea.value=''}
 async function fromIdea(text:string){const id=uid('project');if(await store.command({type:'CREATE_PROJECT',payload:{id,title:text.slice(0,28),brief:text,template:'SCREENCAST'}},'已创建作品，选题立项仍需你确认'))router.push('/projects/'+id+'?node=N08')}
@@ -119,19 +193,21 @@ function triggerSummary(agent:{id:string}){
     </label>
     <div class="workflow-context-copy">
      <b>{{selectedProject?'正在查看：'+selectedProject.title:'当前是通用流程，不属于任何作品'}}</b>
-     <p>{{selectedProject?'点击下方节点，将进入此作品对应的产物编辑区。':'点击节点先查看要求，再选择要制作的作品；不会自动进入示例。'}}</p>
+     <p>{{selectedProject?'点图查看依赖。通过详情按钮或下方列表进入编辑。':'点图查看节点说明。选择作品后可查看进度。'}}</p>
      <p v-if="selectedProject?.workflow" class="workflow-context-flow">固定工作流：{{selectedProject.workflow.name}} · v{{selectedProject.workflow.version}}（{{selectedProject.workflow.steps.length}} 个步骤）。专业步骤前置材料在作品工作台内按依赖图处理。</p>
     </div>
     <button type="button" class="btn" @click="emit('create')"><Icon name="Plus" :size="15"/>新建作品</button>
    </section>
-   <div v-if="selectedWorkflowNode" class="workflow-node-preview">
-    <span class="badge neutral">{{selectedWorkflowNode.id}} · 节点说明</span>
-    <h2>{{selectedWorkflowNode.name}}</h2>
-    <p>{{selectedWorkflowNode.inputDescription}}</p>
-    <p><b>完成标准：</b>{{selectedWorkflowNode.acceptanceCriteria}}</p>
-    <p v-if="selectedProject?.workflow&&selectedWorkflowSteps.length" class="workflow-node-prereq"><b>此节点的工作流步骤：</b><span v-for="item in selectedWorkflowSteps" :key="item.step.id" class="workflow-node-step">{{item.step.name}}（{{item.component?componentKindNames[item.component.kind]:''}} · {{workflowStatusNames[item.status]}}）</span><template v-if="selectedWorkflowNode.id==='N28'"> 配音工作台入口保持原样。</template><template v-else-if="selectedWorkflowNode.id==='N27'"> 动态画面沿用画面抽卡入口，只使用动态镜头。</template></p>
-    <button type="button" class="btn primary" :disabled="!selectedProject" @click="openWorkflowNode(selectedWorkflowNode.id)">{{selectedProject?'在所选作品中打开此节点':'先在上方选择作品'}}</button>
-   </div>
+   <ProductionMonitor :catalog="store.catalog" :project="selectedProject" :selected-id="selectedWorkflowNode?.id??''" @select="selectWorkflowNode">
+    <div v-if="selectedWorkflowNode" class="workflow-node-preview">
+     <span class="badge neutral">{{selectedWorkflowNode.id}} · 节点说明</span>
+     <h2>{{selectedWorkflowNode.name}}</h2>
+     <p>{{selectedWorkflowNode.inputDescription}}</p>
+     <p><b>完成标准：</b>{{selectedWorkflowNode.acceptanceCriteria}}</p>
+     <p v-if="selectedProject?.workflow&&selectedWorkflowSteps.length" class="workflow-node-prereq"><b>此节点的工作流步骤：</b><span v-for="item in selectedWorkflowSteps" :key="item.step.id" class="workflow-node-step">{{item.step.name}}（{{item.component?componentKindNames[item.component.kind]:''}} · {{workflowStatusNames[item.status]}}）</span><template v-if="selectedWorkflowNode.id==='N28'"> 配音工作台入口保持原样。</template><template v-else-if="selectedWorkflowNode.id==='N27'"> 动态画面沿用画面抽卡入口，只使用动态镜头。</template></p>
+     <button type="button" class="btn primary" :disabled="!selectedProject" @click="openWorkflowNode(selectedWorkflowNode.id)">{{selectedProject?'在所选作品中打开此节点':'先在上方选择作品'}}</button>
+    </div>
+   </ProductionMonitor>
    <div class="filter-bar workflow-filter-bar">
     <span class="muted small">{{responsibilityCounts.A}} 个可独立执行 · {{responsibilityCounts.B}} 个人机协作 · {{responsibilityCounts.C}} 个人工主导</span>
     <div class="workflow-filters">
@@ -194,17 +270,22 @@ function triggerSummary(agent:{id:string}){
   </template>
 
   <template v-else-if="section==='tools'">
-   <div class="info-strip"><Icon name="Laptop"/><span>本机 ComfyUI：{{ comfyReadiness.online ? '已连接' : '未连接' }}；工作流就绪 {{ comfyReadiness.templates.filter(t=>t.ready).length }} 个。</span></div>
-   <div class="info-strip"><Icon name="Laptop"/><span>本机 ComfyUI 连接器、配音工作台等独立入口已提供；以下为工具接入总览，未接入执行器的环节仍可手工制作后导入。</span></div>
+   <div class="info-strip">
+    <Icon name="Laptop"/>
+    <span>本机 ComfyUI：{{ toolState('ComfyUI').label }}；工作流就绪 {{ comfyReadiness.templates.filter(t=>t.ready).length }} 个。工具状态由服务端检测，可随时重新检测。</span>
+    <button type="button" class="text-link tool-refresh" :disabled="toolProbe.loading" @click="refreshToolReadiness">{{toolProbe.loading?'检测中…':'重新检测'}}</button>
+   </div>
+   <div class="info-strip"><Icon name="Info"/><span>「人工流程」按规范人工制作后导入；「未接入」的环节不提供自动执行入口，可先导出制作包或手工上传结果。</span></div>
    <div class="tools-grid">
     <article class="tool-card" v-for="tool in tools" :key="tool.name">
      <div class="tool-top">
       <span class="tool-icon"><Icon :name="tool.icon" :size="24"/></span>
-      <span :class="['badge',tool.name==='ComfyUI'&&comfyReadiness.online?'success':'neutral']">{{tool.name==='ComfyUI'&&comfyReadiness.online?'本机已连接':'未接入'}}</span>
+      <span :class="['badge',toolState(tool.name).tone]">{{toolState(tool.name).label}}</span>
      </div>
      <span class="muted small tool-kind">{{tool.kind}}</span>
      <h2>{{tool.name}}</h2>
      <p>{{tool.description}}</p>
+     <small class="tool-state-detail">{{toolState(tool.name).detail}}</small>
      <a class="text-link" href="/guides/external-integration.md" target="_blank" rel="noopener">查看接入说明<Icon name="ArrowUpRight" :size="15"/></a>
     </article>
    </div>
@@ -336,6 +417,9 @@ function triggerSummary(agent:{id:string}){
 
 /* 页头与通用控件 */
 .hub-page .hub-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin-bottom:18px}
+.hub-page.hub-workflow{padding-top:10px}
+.hub-page.hub-workflow .hub-heading{margin-bottom:12px;align-items:center}
+.hub-page.hub-workflow .hub-heading h1{margin:2px 0 4px;font-size:25px}
 .hub-page .hub-heading-title{flex:1 1 320px;min-width:0}
 .hub-page .page-eyebrow{display:block;margin-bottom:2px;font-size:12px;font-weight:600;line-height:1.5;letter-spacing:.06em;color:#6D66C9}
 .hub-page .hub-heading h1{margin:4px 0 6px;font-size:26px;line-height:1.28;letter-spacing:-.02em;font-weight:650;color:var(--ink);overflow-wrap:anywhere}
@@ -418,13 +502,13 @@ function triggerSummary(agent:{id:string}){
 .hub-page .idea-list .empty-state{border-bottom:0}
 
 /* 制作流程 */
-.hub-page .workflow-context{display:flex;align-items:center;gap:14px 18px;flex-wrap:wrap;margin-bottom:16px;padding:16px 18px;border:1px solid var(--line);border-radius:16px;background:#fff;box-shadow:0 1px 2px rgba(24,33,61,.04)}
-.hub-page .workflow-context>label{display:flex;flex-direction:column;gap:6px;flex:1 1 230px;max-width:320px;min-width:0;font-size:12px;font-weight:600;line-height:1.5;color:#4B5875}
-.hub-page .workflow-context select{width:100%;min-height:40px;padding:8px 30px 8px 12px;border:1px solid #DCE1EC;border-radius:10px;background:#fff;color:var(--ink);font-size:14px;font-weight:500;line-height:1.4}
+.hub-page .workflow-context{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;margin-bottom:12px;padding:12px 16px;border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:0 1px 2px rgba(24,33,61,.04)}
+.hub-page .workflow-context>label{display:flex;flex-direction:column;gap:4px;flex:1 1 230px;max-width:320px;min-width:0;font-size:12px;font-weight:600;line-height:1.5;color:#4B5875}
+.hub-page .workflow-context select{width:100%;min-height:38px;padding:7px 30px 7px 12px;border:1px solid #DCE1EC;border-radius:10px;background:#fff;color:var(--ink);font-size:14px;font-weight:500;line-height:1.4}
 .hub-page .workflow-context-copy{flex:1 1 260px;min-width:0}
-.hub-page .workflow-context-copy b{display:block;font-size:14px;font-weight:600;line-height:1.5;color:var(--ink);overflow-wrap:anywhere}
-.hub-page .workflow-context p{margin:3px 0 0;font-size:13px;line-height:1.65;color:var(--muted);overflow-wrap:anywhere}
-.hub-page .workflow-context .workflow-context-flow{margin-top:5px!important;color:#4B45B8!important}
+.hub-page .workflow-context-copy b{display:block;font-size:14px;font-weight:600;line-height:1.45;color:var(--ink);overflow-wrap:anywhere}
+.hub-page .workflow-context p{margin:2px 0 0;font-size:12.5px;line-height:1.55;color:var(--muted);overflow-wrap:anywhere}
+.hub-page .workflow-context .workflow-context-flow{margin-top:3px!important;color:#4B45B8!important}
 .hub-page .workflow-context>.btn{flex:none}
 .hub-page .workflow-node-preview{margin-bottom:16px;padding:16px 18px;border:1px solid #D5D9F2;border-radius:16px;background:#fff;box-shadow:0 6px 18px rgba(24,33,61,.05);min-width:0}
 .hub-page .workflow-node-preview>.badge{background:var(--soft);color:#4036C4}
@@ -491,6 +575,9 @@ function triggerSummary(agent:{id:string}){
 .hub-page .tool-kind{display:block;margin-bottom:4px;font-size:12px;font-weight:600;line-height:1.5;letter-spacing:.02em;color:#6B7387}
 .hub-page .tool-card h2{margin:0 0 6px;font-size:17px;font-weight:650;line-height:1.4;color:var(--ink);overflow-wrap:anywhere}
 .hub-page .tool-card p{flex:1;margin:0;min-height:0;font-size:13px;line-height:1.65;color:#596781;overflow-wrap:anywhere}
+.hub-page .tool-state-detail{display:block;margin-top:8px;font-size:12px;line-height:1.55;color:#6B7387;overflow-wrap:anywhere}
+.hub-page .tool-refresh{flex:none;margin-left:auto;white-space:nowrap}
+.hub-page .tool-refresh:disabled{opacity:.6;cursor:default}
 .hub-page .tool-card .text-link{align-self:flex-start;margin-top:12px;font-size:13px}
 
 /* 待我确认 */
@@ -593,15 +680,22 @@ function triggerSummary(agent:{id:string}){
 @media(max-width:700px){
  .hub-page{padding-top:8px;padding-bottom:40px}
  .hub-page .hub-heading h1{font-size:24px}
+ .hub-page.hub-workflow .hub-heading{margin-bottom:10px}
+ .hub-page.hub-workflow .hub-heading h1{margin:0;font-size:22px}
+ .hub-page.hub-workflow .hub-heading .page-eyebrow,.hub-page.hub-workflow .hub-heading p{display:none}
  .hub-page .hub-head-action{width:100%}
  .hub-page .agent-grid,.hub-page .tools-grid{grid-template-columns:minmax(0,1fr);gap:12px}
  .hub-page .idea-composer{grid-template-columns:minmax(0,1fr);gap:6px;padding:12px}
  .hub-page .idea-composer textarea{grid-column:1;min-height:78px}
  .hub-page .idea-composer-actions{grid-column:1}
  .hub-page .idea-toolbar .inline-search{width:100%}
- .hub-page .workflow-context{flex-direction:column;align-items:stretch;gap:12px;padding:14px}
- .hub-page .workflow-context>label{flex:none;max-width:none}
- .hub-page .workflow-context>.btn{align-self:flex-start}
+ .hub-page .workflow-context{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"pick action" "copy copy";align-items:end;gap:8px 10px;padding:10px 12px;border-radius:12px}
+ .hub-page .workflow-context>label{grid-area:pick;flex:none;max-width:none;width:100%;min-width:0}
+ .hub-page .workflow-context-copy{grid-area:copy;flex:none;width:100%;min-width:0}
+ .hub-page .workflow-context-copy b{font-size:13px}
+ .hub-page .workflow-context p{font-size:12px;line-height:1.5}
+ .hub-page .workflow-context .workflow-context-flow{margin-top:2px!important}
+ .hub-page .workflow-context>.btn{grid-area:action;align-self:end;min-height:44px;padding:0 12px}
  .hub-page .workflow-node-preview{padding:14px}
  .hub-page .workflow-filter-bar{align-items:stretch}
  .hub-page .workflow-filters{width:100%}
