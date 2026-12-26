@@ -8,11 +8,16 @@ import java.util.*;
 
 final class H3ReferenceBuilder {
     private static final int MAX_GUIDES = 9;
-    private static final Set<String> ROLES = Set.of("CHARACTER", "STYLE", "GENERAL");
+    private static final Set<String> ROLES = Set.of("CHARACTER", "STYLE", "GENERAL", "SCENE", "CAMERA");
+    private static final int MAX_CAMERA_REFERENCES = 1;
     private static final Set<String> VIEWS = Set.of("front", "side", "fullBody", "expression", "costume");
     private static final Map<String, String> IMAGE_FORMATS = Map.of("image/png", "png", "image/jpeg", "jpg", "image/webp", "webp");
     private static final Map<String, String> AUDIO_FORMATS = Map.of("audio/wav", "wav", "audio/x-wav", "wav", "audio/mpeg", "mp3", "audio/flac", "flac");
     private static final Map<String, String> VIDEO_FORMATS = Map.of("video/mp4", "mp4", "video/webm", "webm");
+
+    static boolean isLocalImageRole(String role) {
+        return ROLES.contains(role);
+    }
 
     static final class Plan {
         final JsonArray images = new JsonArray();
@@ -32,8 +37,12 @@ final class H3ReferenceBuilder {
         int maxImages = imageBinding == null ? 0 : ComfyTemplates.maxReferences(template, "imageReference", 1);
         if (images.size() > maxImages) throw bad(maxImages == 0 ? "此工作流未登记参考图绑定" : "本机模板最多采用 " + maxImages + " 张参考图");
         if (images.size() > 0 && imageBinding == null) throw bad("此工作流未登记参考图绑定");
+        int cameraCount = 0;
         for (int i = 0; i < images.size(); i++) {
-            plan.images.add(resolveImage(state, workbench, images.get(i), imageBinding, i, media, project));
+            var entry = resolveImage(state, workbench, images.get(i), imageBinding, i, media, project);
+            if ("CAMERA".equals(entry.get("role").getAsString()) && ++cameraCount > MAX_CAMERA_REFERENCES)
+                throw bad("机位参考每批最多 1 张");
+            plan.images.add(entry);
         }
 
         var videoBinding = template.getAsJsonObject("videoReference");
@@ -111,7 +120,7 @@ final class H3ReferenceBuilder {
         if (!raw.isJsonObject()) throw bad("参考图格式无效");
         var item = raw.getAsJsonObject();
         String role = requiredString(item.get("role"), "参考图用途");
-        if (!ROLES.contains(role)) throw bad("当前本机模板只做参考图条件生成，请选人物、风格或一般参考");
+        if (!ROLES.contains(role)) throw bad("当前本机模板只做参考图条件生成，请选人物、风格、一般、场景或机位参考");
         String candidateId = requiredString(item.get("candidateId"), "参考图候选");
         var candidate = candidate(workbench, candidateId);
         if (!"IMAGE".equals(requiredString(candidate.get("mediaKind"), "候选类型"))) throw bad("请选择图片候选作为参考图");
@@ -121,9 +130,11 @@ final class H3ReferenceBuilder {
         String ext = IMAGE_FORMATS.get(record.getMediaType());
         var entry = baseReference("IMAGE", "candidateId", candidateId, candidate.get("fileRef").getAsString(), sha, ext, binding, slot, "<Picture " + (slot + 1) + ">");
         entry.addProperty("role", role);
-        boolean hasCharacter = item.has("characterId") && !item.get("characterId").isJsonNull();
-        boolean hasView = item.has("view") && !item.get("view").isJsonNull();
+        boolean hasCharacter = present(item, "characterId");
+        boolean hasView = present(item, "view");
+        boolean hasSnapshot = present(item, "characterSnapshot");
         if (hasCharacter != hasView) throw bad("角色引用必须同时提供角色编号和视图");
+        if (hasSnapshot && !hasCharacter) throw bad("角色快照只能随角色视图引用");
         if (hasCharacter) {
             if (!"CHARACTER".equals(role)) throw bad("只有人物用途才能选用角色视图");
             String characterId = requiredString(item.get("characterId"), "角色编号");
@@ -297,6 +308,7 @@ final class H3ReferenceBuilder {
                 : (targetFrames >= 0 ? Math.round(targetFrames * 1000.0 / fps) : 0);
         Set<Integer> visualFrames = new HashSet<>();
         List<double[]> audioIntervals = new ArrayList<>();
+        int cameraCount = 0;
         for (String key : List.of("references", "videoReferences", "audioReferences")) {
             if (!payload.has(key) || !payload.get(key).isJsonArray()) continue;
             for (var raw : payload.getAsJsonArray(key)) {
@@ -307,11 +319,24 @@ final class H3ReferenceBuilder {
                 switch (kind) {
                     case "IMAGE" -> {
                         String candidateId = requiredString(item.get("candidateId"), "参考图候选");
+                        var roleValue = item.get("role");
+                        if (roleValue == null || !roleValue.isJsonPrimitive() || !roleValue.getAsJsonPrimitive().isString())
+                            throw new BusinessException(409, "参考图用途无效，请重新创建批次");
+                        String role = roleValue.getAsString().trim();
+                        if (!ROLES.contains(role)) throw new BusinessException(409, "参考图用途无效，请重新创建批次");
+                        boolean hasCharacter = present(item, "characterId");
+                        boolean hasView = present(item, "view");
+                        boolean hasSnapshot = present(item, "characterSnapshot");
+                        if (hasCharacter != hasView || (hasSnapshot && !hasCharacter))
+                            throw new BusinessException(409, "角色引用快照无效，请重新创建批次");
+                        if ((hasCharacter || hasView || hasSnapshot) && !"CHARACTER".equals(role))
+                            throw new BusinessException(409, "只有人物用途才能使用角色视图，请重新创建批次");
+                        if ("CAMERA".equals(role) && ++cameraCount > MAX_CAMERA_REFERENCES)
+                            throw new BusinessException(409, "机位参考每批最多 1 张，请重新创建批次");
                         var candidate = candidate(workbench, candidateId);
                         if (!"IMAGE".equals(requiredString(candidate.get("mediaKind"), "候选类型"))) throw new BusinessException(409, "参考图候选类型已变化");
                         if ("REJECTED".equals(requiredString(candidate.get("status"), "候选状态"))) throw new BusinessException(409, "参考图候选已淘汰，请重新创建批次");
                         requireCurrentCandidate(candidate, item, media, IMAGE_FORMATS, "参考图");
-                        boolean hasCharacter = item.has("characterId") && !item.get("characterId").isJsonNull();
                         boolean candidateHasOrigin = candidate.has("profileOrigin") && !candidate.get("profileOrigin").isJsonNull();
                         if (!hasCharacter && candidateHasOrigin) throw new BusinessException(409, "来自角色档案的候选须通过角色库视图引用，不能直接使用候选编号");
                         if (hasCharacter) {
@@ -622,6 +647,10 @@ final class H3ReferenceBuilder {
 
     private static String stringOrEmpty(JsonElement value) {
         return value != null && value.isJsonPrimitive() ? value.getAsString() : "";
+    }
+
+    private static boolean present(JsonObject item, String key) {
+        return item.has(key) && !item.get(key).isJsonNull();
     }
 
     private static boolean usesMimo(JsonObject asset) {

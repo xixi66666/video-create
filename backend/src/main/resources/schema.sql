@@ -76,3 +76,21 @@ CREATE TABLE IF NOT EXISTS visual_generation_job (
  created_at VARCHAR(50) NOT NULL,
  updated_at VARCHAR(50) NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS music_generation_job (
+ id VARCHAR(100) NOT NULL PRIMARY KEY,
+ project_id VARCHAR(90) NOT NULL,
+ prompt VARCHAR(1000) NOT NULL,
+ lyrics VARCHAR(3000) NOT NULL,
+ instrumental BOOLEAN NOT NULL,
+ duration_seconds INT NOT NULL,
+ state VARCHAR(20) NOT NULL,
+ message VARCHAR(500) NOT NULL,
+ worker_job_id VARCHAR(128),
+ file_id VARCHAR(64),
+ file_ref VARCHAR(150),
+ sha256 VARCHAR(64),
+ byte_size BIGINT,
+ created_at VARCHAR(50) NOT NULL,
+ updated_at VARCHAR(50) NOT NULL
+);

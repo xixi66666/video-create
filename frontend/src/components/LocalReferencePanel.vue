@@ -3,7 +3,7 @@ import {computed,reactive,ref} from 'vue'
 import type {Asset} from '../lib/domain'
 import type {VisualCandidate,VisualCharacter} from '../lib/visual-candidates'
 import {characterViews,characterViewNames,type CharacterView} from '../lib/visual-character'
-import {h3RoleNames,h3Roles,moveItem,type H3Role,type ImageReferenceDraft,type VideoReferenceDraft,type AudioReferenceDraft} from '../lib/local-reference'
+import {h3ReferenceMode,h3RoleNames,h3RoleScopes,h3Roles,isH3Role,moveItem,type H3Role,type ImageReferenceDraft,type VideoReferenceDraft,type AudioReferenceDraft} from '../lib/local-reference'
 import {audioOverrunWarning,formatSeconds,H3_FPS} from '../lib/shot-guide'
 import Icon from './Icon.vue'
 
@@ -34,6 +34,9 @@ const addRole=ref<H3Role>('GENERAL'),addCharacterId=ref(''),addView=ref<Characte
 const addVideoId=ref(''),addAudioId=ref('')
 
 const selectedCharacter=computed(()=>props.characters.find(item=>item.id===addCharacterId.value))
+const cameraCount=computed(()=>imageRefs.value.filter(item=>item.role==='CAMERA').length)
+const referenceMode=computed(()=>h3ReferenceMode(imageRefs.value))
+const addRoleScope=computed(()=>h3RoleScopes[addRole.value])
 const characterViewOptions=computed(()=>{
  const character=selectedCharacter.value
  if(!character)return []
@@ -57,6 +60,7 @@ function characterChange(){addView.value='';if(addRole.value!=='CHARACTER')addCh
 function addImage(){
  error.value=''
  if(imageRefs.value.length>=props.maxImages){error.value=`图片参考最多 ${props.maxImages} 条`;return}
+ if(addRole.value==='CAMERA'&&cameraCount.value>=1){error.value='目标机位参考每批最多 1 张，请先调整或移除已有的目标机位参考';return}
  let candidateId=addCandidateId.value,characterId:string|undefined,view:CharacterView|undefined
  if(addRole.value==='CHARACTER'&&addCharacterId.value){
   const character=selectedCharacter.value
@@ -69,16 +73,19 @@ function addImage(){
  imageRefs.value=[...imageRefs.value,{candidateId,role:addRole.value,...(characterId&&view?{characterId,view}:{})}]
  addCandidateId.value='';addView.value=''
 }
-function changeImageRole(index:number,value:string){
+function changeImageRole(index:number,event:Event){
+ const select=event.target as HTMLSelectElement,value=select.value,current=imageRefs.value[index]
+ if(!isH3Role(value)){error.value='参考用途无效';select.value=current?.role??'';return}
+ if(value==='CAMERA'&&imageRefs.value.some((item,position)=>position!==index&&item.role==='CAMERA')){error.value='目标机位参考每批最多 1 张，请先调整已有的目标机位参考';select.value=current?.role??'';return}
+ error.value=''
  const next=imageRefs.value.map((item,position)=>{
   if(position!==index)return item
-  const role=value as H3Role
-  return {candidateId:item.candidateId,role} as ImageReferenceDraft
+  return {candidateId:item.candidateId,role:value} as ImageReferenceDraft
  })
  imageRefs.value=next
 }
-function removeImage(index:number){imageRefs.value=imageRefs.value.filter((_,position)=>position!==index)}
-function moveImage(index:number,delta:number){imageRefs.value=moveItem(imageRefs.value,index,delta)}
+function removeImage(index:number){error.value='';imageRefs.value=imageRefs.value.filter((_,position)=>position!==index)}
+function moveImage(index:number,delta:number){error.value='';imageRefs.value=moveItem(imageRefs.value,index,delta)}
 function addVideo(){
  error.value=''
  if(videoRefs.value.length>=props.maxVideos){error.value=`视频参考最多 ${props.maxVideos} 条`;return}
@@ -100,14 +107,29 @@ function moveAudio(index:number,delta:number){audioRefs.value=moveItem(audioRefs
 </script>
 
 <template>
- <fieldset class="reference-panel">
+ <fieldset class="reference-panel" :data-reference-mode="referenceMode">
   <legend>参考素材（按提示词标签顺序）</legend>
-  <p class="reference-hint">图片、视频和音轨分别按加入顺序冻结为 &lt;Picture n&gt;、&lt;Video n&gt;、&lt;Audio n&gt;。普通参考与时间轴引导独立，同一素材可分别使用。</p>
+  <p class="reference-hint">图片、视频和音轨分别按加入顺序冻结为 &lt;Picture n&gt;、&lt;Video n&gt;、&lt;Audio n&gt;。图片参考按角色、场景或目标机位分工说明用途；场景参考不覆盖机位，目标机位参考不替换人物。普通参考与时间轴引导独立，同一素材可分别使用。</p>
   <p v-if="legacyAudio" class="reference-warning"><Icon name="Info" :size="13"/>当前保留历史单台词音轨；添加音轨参考后会清除历史单音轨，两者不能同时使用。</p>
   <p v-if="error" class="reference-error" role="alert">{{error}}</p>
 
   <section class="reference-group" aria-label="图片参考">
    <div class="reference-group-head"><h4><Icon name="Image" :size="14"/>图片参考 <small>{{imageRefs.length}} / {{maxImages}}</small></h4></div>
+   <dl class="reference-role-guide" aria-label="H3 参考用途分工">
+    <div v-for="role in h3Roles" :key="`guide-${role}`" :data-role-guide="role">
+     <dt>{{h3RoleNames[role]}}</dt>
+     <dd>{{h3RoleScopes[role]}}</dd>
+    </div>
+   </dl>
+   <p class="reference-hint">分工只说明各参考的用途，不保证模型一定达到预期；人物动作、镜头运动和手写描述仍请写进提示词并生成后逐镜核对。</p>
+   <p v-if="referenceMode==='DUAL'" class="reference-dual-hint" data-dual-reference-hint role="status">
+    <Icon name="Info" :size="13"/>
+    <span><b>双图法：</b>角色图只看身份与服饰，忽略它的背景和机位；目标机位图同时参考环境布局、前后遮挡与光色，机位和景别以它为准，不替换人物。请在手写提示词中写明画面左右的固定地标和人物动作；不要求镜头全程静止。</span>
+   </p>
+   <p v-else-if="referenceMode==='SCENE_CAMERA'" class="reference-angle-notice" data-angle-conflict-notice role="status">
+    <Icon name="Info" :size="13"/>
+    <span><b>参考角度提醒：</b>同时选择场景参考和目标机位参考时，如果两张图的拍摄角度冲突，画面可能被拉回正面或左右换位。可以尝试去掉正面场景图，让目标机位图同时承担布景与机位参考；若角度一致可保留现状。</span>
+   </p>
    <div v-if="imageRefs.length" class="reference-list">
     <article v-for="(item,index) in imageRefs" :key="`${item.candidateId}-${index}`" class="reference-row" :data-image-ref="index">
      <img v-if="imageUrls[item.candidateId]" class="reference-thumb" :src="imageUrls[item.candidateId]" :alt="candidateNames[item.candidateId]??'图片参考'"/>
@@ -115,13 +137,13 @@ function moveAudio(index:number,delta:number){audioRefs.value=moveItem(audioRefs
      <div class="reference-row-body">
       <b><span class="reference-tag">&lt;Picture {{index+1}}&gt;</span>{{candidateNames[item.candidateId]??item.candidateId}}</b>
       <label>图片用途
-       <select :value="item.role" :aria-label="`第 ${index+1} 条图片用途`" @change="changeImageRole(index,($event.target as HTMLSelectElement).value)">
+       <select :value="item.role" :aria-label="`第 ${index+1} 条图片用途`" @change="changeImageRole(index,$event)">
         <option v-for="role in h3Roles" :key="role" :value="role">{{h3RoleNames[role]}}</option>
        </select>
       </label>
-      <small v-if="item.role==='CHARACTER'&&item.characterId&&item.view">角色库：{{characters.find(character=>character.id===item.characterId)?.name??item.characterId}} · {{characterViewNames[item.view]}}</small>
-      <small v-else-if="item.role==='CHARACTER'">手动人物图片（未绑定角色视图，可在下方重新按角色库添加）</small>
-      <small v-else-if="item.role==='GENERAL'">可用于场景、环境或一般参考；服装请使用角色库服装视图。</small>
+      <small class="reference-role-scope" :data-role-scope="item.role">{{h3RoleScopes[item.role]}}</small>
+      <small v-if="item.role==='CHARACTER'&&item.characterId&&item.view" class="reference-character">角色库：{{characters.find(character=>character.id===item.characterId)?.name??item.characterId}} · {{characterViewNames[item.view]}}（仅约束该角色外观，不与其他角色混用）</small>
+      <small v-else-if="item.role==='CHARACTER'" class="reference-character">手动人物图片（未绑定角色视图）：仅约束此图片中的人物外观，不与其他角色混用；如需冻结角色特征请从角色库添加。</small>
      </div>
      <div class="reference-row-actions">
       <button class="icon-action" type="button" :disabled="index===0" :aria-label="`上移图片参考 ${index+1}`" @click="moveImage(index,-1)"><Icon name="ArrowUp" :size="14"/></button>
@@ -138,6 +160,8 @@ function moveAudio(index:number,delta:number){audioRefs.value=moveItem(audioRefs
     </template>
     <label v-if="!(addRole==='CHARACTER'&&addCharacterId)">图片候选<select v-model="addCandidateId" aria-label="新增图片候选"><option value="">选择本作品图片</option><option v-for="candidate in imageOptions" :key="candidate.id" :value="candidate.id">{{candidateNames[candidate.id]??candidate.id}}</option></select></label>
     <button class="btn primary" type="button" :disabled="imageRefs.length>=maxImages" @click="addImage"><Icon name="Plus" :size="14"/>添加图片参考</button>
+    <p class="reference-hint reference-add-scope" data-add-role-scope>当前新增用途：{{h3RoleNames[addRole]}} · {{addRoleScope}}</p>
+    <p v-if="addRole==='CAMERA'&&cameraCount>=1" class="reference-warning reference-add-warning" role="status">目标机位参考每批最多 1 张，请先调整或移除已有目标机位参考。</p>
    </div>
   </section>
 
@@ -162,7 +186,7 @@ function moveAudio(index:number,delta:number){audioRefs.value=moveItem(audioRefs
 
   <section class="reference-group" aria-label="音轨参考">
    <div class="reference-group-head"><h4><Icon name="AudioLines" :size="14"/>音轨参考 <small>{{audioRefs.length}} / {{maxAudios}}</small></h4></div>
-   <p class="reference-hint">可选择本作品已入库的音频素材作为参考；AUDIO 时间轴引导与合成对白仅限配音工作台选定的 MiMo 原轨。原声选择须以最终采用的音轨为准，不要把模型自带对白混入环境声。</p>
+   <p class="reference-hint">可选择本作品已入库的音频素材作为参考；音频时间轴引导与合成对白仅限配音工作台选定的 MiMo 原轨。原声选择须以最终采用的音轨为准，不要把模型自带对白混入环境声。</p>
    <div v-if="audioRefs.length" class="reference-list">
     <article v-for="(item,index) in audioRefs" :key="`${item.assetId}-${index}`" class="reference-row">
      <div class="reference-thumb reference-thumb-empty audio-thumb" aria-hidden="true"><Icon name="AudioLines" :size="18"/></div>
@@ -195,6 +219,19 @@ function moveAudio(index:number,delta:number){audioRefs.value=moveItem(audioRefs
 .reference-hint,.reference-warning,.reference-error{display:flex;align-items:flex-start;gap:6px;margin:6px 0;font-size:12px;line-height:1.6;color:var(--muted,#596781);overflow-wrap:anywhere}
 .reference-warning{color:#7A4E12}
 .reference-warning svg{flex:none;margin-top:2px}
+.reference-role-guide{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:6px;margin:8px 0;padding:0;min-width:0}
+.reference-role-guide>div{min-width:0;padding:7px 9px;border:1px solid #E3E7F1;border-radius:9px;background:#F7F8FC}
+.reference-role-guide dt{margin:0 0 2px;font-size:12px;font-weight:650;line-height:1.45;color:#2B3350;overflow-wrap:anywhere}
+.reference-role-guide dd{margin:0;font-size:12px;line-height:1.5;color:var(--muted,#596781);overflow-wrap:anywhere}
+.reference-dual-hint,.reference-angle-notice{display:flex;align-items:flex-start;gap:6px;margin:8px 0;padding:8px 10px;border-radius:9px;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.reference-dual-hint{border:1px solid #CFD9F5;background:#F2F5FF;color:#2F416B}
+.reference-angle-notice{border:1px solid #F0D9AE;background:#FFF8E8;color:#7A4E12}
+.reference-dual-hint svg,.reference-angle-notice svg{flex:none;margin-top:2px}
+.reference-dual-hint b,.reference-angle-notice b{font-weight:650}
+.reference-role-scope,.reference-character{display:block;color:#4A5360!important;overflow-wrap:anywhere}
+.reference-role-scope{padding:4px 7px;border-left:2px solid #C9D2E8;border-radius:0 6px 6px 0;background:#F4F6FB}
+.reference-add-scope{flex-basis:100%;margin:0}
+.reference-add-warning{flex-basis:100%;margin:0;padding:6px 8px;border:1px solid #F0D9AE;border-radius:8px;background:#FFF8E8}
 .reference-error{margin:8px 0;padding:8px 10px;border:1px solid #F5DAD2;border-radius:9px;background:#FFF3EF;color:#9A3A2A}
 .reference-group{margin-top:12px;padding-top:12px;border-top:1px solid #EEF1F7;min-width:0}
 .reference-group:first-of-type{margin-top:6px;padding-top:0;border-top:0}

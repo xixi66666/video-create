@@ -80,6 +80,32 @@ public class MediaService {
         var record=new MediaRecord();record.setId(id);record.setOriginalName("comfy-"+id+".mp4");record.setStorageName(id);record.setMediaType("video/mp4");record.setByteSize(bytes.length);record.setSha256(hash);
         mapper.insertFile(record);return record;
     }
+    /** 本机音乐 Worker 生成的音频原件；与视频候选相同，同任务重复回收幂等。 */
+    @Transactional
+    public MediaRecord saveGeneratedAudio(byte[] bytes,String id)throws IOException{
+        if(bytes.length==0)throw new BusinessException(400,"生成音频为空");
+        if(bytes.length>50L*1024*1024)throw new BusinessException(413,"生成音频超过 50MB 素材上限");
+        if(!id.matches("[a-f0-9-]{36}"))throw new BusinessException(400,"音频文件标识无效");
+        if(databaseStorage){
+            var existing=mapper.findFile(id);
+            var incoming=record(id,"music-"+id+".mp3","audio/mpeg",bytes);
+            if(existing!=null){
+                if(!incoming.getSha256().equals(existing.getSha256()))throw new IOException("音频文件与任务不一致");
+                verify(existing);return existing;
+            }
+            mapper.insertFile(incoming);
+            jdbc.update("INSERT INTO creator_media_content(file_id,content) VALUES(?,?)",id,bytes);
+            return incoming;
+        }
+        Path target=root.resolve(id);String hash;
+        try{hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));}catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}
+        var existing=mapper.findFile(id);
+        if(existing!=null){if(!hash.equals(existing.getSha256())||!Files.isRegularFile(target))throw new IOException("音频文件与任务不一致");verify(existing);return existing;}
+        if(Files.exists(target)){String disk=Files.size(target)==bytes.length?HexFormat.of().formatHex(digestFile(target)):"";if(!disk.equals(hash))Files.write(target,bytes,StandardOpenOption.TRUNCATE_EXISTING,StandardOpenOption.WRITE);}
+        else Files.write(target,bytes,StandardOpenOption.CREATE_NEW);
+        var record=new MediaRecord();record.setId(id);record.setOriginalName("music-"+id+".mp3");record.setStorageName(id);record.setMediaType("audio/mpeg");record.setByteSize(bytes.length);record.setSha256(hash);
+        mapper.insertFile(record);return record;
+    }
     private static byte[] digestFile(Path file)throws IOException{
         try{return MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file));}catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }

@@ -61,6 +61,14 @@ Set-Location ..
 
 停止脚本只处理记录中 PID、可执行文件与启动时间匹配的本项目进程，避免误停其他 Java/Node 程序。日志位于 `.run/`。
 
+### 后端 JAR 快照
+
+`scripts/start-local.ps1`、`scripts/start-local-deepseek.ps1` 和 `scripts/start-local-opencode.ps1` 在启动任何服务前，都会调用 `scripts/backend-snapshot.ps1` 中的 `New-WorkbenchBackendSnapshot`，把 `backend/target/creator-workbench-0.2.0.jar` 复制为 `.run/backend-jars/` 下的一份独立唯一 `.jar` 快照。快照要求复制前后 SHA-256 一致，并校验 ZIP 同时包含 `BOOT-INF/classes/cn/creator/workbench/WorkbenchApplication.class` 与 `BOOT-INF/classes/cn/creator/workbench/service/ExpertAutomationSettings.class`；源 JAR 缺失、损坏、缺少必需类或在复制期间变化都会报错，且不会启动服务。
+
+三个入口的 `java -jar` 只使用该快照，不再直接运行 `backend/target/` 中的原 JAR，避免服务运行期间重新执行 `mvn package` 覆盖目标 JAR 后，Spring 延迟类加载出现 `ClassNotFoundException` 和 `CREATE_PROJECT` 500。后端工作目录、凭据注入方式和进程跟踪记录保持不变。
+
+已有快照不会自动删除：每次启动都会新增一份，便于保留历史现场排查，但也会持续占用磁盘（单份约与后端 JAR 同大）。需要时在停止服务后人工清理 `.run/backend-jars/` 中确认不再使用的快照；不要删除当前运行后端进程正在使用的快照。
+
 ### 手工启动
 
 ```powershell

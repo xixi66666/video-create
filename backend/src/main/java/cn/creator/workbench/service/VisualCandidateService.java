@@ -84,6 +84,7 @@ public class VisualCandidateService {
         if(p.has("references")){
             if(!p.get("references").isJsonArray())throw bad("参考图格式无效");
             if(p.getAsJsonArray("references").size()>(local?9:8))throw bad(local?"参考图最多9张":"参考图最多8张");
+            int cameraReferences=0;
             for(var raw:p.getAsJsonArray("references")){
                 if(raw==null||!raw.isJsonObject())throw bad("参考图格式无效");
                 var ref=raw.getAsJsonObject();
@@ -93,15 +94,17 @@ public class VisualCandidateService {
                 if(!"IMAGE".equals(c.get("mediaKind").getAsString())||"REJECTED".equals(c.get("status").getAsString()))throw bad("请选择未淘汰的图片参考");
                 if(local)validateCandidate(c,"IMAGE");
                 String role=string(ref,"role",30,true);
-                if(local?!Set.of("CHARACTER","STYLE","GENERAL").contains(role):!Set.of("FIRST_FRAME","LAST_FRAME","CHARACTER","STYLE","GENERAL").contains(role))throw bad("参考用途无效");
+                if(local?!H3ReferenceBuilder.isLocalImageRole(role):!Set.of("FIRST_FRAME","LAST_FRAME","CHARACTER","STYLE","GENERAL").contains(role))throw bad("参考用途无效");
                 var frozen=new JsonObject();
                 JsonObject referenceSnapshot=null;
                 if(!local&&hasProfileOrigin(c))throw bad("来自角色档案的候选仅支持本机角色视图引用");
                 if(local){
                     Set<String> seen=new HashSet<>();for(var previous:references)seen.add(previous.getAsJsonObject().get("candidateId").getAsString());
                     if(!seen.add(c.get("id").getAsString()))throw bad("参考候选不能重复");
-                    boolean hasCharacter=ref.has("characterId"),hasView=ref.has("view");
+                    boolean hasCharacter=ref.has("characterId")&&!ref.get("characterId").isJsonNull(),hasView=ref.has("view")&&!ref.get("view").isJsonNull(),hasSnapshot=ref.has("characterSnapshot")&&!ref.get("characterSnapshot").isJsonNull();
                     if(hasCharacter!=hasView)throw bad("角色库选用须同时填写角色和视图");
+                    if(hasSnapshot&&!hasCharacter)throw bad("角色快照只能随角色视图引用");
+                    if("CAMERA".equals(role)&&++cameraReferences>1)throw bad("机位参考每批最多1张");
                     if(hasCharacter){
                         if(!role.equals("CHARACTER"))throw bad("只有人物参考可以使用角色库视图");
                         String characterId=string(ref,"characterId",100,true);

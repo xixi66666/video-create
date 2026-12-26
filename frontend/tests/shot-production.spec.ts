@@ -156,7 +156,7 @@ test('角色建档跨批次复用、H3多参考音轨引导与旧批次兼容',a
  await dialog.getByLabel('新增引导起始帧').fill('12')
  await dialog.getByRole('button',{name:'添加引导'}).click()
  await expect(dialog.locator('[data-guide-index]')).toHaveCount(3)
- await expect(dialog.locator('[data-guide-index]').nth(2)).toContainText('音频 AUDIO')
+ await expect(dialog.locator('[data-guide-index]').nth(2)).toContainText('音频（音轨）')
  await expect(dialog.locator('[data-guide-index]').nth(2)).toContainText('林晚台词.wav')
  await expect(dialog.getByLabel('第 3 条引导帧')).toHaveValue('12')
  await dialog.getByRole('button',{name:'写入 / 更新标签与人物特征'}).click()

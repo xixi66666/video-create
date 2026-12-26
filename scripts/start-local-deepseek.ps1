@@ -11,6 +11,7 @@ if (-not $ApprovedModelId -or @($ApprovedModelId | Where-Object { $_ -notmatch '
 Write-Warning 'LIVE startup can resume queued or pending work and incur model charges. Check existing tasks before starting.'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'workspace-database.ps1')
+. (Join-Path $PSScriptRoot 'backend-snapshot.ps1')
 $runRoot = Join-Path $projectRoot '.run'
 
 function Test-LocalPort([int]$port) {
@@ -49,6 +50,7 @@ if (-not (Test-Path -LiteralPath $runtimePython)) { throw 'Install the agent run
 if ($LASTEXITCODE -ne 0) { throw 'Catalog synchronization failed. No services were started.' }
 & $runtimePython -c 'import deepagents, langgraph, fastapi, uvicorn'
 if ($LASTEXITCODE -ne 0) { throw 'Runtime dependencies are incomplete.' }
+$jarSnapshotPath = New-WorkbenchBackendSnapshot -JarPath $jarPath -RunRoot $runRoot
 
 # 进程环境和当前 Windows 用户环境优先，通用凭据作为备用。
 if (-not ('CreatorWorkbench.CredentialReader' -as [type])) {
@@ -119,7 +121,7 @@ try {
     $key = $null
     foreach ($name in @('CREATOR_DB_URL','CREATOR_DB_USER','CREATOR_DB_PASSWORD','SPRING_PROFILES_ACTIVE')) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
     Set-CreatorWorkspaceDatabase $projectRoot
-    $backendProcess = Start-Process -FilePath $javaExecutable -ArgumentList @('-jar',('"'+$jarPath+'"')) -WorkingDirectory (Join-Path $projectRoot 'backend') -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runRoot 'backend.log') -RedirectStandardError (Join-Path $runRoot 'backend-error.log') -PassThru
+    $backendProcess = Start-Process -FilePath $javaExecutable -ArgumentList @('-jar',('"'+$jarSnapshotPath+'"')) -WorkingDirectory (Join-Path $projectRoot 'backend') -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runRoot 'backend.log') -RedirectStandardError (Join-Path $runRoot 'backend-error.log') -PassThru
     $started += $backendProcess
     foreach ($name in @('CREATOR_DB_URL','CREATOR_DB_USER','CREATOR_DB_PASSWORD','SPRING_PROFILES_ACTIVE')) { [Environment]::SetEnvironmentVariable($name, $null, 'Process') }
     # 前端只代理 HTTP 请求，不需要内部令牌和模型授权配置。

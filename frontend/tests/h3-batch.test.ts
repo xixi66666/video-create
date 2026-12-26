@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {initialState,applyCommand,type Catalog,type WorkspaceState} from '../src/lib/domain.ts'
+import {h3Roles,h3RoleNames,imageDraftsFromBatch,imageReferencePayload,isH3Role,validateH3ImageReferenceDrafts} from '../src/lib/local-reference.ts'
 
 const catalog=JSON.parse(fs.readFileSync(new URL('../src/data/catalog.json',import.meta.url),'utf8')) as Catalog
 const sha=(i:number)=>String(i).repeat(64)
@@ -138,6 +139,68 @@ test('本机视频参考与引导的数量、素材类型、MiMo 归属和同帧
  assert.throws(()=>localBatch(s,'bad',{guides:[{kind:'AUDIO',assetId:'n0',frameIndex:0}]}),/MiMo/)
  assert.throws(()=>localBatch(s,'bad',{guides:[{kind:'AUDIO',assetId:'m0',frameIndex:0},{kind:'AUDIO',assetId:'m0',frameIndex:0}]}),/重复/)
  assert.ok(localBatch(s,'bad',{guides:[{kind:'IMAGE',candidateId:'c3',frameIndex:1},{kind:'IMAGE',candidateId:'c3',frameIndex:2}]}))
+})
+
+test('本机 H3 图片用途支持角色、场景与目标机位分工，目标机位每批最多1张且保留顺序与原件归属',()=>{
+ let s=fixture()
+ s=localBatch(s,'roles',{
+  references:[
+   {candidateId:'c1',role:'CHARACTER',characterId:'char1',view:'front',fileRef:'/fake',sha256:sha(9),characterSnapshot:{id:'char1',name:'伪造名',description:'伪造',revision:99}},
+   {candidateId:'c3',role:'SCENE',fileRef:'/fake',sha256:sha(9)},
+   {candidateId:'c2',role:'CAMERA',fileRef:'/fake',sha256:sha(9)},
+   {candidateId:'c4',role:'STYLE'},
+   {candidateId:'c3',role:'GENERAL'},
+  ],
+ })
+ const batch=s.projects[0].visualWorkbench!.batches.find(item=>item.id==='roles')!
+ assert.deepEqual(batch.references!.map(item=>item.role),['CHARACTER','SCENE','CAMERA','STYLE','GENERAL'])
+ assert.deepEqual(batch.references!.map(item=>[item.candidateId,item.fileRef,item.sha256]),[
+  ['c1','indexeddb:a0',sha(1)],
+  ['c3','indexeddb:a2',sha(3)],
+  ['c2','indexeddb:a1',sha(2)],
+  ['c4','indexeddb:a2',sha(3)],
+  ['c3','indexeddb:a2',sha(3)],
+ ])
+ assert.deepEqual(batch.references![0].characterSnapshot,{id:'char1',name:'林晚',description:'黑色长发，青蓝色外衣',revision:0})
+ assert.equal('characterId' in batch.references![1],false)
+ assert.equal('characterId' in batch.references![2],false)
+ assert.equal('characterSnapshot' in batch.references![2],false)
+ const drafts=imageDraftsFromBatch(batch)
+ assert.deepEqual(drafts.map(item=>item.role),['CHARACTER','SCENE','CAMERA','STYLE','GENERAL'])
+ assert.deepEqual(imageReferencePayload(drafts),[
+  {candidateId:'c1',role:'CHARACTER',characterId:'char1',view:'front'},
+  {candidateId:'c3',role:'SCENE'},
+  {candidateId:'c2',role:'CAMERA'},
+  {candidateId:'c4',role:'STYLE'},
+  {candidateId:'c3',role:'GENERAL'},
+ ])
+ assert.ok(h3Roles.includes('SCENE')&&h3Roles.includes('CAMERA'))
+ assert.equal(h3RoleNames.SCENE,'场景参考')
+ assert.equal(h3RoleNames.CAMERA,'目标机位参考')
+ assert.equal(isH3Role('SCENE'),true)
+ assert.equal(isH3Role('CAMERA'),true)
+ assert.equal(isH3Role('FIRST_FRAME'),false)
+ assert.equal(localBatch(s,'nine',{references:Array.from({length:9},(_,i)=>({candidateId:'c1',role:i===0?'CAMERA':i===1?'SCENE':'GENERAL'}))}).projects[0].visualWorkbench!.batches.at(-1)!.references!.length,9)
+ assert.throws(()=>localBatch(s,'twoCameras',{references:[{candidateId:'c1',role:'CAMERA'},{candidateId:'c2',role:'CAMERA'}]}),/目标机位参考每批最多 1 张/)
+ for(const role of ['SCENE','CAMERA','STYLE','GENERAL'])assert.throws(()=>localBatch(s,'badBinding',{references:[{candidateId:'c1',role,characterId:'char1',view:'front'}]}),/只有角色参考可以绑定角色视图/)
+ assert.throws(()=>localBatch(s,'badSceneBinding',{references:[{candidateId:'c1',role:'SCENE',characterId:'char1'}]}),/角色引用须同时指定角色和视图/)
+ assert.throws(()=>localBatch(s,'badSnapshot',{references:[{candidateId:'c1',role:'SCENE',characterSnapshot:{id:'char1',name:'伪造',description:'',revision:0}}]}),/角色快照只能随角色视图引用/)
+ assert.throws(()=>localBatch(s,'badSnapshotManual',{references:[{candidateId:'c1',role:'CHARACTER',characterSnapshot:{id:'char1',name:'伪造',description:'',revision:0}}]}),/角色快照只能随角色视图引用/)
+ assert.equal(validateH3ImageReferenceDrafts([{candidateId:'c1',role:'CHARACTER',characterId:'char1',view:'front'},{candidateId:'c2',role:'CAMERA'},{candidateId:'c3',role:'SCENE'}],{candidateIds:new Set(['c1','c2','c3'])}).length,0)
+ assert.ok(validateH3ImageReferenceDrafts([{candidateId:'c1',role:'CAMERA'},{candidateId:'c2',role:'CAMERA'}],{candidateIds:new Set(['c1','c2'])}).some(message=>message.includes('目标机位参考每批最多 1 张')))
+ assert.ok(validateH3ImageReferenceDrafts(Array.from({length:10},()=>({candidateId:'c1',role:'GENERAL' as const})),{candidateIds:new Set(['c1'])}).some(message=>message.includes('图片参考最多 9 条')))
+ assert.ok(validateH3ImageReferenceDrafts([{candidateId:'c3',role:'SCENE',characterId:'char1',view:'front'}],{candidateIds:new Set(['c3'])}).some(message=>message.includes('只有角色参考')))
+ assert.ok(validateH3ImageReferenceDrafts([{candidateId:'c1',role:'CHARACTER',characterId:'char1'}],{candidateIds:new Set(['c1'])}).some(message=>message.includes('同时指定角色和视图')))
+})
+
+test('旧批次只含 CHARACTER 参考可回读，未知或旧用途不破坏读取',()=>{
+ let s=fixture()
+ const oldBatch={id:'oldChar',needId:'n1',mediaKind:'VIDEO',prompt:'旧数据',modelSnapshot:{name:'旧模板'},parameters:{localComfyTemplateId:'local-h3-video-v1'},budgetCents:0,createdAt:'',references:[{candidateId:'c1',role:'CHARACTER',fileRef:'indexeddb:a0',sha256:sha(1)}]}
+ const unknownBatch={...oldBatch,id:'oldUnknown',references:[{candidateId:'c1',role:'LEGACY_ROLE',fileRef:'indexeddb:a0',sha256:sha(1)}]}
+ s.projects[0].visualWorkbench!.batches.push(oldBatch,unknownBatch)
+ assert.deepEqual(imageDraftsFromBatch(oldBatch),[ {candidateId:'c1',role:'CHARACTER'} ])
+ assert.deepEqual(imageDraftsFromBatch(unknownBatch),[ {candidateId:'c1',role:'GENERAL'} ])
+ assert.equal(s.projects[0].visualWorkbench!.batches.find(item=>item.id==='oldUnknown')!.references![0].role,'LEGACY_ROLE')
 })
 
 test('非本机批次保持旧参考文献与上限，旧批次与旧字段继续可读',()=>{

@@ -96,7 +96,7 @@ function guideTrackName(guide:GuideDraft){
 <template>
  <fieldset class="guide-panel">
   <legend>时间轴引导（{{fps}}fps）</legend>
-  <p class="guide-hint">定帧 IMAGE 指向图片候选；上镜 TAIL 只取视频候选末尾真实连续帧，禁止定格或末帧补时；音频 AUDIO 指向配音工作台已选定的 MiMo 原轨。仅 guides 时提示词无需标签。</p>
+  <p class="guide-hint">定帧（图片）指向图片候选；上镜尾段（视频）只取视频候选末尾真实连续帧，禁止定格或末帧补时；音频（音轨）指向配音工作台已选定的 MiMo 原轨。只设置时间轴引导时，提示词无需添加图片/视频/音频标签。</p>
   <p v-if="frameOptionsText" class="guide-hint">模板帧档位：{{frameOptionsText}}<template v-if="targetFrames">；当前片段覆盖档位 {{targetFrames}} 帧（{{formatSeconds(framesToSeconds(targetFrames,fps))}} 秒），引导帧位与尾段区间按此档位校验越界</template>。</p>
   <p class="guide-warning"><Icon name="Info" :size="13"/>引导只指定时间轴参考，不等于口型通过；生成后请在 24fps 下按 3 帧（约 125ms）核对开口与收口，并对照最终选定的原声轨。</p>
   <p v-if="error" class="guide-error" role="alert">{{error}}</p>
@@ -145,9 +145,9 @@ function guideTrackName(guide:GuideDraft){
    <div class="guide-add-fields">
     <label>引导类型
      <select v-model="addKind" aria-label="新增引导类型">
-      <option value="IMAGE">定帧 IMAGE</option>
-      <option value="TAIL">上镜尾段 TAIL</option>
-      <option value="AUDIO">音频 AUDIO</option>
+      <option value="IMAGE">定帧（图片）</option>
+      <option value="TAIL">上镜尾段（视频）</option>
+      <option value="AUDIO">音频（音轨）</option>
      </select>
     </label>
     <label v-if="addKind==='AUDIO'">MiMo 音轨

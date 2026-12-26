@@ -11,7 +11,8 @@ import java.util.*;
 @Component
 public class ComfyTemplates {
     private final Path registry;
-    public ComfyTemplates(@Value("${workbench.comfy.templates:config/comfy-templates.json}") String path){registry=Path.of(path).toAbsolutePath().normalize();}
+    private final ComfyWorkflowConfig config;
+    public ComfyTemplates(@Value("${workbench.comfy.templates:config/comfy-templates.json}") String path, ComfyWorkflowConfig config){registry=Path.of(path).toAbsolutePath().normalize();this.config=config;}
     public List<JsonObject> all(){
         try{
             if(!Files.isRegularFile(registry))return List.of();
@@ -53,10 +54,28 @@ public class ComfyTemplates {
                         || !guide.has("class") || guide.get("class").getAsString().isBlank()
                         || !guide.has("tailFrames") || guide.getAsJsonArray("tailFrames").isEmpty()) throw new IllegalArgumentException();
             }
+            if (template.has("clipDeviceBinding")) {
+                var binding = template.getAsJsonObject("clipDeviceBinding");
+                if (binding == null || !binding.has("nodeId") || !binding.has("inputName") || !binding.has("configKey")
+                        || !binding.get("nodeId").isJsonPrimitive() || !binding.get("nodeId").getAsJsonPrimitive().isString()
+                        || !binding.get("inputName").isJsonPrimitive() || !binding.get("inputName").getAsJsonPrimitive().isString()
+                        || !binding.get("configKey").isJsonPrimitive() || !binding.get("configKey").getAsJsonPrimitive().isString()) throw new IllegalArgumentException();
+                String nodeId = binding.get("nodeId").getAsString();
+                String inputName = binding.get("inputName").getAsString();
+                String configKey = binding.get("configKey").getAsString();
+                if (!workflow.has(nodeId) || !inputName.matches("[a-zA-Z0-9_]+") || !ComfyWorkflowConfig.CONFIG_KEY.matcher(configKey).matches()) throw new IllegalArgumentException();
+                var node = workflow.getAsJsonObject(nodeId);
+                if (node == null || !node.has("inputs") || !node.get("inputs").isJsonObject()) throw new IllegalArgumentException();
+                var inputs = node.getAsJsonObject("inputs");
+                if (!inputs.has(inputName) || !inputs.get(inputName).isJsonPrimitive() || !inputs.get(inputName).getAsJsonPrimitive().isString()
+                        || !ComfyWorkflowConfig.CLIP_DEVICES.contains(inputs.get(inputName).getAsString())) throw new IllegalArgumentException();
+                String override = config.clipDeviceOverride(configKey);
+                if (override != null) inputs.addProperty(inputName, override);
+            }
             if(!template.has("outputNodeIds")||template.getAsJsonArray("outputNodeIds").isEmpty())throw new IllegalArgumentException();
             for(var id:template.getAsJsonArray("outputNodeIds"))if(!workflow.has(id.getAsString()))throw new IllegalArgumentException();
             return workflow;
-        }catch(Exception e){throw new BusinessException(503,"工作流模板路径或参数绑定无效");}
+        }catch(BusinessException e){throw e;}catch(Exception e){throw new BusinessException(503,"工作流模板路径或参数绑定无效");}
     }
     public void apply(JsonObject workflow,JsonObject template,String key,JsonElement value){var b=template.getAsJsonObject(key);workflow.getAsJsonObject(b.get("nodeId").getAsString()).getAsJsonObject("inputs").add(b.get("inputName").getAsString(),value);}
 

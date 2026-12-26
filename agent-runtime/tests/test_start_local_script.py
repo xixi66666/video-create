@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -27,8 +28,14 @@ def test_start_rolls_back_partial_failure_and_restores_environment(tmp_path, fai
         (tmp_path / directory).mkdir(parents=True, exist_ok=True)
     (tmp_path / "scripts" / script_name).write_text(source, encoding="utf-8")
     shutil.copy2(root / "scripts/workspace-database.ps1", tmp_path / "scripts/workspace-database.ps1")
+    shutil.copy2(root / "scripts/backend-snapshot.ps1", tmp_path / "scripts/backend-snapshot.ps1")
     (tmp_path / "scripts/sync-catalog.mjs").write_text("process.exit(0);", encoding="utf-8")
-    (tmp_path / "backend/target/creator-workbench-0.2.0.jar").touch()
+    with zipfile.ZipFile(tmp_path / "backend/target/creator-workbench-0.2.0.jar", "w") as archive:
+        for entry in (
+            "BOOT-INF/classes/cn/creator/workbench/WorkbenchApplication.class",
+            "BOOT-INF/classes/cn/creator/workbench/service/ExpertAutomationSettings.class",
+        ):
+            archive.writestr(entry, b"fixture")
     (tmp_path / "frontend/node_modules/vite/bin/vite.js").touch()
     (tmp_path / "agent-runtime/.venv/Scripts/python.exe").touch()
     (tmp_path / "java/bin/java.exe").touch()

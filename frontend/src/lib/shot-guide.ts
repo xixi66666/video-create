@@ -3,7 +3,7 @@ import type {VisualBatch,VisualCandidate,VisualGuide} from './visual-candidates.
 export const H3_FPS=24
 export const tailClipOptions=[5,22,39] as const
 export type TailClipFrames=typeof tailClipOptions[number]
-export const guideKindNames:Record<string,string>={IMAGE:'定帧 IMAGE',TAIL:'上镜尾段 TAIL',AUDIO:'音频 AUDIO'}
+export const guideKindNames:Record<string,string>={IMAGE:'定帧（图片）',TAIL:'上镜尾段（视频）',AUDIO:'音频（音轨）'}
 export const MAX_GUIDES=9
 
 export interface GuideDraft {kind:'IMAGE'|'TAIL'|'AUDIO';candidateId?:string;assetId?:string;frameIndex:number;clipFrames?:TailClipFrames}
@@ -100,9 +100,9 @@ export function validateGuideDraft(draft:GuideDraft,input:{candidates:VisualCand
  }
  const candidate=input.candidates.find(item=>item.id===draft.candidateId)
  if(!candidate||candidate.status==='REJECTED')return '请选择本作品未淘汰的候选素材'
- if(draft.kind==='IMAGE'&&candidate.mediaKind!=='IMAGE')return '定帧 IMAGE 引导需要图片候选'
+ if(draft.kind==='IMAGE'&&candidate.mediaKind!=='IMAGE')return '定帧（图片）引导需要图片候选'
  if(draft.kind==='TAIL'){
-  if(candidate.mediaKind!=='VIDEO')return '上镜尾段 TAIL 引导需要视频候选'
+  if(candidate.mediaKind!=='VIDEO')return '上镜尾段（视频）引导需要视频候选'
   if(!isTailClipFrames(draft.clipFrames))return '尾段帧数只能为 5、22 或 39 帧'
   if(maxFrames&&draft.frameIndex+draft.clipFrames>maxFrames)return `上镜尾段超出当前所选模板档位（${maxFrames} 帧）`
  }else if(maxFrames&&draft.frameIndex>=maxFrames){
@@ -141,10 +141,10 @@ export function guideInputPayload(drafts:GuideDraft[]){
 
 export function frozenGuideSummary(guide:VisualGuide|undefined,names:Record<string,string>,fps=H3_FPS){
  if(!guide)return ''
- if(guide.kind==='AUDIO')return `AUDIO · 音轨 ${names[guide.assetId]??guide.assetId} · ${formatFrameTime(guide.frameIndex,fps)} · 哈希 ${guide.sha256.slice(0,12)}…`
+ if(guide.kind==='AUDIO')return `音频引导 · 音轨 ${names[guide.assetId]??guide.assetId} · ${formatFrameTime(guide.frameIndex,fps)} · 哈希 ${guide.sha256.slice(0,12)}…`
  const name=names[guide.candidateId]??guide.candidateId
- if(guide.kind==='TAIL')return `TAIL · ${name} · ${formatFrameTime(guide.frameIndex,fps)} · 末尾连续 ${tailClipLabel(guide.clipFrames,fps)} · 哈希 ${guide.sha256.slice(0,12)}…`
- return `IMAGE · ${name} · ${formatFrameTime(guide.frameIndex,fps)} · 哈希 ${guide.sha256.slice(0,12)}…`
+ if(guide.kind==='TAIL')return `上镜尾段 · ${name} · ${formatFrameTime(guide.frameIndex,fps)} · 末尾连续 ${tailClipLabel(guide.clipFrames,fps)} · 哈希 ${guide.sha256.slice(0,12)}…`
+ return `定帧 · ${name} · ${formatFrameTime(guide.frameIndex,fps)} · 哈希 ${guide.sha256.slice(0,12)}…`
 }
 
 export type {VisualGuide}

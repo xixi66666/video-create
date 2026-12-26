@@ -2,6 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'workspace-database.ps1')
+. (Join-Path $PSScriptRoot 'backend-snapshot.ps1')
 $runRoot = Join-Path $projectRoot '.run'
 New-Item -ItemType Directory -Path $runRoot -Force | Out-Null
 
@@ -42,6 +43,7 @@ $runtimePython = Join-Path $projectRoot 'agent-runtime\.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $runtimePython)) { throw 'Install the runtime first: scripts/install-agent-runtime.ps1 -PythonExecutable <Python 3.12 path>' }
 & $runtimePython -c 'import deepagents, langgraph, fastapi, uvicorn'
 if ($LASTEXITCODE -ne 0) { throw 'Runtime dependencies are incomplete. Finish scripts/install-agent-runtime.ps1 before starting.' }
+$jarSnapshotPath = New-WorkbenchBackendSnapshot -JarPath $jarPath -RunRoot $runRoot
 $previousToken = $env:CREATOR_RUNTIME_TOKEN
 $previousLiveFlag = $env:CREATOR_ENABLE_LIVE_MODELS
 $previousDeepseekKey = $env:DEEPSEEK_API_KEY
@@ -66,7 +68,7 @@ try {
     foreach ($name in @('CREATOR_VOICE_DB_PASSWORD','MIMO_API_KEY','CREATOR_WORKSPACE_REMOTE_REQUIRED')) { [Environment]::SetEnvironmentVariable($name, $null, 'Process') }
     foreach ($name in @('CREATOR_DB_URL','CREATOR_DB_USER','CREATOR_DB_PASSWORD','SPRING_PROFILES_ACTIVE')) { [Environment]::SetEnvironmentVariable($name, $privateVoiceValues[$name], 'Process') }
     Set-CreatorWorkspaceDatabase $projectRoot
-    $backendProcess = Start-Process -FilePath $javaExecutable -ArgumentList @('-jar',('"'+$jarPath+'"')) -WorkingDirectory (Join-Path $projectRoot 'backend') -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runRoot 'backend.log') -RedirectStandardError (Join-Path $runRoot 'backend-error.log') -PassThru
+    $backendProcess = Start-Process -FilePath $javaExecutable -ArgumentList @('-jar',('"'+$jarSnapshotPath+'"')) -WorkingDirectory (Join-Path $projectRoot 'backend') -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runRoot 'backend.log') -RedirectStandardError (Join-Path $runRoot 'backend-error.log') -PassThru
     $started += $backendProcess
     foreach ($name in @('CREATOR_DB_URL','CREATOR_DB_USER','CREATOR_DB_PASSWORD','SPRING_PROFILES_ACTIVE')) { [Environment]::SetEnvironmentVariable($name, $null, 'Process') }
     # Vite 仅代理 HTTP 请求，不需要内部令牌。

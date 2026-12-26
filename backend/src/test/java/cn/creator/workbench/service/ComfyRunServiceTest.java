@@ -10,6 +10,7 @@ import java.nio.file.*;
 import java.util.UUID;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-@SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:comfytest;MODE=MySQL;DB_CLOSE_DELAY=-1","workbench.comfy.poll-ms=1000000","workbench.files-dir=target/comfy-test-files"})
+@SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:comfytest;MODE=MySQL;DB_CLOSE_DELAY=-1","workbench.comfy.poll-ms=1000000","workbench.files-dir=target/comfy-test-files","workbench.comfy.model-config=target/comfy-run-test-model.local"})
 class ComfyRunServiceTest {
     @Autowired ComfyRunService service;
     @Autowired ComfyRunMapper mapper;
@@ -34,6 +35,7 @@ class ComfyRunServiceTest {
     String id;
 
     @BeforeEach void prepare()throws Exception{
+        Files.deleteIfExists(Path.of("target/comfy-run-test-model.local"));
         jdbc.update("DELETE FROM comfy_run");
         id="comfy_"+UUID.randomUUID();
         project=JsonParser.parseString("""
@@ -188,5 +190,87 @@ class ComfyRunServiceTest {
                 && command.payload().get("batchId").getAsString().equals("batch-one")
                 && command.payload().get("durationMs").getAsLong() == 7292));
         assertEquals(409, assertThrows(BusinessException.class, () -> service.adopt(id)).getStatus());
+    }
+
+    @org.junit.jupiter.api.AfterEach void cleanupModelConfig() throws Exception {
+        Files.deleteIfExists(Path.of("target/comfy-run-test-model.local"));
+    }
+
+    @Test void landscapeClipDeviceOverrideFreezesQueuedTaskAndRejectsInvalidConfig() throws Exception {
+        Path config = Path.of("target/comfy-run-test-model.local");
+        Files.writeString(config, "{\"h3\":{\"landscapeClipDevice\":\"cuda\"}}", StandardCharsets.UTF_8);
+        var invalid = assertThrows(BusinessException.class, () -> service.create(landscapeRequest(id)));
+        assertEquals(503, invalid.getStatus());
+        assertTrue(invalid.getMessage().contains("h3.landscapeClipDevice"));
+        assertFalse(invalid.getMessage().contains("cuda"));
+        assertNull(mapper.find(id));
+
+        Files.writeString(config, "{\"h3\":{\"landscapeClipDevice\":\"cpu\"}}", StandardCharsets.UTF_8);
+        assertEquals("QUEUED", service.create(landscapeRequest(id)).get("state").getAsString());
+        var payload = JsonParser.parseString(mapper.find(id).getPayload()).getAsJsonObject();
+        assertEquals("cpu", device(payload.getAsJsonObject("workflow")));
+
+        Files.writeString(config, "{\"h3\":{\"landscapeClipDevice\":\"cuda\"}}", StandardCharsets.UTF_8);
+        assertEquals("QUEUED", service.create(landscapeRequest(id)).get("state").getAsString());
+        accepted();
+        service.poll();
+        assertEquals("RUNNING", mapper.find(id).getState());
+        assertEquals("cpu", device(submittedGraph()));
+
+        var readiness = service.readiness();
+        JsonObject landscape = null;
+        for (var raw : readiness.getAsJsonArray("templates")) {
+            if ("local-h3-landscape-v1".equals(raw.getAsJsonObject().get("id").getAsString())) landscape = raw.getAsJsonObject();
+        }
+        assertNotNull(landscape);
+        assertFalse(landscape.get("ready").getAsBoolean());
+        assertTrue(landscape.get("message").getAsString().contains("h3.landscapeClipDevice"));
+        assertFalse(landscape.get("message").getAsString().contains("cuda"));
+    }
+
+    @Test void landscapeClipDeviceDefaultsToAutoAndStaysFrozenWhenConfigChanges() throws Exception {
+        service.create(landscapeRequest(id));
+        var payload = JsonParser.parseString(mapper.find(id).getPayload()).getAsJsonObject();
+        assertEquals("default", device(payload.getAsJsonObject("workflow")));
+        Files.writeString(Path.of("target/comfy-run-test-model.local"), "{\"h3\":{\"landscapeClipDevice\":\"cpu\"}}", StandardCharsets.UTF_8);
+        accepted();
+        service.poll();
+        assertEquals("RUNNING", mapper.find(id).getState());
+        assertEquals("default", device(submittedGraph()));
+    }
+
+    @Test void oldStoredLandscapePayloadIsNotRewrittenByNewDefaultOrConfig() throws Exception {
+        Files.writeString(Path.of("target/comfy-run-test-model.local"), "{\"h3\":{\"landscapeClipDevice\":\"cpu\"}}", StandardCharsets.UTF_8);
+        service.create(landscapeRequest(id));
+        assertEquals("cpu", device(JsonParser.parseString(mapper.find(id).getPayload()).getAsJsonObject().getAsJsonObject("workflow")));
+        Files.deleteIfExists(Path.of("target/comfy-run-test-model.local"));
+        accepted();
+        service.poll();
+        assertEquals("RUNNING", mapper.find(id).getState());
+        assertEquals("cpu", device(submittedGraph()));
+        completedHistory();
+        service.poll();
+        assertEquals("SUCCEEDED", mapper.find(id).getState());
+        String nextId = "comfy_" + UUID.randomUUID();
+        service.create(landscapeRequest(nextId));
+        var nextPayload = JsonParser.parseString(mapper.find(nextId).getPayload()).getAsJsonObject();
+        assertEquals("default", device(nextPayload.getAsJsonObject("workflow")));
+    }
+
+    private JsonObject landscapeRequest(String runId) {
+        var copy = request.deepCopy();
+        copy.addProperty("id", runId);
+        copy.addProperty("templateId", "local-h3-landscape-v1");
+        return copy;
+    }
+
+    private JsonObject submittedGraph() throws Exception {
+        var captor = ArgumentCaptor.forClass(JsonObject.class);
+        verify(client).submit(captor.capture());
+        return captor.getValue().getAsJsonObject("prompt");
+    }
+
+    private static String device(JsonObject graph) {
+        return graph.getAsJsonObject("2").getAsJsonObject("inputs").get("device").getAsString();
     }
 }

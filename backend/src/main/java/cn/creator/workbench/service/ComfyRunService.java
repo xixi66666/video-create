@@ -43,6 +43,7 @@ public class ComfyRunService {
             var item=new JsonObject();item.add("id",t.get("id"));item.add("name",t.get("name"));boolean ready=false;String message="ComfyUI 未连接";
             boolean startable=false;
             try{var graph=templates.workflow(t);if(online){message=validate(graph,info);ready=message.isEmpty();if(ready)message="工作流节点及模型可用";}else if(onDemand){startable=true;message="提交任务后启动 ComfyUI 并检查模型。";}}
+            catch(BusinessException e){message=e.getMessage();}
             catch(Exception e){message="工作流登记或绑定无效";}
             item.addProperty("ready",ready);item.addProperty("startable",startable);item.addProperty("message",message);
             item.addProperty("supportsAudioReference", t.has("audioReference"));

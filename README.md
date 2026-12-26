@@ -12,6 +12,8 @@ N12 支持 rea-video 本机参考视频分析，选定的拆解摘要可供 N12 
 
 N33/N34 支持本机 Remotion 固定模板渲染，输出 MP4 作为作品素材；模板、参数 Schema、配置与安全边界见 [Remotion 模板渲染](docs/47-remotion-template-rendering.md)。
 
+H3 性能、设备回退与角色/场景/机位双图实践见 [H3 性能与画面基线](docs/48-h3-performance-baseline.md)；日常离线检查在 `backend` 运行 `mvn -o "-Dtest=ComfyWorkflowConfigTest" test`，重大变更需同机实测并追加记录。
+
 首次运行请按 [0.2 安装与运行说明](docs/20-multi-agent-runtime.md) 安装 Python 运行服务，然后使用 `scripts/start-local.ps1`。入口：`http://127.0.0.1:5178/runs`。
 
 正式作品、素材和配音使用远端 MySQL 持久化；连接失败不会静默切回本地。配置、迁移与备份规则见 [作品存储规范](docs/30-workspace-storage.md)。旧本地数据保留，需对账后迁移。

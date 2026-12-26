@@ -3,10 +3,13 @@ import {computed} from 'vue'
 import type {VisualBatch} from '../lib/visual-candidates'
 import {characterViewNames} from '../lib/visual-character'
 import {frozenGuideSummary} from '../lib/shot-guide'
+import {h3RoleLabel,h3RoleScope} from '../lib/local-reference'
 
 const props=defineProps<{batch?:VisualBatch;candidateNames:Record<string,string>;assetNames:Record<string,string>;fps?:number}>()
 const names=computed(()=>({...props.assetNames,...props.candidateNames}))
-const roleNames:Record<string,string>={CHARACTER:'人物参考',STYLE:'风格参考',GENERAL:'场景 / 一般参考',FIRST_FRAME:'首帧参考',LAST_FRAME:'尾帧参考'}
+const fixedRoleNames:Record<string,string>={FIRST_FRAME:'首帧参考',LAST_FRAME:'尾帧参考'}
+const roleName=(role:string)=>fixedRoleNames[role]??h3RoleLabel(role)
+const roleScope=(role:string)=>h3RoleScope(role)
 const viewName=(view:string|undefined)=>view&&view in characterViewNames?characterViewNames[view as keyof typeof characterViewNames]:view??''
 const guideTexts=computed(()=>(props.batch?.guides??[]).map(guide=>frozenGuideSummary(guide,names.value,props.fps??24)))
 const legacyDialogueAssetId=computed(()=>{const value=props.batch?.parameters?.dialogueAudioAssetId;return typeof value==='string'&&value?value:''})
@@ -18,7 +21,8 @@ const legacyDialogueAssetId=computed(()=>{const value=props.batch?.parameters?.d
    <p><b>冻结参考图（{{batch.references.length}}）</b></p>
    <ul>
     <li v-for="(ref,index) in batch.references" :key="`${ref.candidateId}-${index}`">
-     <span class="h3-summary-main"><span class="h3-summary-tag">&lt;Picture {{index+1}}&gt;</span> {{candidateNames[ref.candidateId]??ref.candidateId}} · {{roleNames[ref.role]??ref.role}}<template v-if="ref.characterId"> · 角色快照：{{ref.characterSnapshot?.name??ref.characterId}}<template v-if="ref.view">（{{viewName(ref.view)}}）</template><template v-if="ref.characterSnapshot"> · 版本 {{ref.characterSnapshot.revision}}<template v-if="ref.characterSnapshot.description"> · 特征：{{ref.characterSnapshot.description}}</template></template></template></span>
+     <span class="h3-summary-main"><span class="h3-summary-tag">&lt;Picture {{index+1}}&gt;</span> {{candidateNames[ref.candidateId]??ref.candidateId}} · {{roleName(ref.role)}}<template v-if="ref.characterId"> · 角色快照：{{ref.characterSnapshot?.name??ref.characterId}}<template v-if="ref.view">（{{viewName(ref.view)}}）</template><template v-if="ref.characterSnapshot"> · 版本 {{ref.characterSnapshot.revision}}<template v-if="ref.characterSnapshot.description"> · 特征：{{ref.characterSnapshot.description}}</template></template></template></span>
+     <small v-if="roleScope(ref.role)" class="h3-role-scope">{{roleScope(ref.role)}}</small>
      <small class="h3-sha">fileRef {{ref.fileRef}} · SHA-256 {{ref.sha256}}</small>
     </li>
    </ul>
@@ -56,5 +60,6 @@ const legacyDialogueAssetId=computed(()=>{const value=props.batch?.parameters?.d
 .h3-summary-main{min-width:0;overflow-wrap:anywhere}
 .h3-summary-tag{display:inline-block;margin-right:2px;padding:0 5px;border-radius:4px;background:var(--soft,#EEEDFF);color:#3B30C7;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;font-weight:600}
 .h3-summary-line{padding:6px 8px;border:1px solid #E6EAF3;border-radius:8px;background:#FAFBFE;overflow-wrap:anywhere}
+.h3-role-scope{display:block;margin-top:2px;font-size:11px;line-height:1.5;color:#4A5360;overflow-wrap:anywhere}
 .h3-sha{display:block;margin-top:1px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;line-height:1.5;color:#7B849B;word-break:break-all;overflow-wrap:anywhere}
 </style>

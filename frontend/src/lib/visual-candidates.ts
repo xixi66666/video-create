@@ -83,13 +83,13 @@ function freezeLocalReference(w:VisualWorkbench,raw:unknown):VisualReference{
  const ref=raw as Record<string,unknown>
  const candidate=find(w.candidates,ref.candidateId,'参考候选')
  if(candidate.mediaKind!=='IMAGE'||candidate.status==='REJECTED')throw new Error('请选择本作品未淘汰的图片参考')
- if(!['CHARACTER','STYLE','GENERAL'].includes(String(ref.role)))throw new Error('参考用途无效')
+ if(!['CHARACTER','SCENE','CAMERA','STYLE','GENERAL'].includes(String(ref.role)))throw new Error('参考用途无效')
  const role=String(ref.role)
  const hasCharacter=ref.characterId!==undefined,hasView=ref.view!==undefined
  let characterId:string|undefined,view:CharacterView|undefined,snapshot:VisualCharacterSnapshot|undefined
  if(hasCharacter||hasView){
   if(!hasCharacter||!hasView)throw new Error('角色引用须同时指定角色和视图')
-  if(role!=='CHARACTER')throw new Error('只有人物参考可以绑定角色视图')
+  if(role!=='CHARACTER')throw new Error('只有角色参考可以绑定角色视图')
   if(typeof ref.characterId!=='string'||typeof ref.view!=='string')throw new Error('角色引用无效')
   if(!(characterViews as readonly string[]).includes(ref.view))throw new Error('角色视图类型无效')
   const character=(w.characters??[]).find(item=>item.id===ref.characterId)
@@ -98,6 +98,7 @@ function freezeLocalReference(w:VisualWorkbench,raw:unknown):VisualReference{
   if(character.views[view]!==candidate.id)throw new Error('所选图片不是该角色的对应视图')
   snapshot={id:character.id,name:character.name,description:character.description,revision:character.revision}
  }
+ if(ref.characterSnapshot!==undefined&&!(hasCharacter&&hasView))throw new Error('角色快照只能随角色视图引用')
  const frozen:VisualReference={candidateId:candidate.id,fileRef:candidate.fileRef,sha256:candidate.sha256,role}
  if(characterId)Object.assign(frozen,{characterId,view,characterSnapshot:snapshot})
  return frozen
@@ -122,10 +123,10 @@ function freezeLocalGuide(state:WorkspaceState,projectId:string,w:VisualWorkbenc
   const candidate=find(w.candidates,guide.candidateId,'引导候选')
   if(candidate.status==='REJECTED')throw new Error('请选择本作品未淘汰的候选素材')
   if(kind==='IMAGE'){
-   if(candidate.mediaKind!=='IMAGE')throw new Error('定帧 IMAGE 引导需要图片候选')
+   if(candidate.mediaKind!=='IMAGE')throw new Error('定帧（图片）引导需要图片候选')
    return {kind:'IMAGE',candidateId:candidate.id,frameIndex,fileRef:candidate.fileRef,sha256:candidate.sha256,...(candidate.durationMs?{durationMs:candidate.durationMs}:{})}
   }
-  if(candidate.mediaKind!=='VIDEO')throw new Error('上镜尾段 TAIL 引导需要视频候选')
+  if(candidate.mediaKind!=='VIDEO')throw new Error('上镜尾段（视频）引导需要视频候选')
   if(![5,22,39].includes(Number(guide.clipFrames)))throw new Error('尾段帧数只能为 5、22 或 39 帧')
   return {kind:'TAIL',candidateId:candidate.id,frameIndex,clipFrames:Number(guide.clipFrames) as 5|22|39,fileRef:candidate.fileRef,sha256:candidate.sha256,...(candidate.durationMs?{durationMs:candidate.durationMs}:{})}
  }
@@ -193,6 +194,7 @@ export function applyVisualCommand(state:WorkspaceState,project:Project,command:
    const rawReferences=p.references??[]
    if(!Array.isArray(rawReferences)||rawReferences.length>9)throw new Error('参考图最多9张')
    references=rawReferences.map(ref=>freezeLocalReference(w,ref))
+   if(references.filter(ref=>ref.role==='CAMERA').length>1)throw new Error('目标机位参考每批最多 1 张')
    const rawVideos=p.videoReferences??[]
    if(!Array.isArray(rawVideos)||rawVideos.length>3)throw new Error('视频参考最多3条')
    const videoReferences=rawVideos.map(ref=>freezeLocalVideoReference(w,ref))

@@ -10,6 +10,7 @@ const router=createRouter({history:createWebHistory(),routes:[
  {path:'/projects/:id/:tab?',component:()=>import('./pages/Workspace.vue')}, {path:'/flows',component:()=>import('./pages/Flows.vue')}, {path:'/models',component:()=>import('./pages/Models.vue')},
  {path:'/candidates',component:()=>import('./pages/VideoCandidates.vue')},
  {path:'/voice',component:()=>import('./pages/VoiceWorkbench.vue')},
+ {path:'/music',component:()=>import('./pages/MusicWorkbench.vue')},
  {path:'/runs',component:()=>import('./pages/Runs.vue')},
  {path:'/:section',component:()=>import('./pages/Hub.vue')}, {path:'/:pathMatch(.*)*',redirect:'/'}
 ]})

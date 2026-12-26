@@ -55,6 +55,7 @@ class ShotProductionIntegrationTest {
 
     @TempDir static Path files;
     private static final Path TEST_MODEL_CONFIG = writeConfig();
+    private static final Path TEST_COMFY_CONFIG = writeConfig();
     private static MockComfy comfy;
     private static byte[] videoBytes;
     private static byte[] voiceBytes;
@@ -78,6 +79,7 @@ class ShotProductionIntegrationTest {
         registry.add("workbench.files-dir", () -> files.toString());
         registry.add("workbench.video-post.model-config", () -> TEST_MODEL_CONFIG.toString());
         registry.add("workbench.visual-effects.model-config", () -> TEST_MODEL_CONFIG.toString());
+        registry.add("workbench.comfy.model-config", () -> TEST_COMFY_CONFIG.toString());
         registry.add("workbench.comfy.url", () -> "http://127.0.0.1:" + comfy.port());
     }
 
@@ -406,6 +408,265 @@ class ShotProductionIntegrationTest {
         BusinessException error = assertThrows(BusinessException.class, () -> comfyRuns.create(crossRun));
         assertEquals(404, error.getStatus());
         assertTrue(project(projectB).getAsJsonObject("visualWorkbench").getAsJsonArray("candidates").isEmpty());
+    }
+
+    @Test
+    void sceneAndCameraReferencesBindInOrderRejectInvalidUseAndKeepLegacyBatches() throws Exception {
+        String projectId = newProject("h3_scene_camera");
+        completeProduction(projectId, SPEAKER, LINE);
+        String sceneAsset = assetId("asset_scene");
+        String cameraAsset = assetId("asset_camera");
+        String secondCameraAsset = assetId("asset_camera2");
+        String frontAsset = assetId("asset_front");
+        String styleAsset = assetId("asset_style");
+        String generalAsset = assetId("asset_general");
+        byte[] sceneBytes = {(byte) 0x89, 0x50, 0x4e, 0x47, 1};
+        byte[] cameraBytes = {(byte) 0x89, 0x50, 0x4e, 0x47, 2};
+        byte[] secondCameraBytes = {(byte) 0x89, 0x50, 0x4e, 0x47, 3};
+        byte[] frontBytes = {(byte) 0x89, 0x50, 0x4e, 0x47, 4};
+        byte[] styleBytes = {(byte) 0x89, 0x50, 0x4e, 0x47, 5};
+        byte[] generalBytes = {(byte) 0x89, 0x50, 0x4e, 0x47, 6};
+        String sceneSha = addAsset(projectId, sceneAsset, "scene.png", "image/png", sceneBytes, "人工上传", null);
+        String cameraSha = addAsset(projectId, cameraAsset, "camera.png", "image/png", cameraBytes, "人工上传", null);
+        addAsset(projectId, secondCameraAsset, "camera2.png", "image/png", secondCameraBytes, "人工上传", null);
+        String frontSha = addAsset(projectId, frontAsset, "front.png", "image/png", frontBytes, "人工上传", null);
+        String styleSha = addAsset(projectId, styleAsset, "style.png", "image/png", styleBytes, "人工上传", null);
+        String generalSha = addAsset(projectId, generalAsset, "general.png", "image/png", generalBytes, "人工上传", null);
+
+        createNeed(projectId, "need_images", "角色设定", null, null);
+        createBatch(projectId, "batch_images", "need_images", "IMAGE", "角色设定图", "fixture", new JsonObject());
+        importCandidate(projectId, "batch_images", "cand_scene", sceneAsset, null);
+        importCandidate(projectId, "batch_images", "cand_camera", cameraAsset, null);
+        importCandidate(projectId, "batch_images", "cand_camera2", secondCameraAsset, null);
+        importCandidate(projectId, "batch_images", "cand_front", frontAsset, null);
+        importCandidate(projectId, "batch_images", "cand_style", styleAsset, null);
+        importCandidate(projectId, "batch_images", "cand_general", generalAsset, null);
+        command(projectId, "SAVE_VISUAL_CHARACTER", json("""
+                {"id":"char1","name":"燕道士","description":"青灰长袍","views":{"front":"cand_front"}}
+                """));
+        createNeed(projectId, "need_main", "角色场景机位镜头", 0L, 2500L);
+        var parameters = new JsonObject();
+        parameters.addProperty("localComfyTemplateId", "local-h3-video-v1");
+
+        var duplicateCamera = baseBatch("batch_dup_camera", "need_main", "VIDEO", "场景 <Picture 1> 机位 <Picture 2>", "本机 H3", parameters);
+        duplicateCamera.add("references", arr("""
+                [{"candidateId":"cand_camera","role":"CAMERA"},
+                 {"candidateId":"cand_camera2","role":"CAMERA"}]
+                """));
+        assertEquals(400, fails(projectId, "CREATE_VISUAL_BATCH", duplicateCamera).getStatus());
+
+        var cameraWithCharacter = baseBatch("batch_camera_character", "need_main", "VIDEO", "机位 <Picture 1>", "本机 H3", parameters);
+        cameraWithCharacter.add("references", arr("""
+                [{"candidateId":"cand_camera","role":"CAMERA","characterId":"char1","view":"front"}]
+                """));
+        assertEquals(400, fails(projectId, "CREATE_VISUAL_BATCH", cameraWithCharacter).getStatus());
+
+        var sceneWithView = baseBatch("batch_scene_view", "need_main", "VIDEO", "场景 <Picture 1>", "本机 H3", parameters);
+        sceneWithView.add("references", arr("""
+                [{"candidateId":"cand_scene","role":"SCENE","characterId":"char1","view":"front"}]
+                """));
+        assertEquals(400, fails(projectId, "CREATE_VISUAL_BATCH", sceneWithView).getStatus());
+
+        var sceneWithSnapshot = baseBatch("batch_scene_snapshot", "need_main", "VIDEO", "场景 <Picture 1>", "本机 H3", parameters);
+        sceneWithSnapshot.add("references", arr("""
+                [{"candidateId":"cand_scene","role":"SCENE","characterSnapshot":{"id":"char1","name":"燕道士","description":"","revision":0}}]
+                """));
+        assertEquals(400, fails(projectId, "CREATE_VISUAL_BATCH", sceneWithSnapshot).getStatus());
+
+        var nonLocalScene = baseBatch("batch_nonlocal_scene", "need_main", "VIDEO", "场景 <Picture 1>", "fixture", new JsonObject());
+        nonLocalScene.add("references", arr("[{\"candidateId\":\"cand_scene\",\"role\":\"SCENE\"}]"));
+        assertEquals(400, fails(projectId, "CREATE_VISUAL_BATCH", nonLocalScene).getStatus());
+        var nonLocalCamera = baseBatch("batch_nonlocal_camera", "need_main", "VIDEO", "机位 <Picture 1>", "fixture", new JsonObject());
+        nonLocalCamera.add("references", arr("[{\"candidateId\":\"cand_camera\",\"role\":\"CAMERA\"}]"));
+        assertEquals(400, fails(projectId, "CREATE_VISUAL_BATCH", nonLocalCamera).getStatus());
+
+        var adoptScene = json("""
+                {"id":"placement_scene","candidateId":"cand_front","purpose":"REFERENCE","referenceRole":"SCENE","reason":"不扩宽采用用途"}
+                """);
+        assertEquals(400, fails(projectId, "ADOPT_VISUAL_CANDIDATE", adoptScene).getStatus());
+        var adoptCamera = json("""
+                {"id":"placement_camera","candidateId":"cand_front","purpose":"REFERENCE","referenceRole":"CAMERA","reason":"不扩宽采用用途"}
+                """);
+        assertEquals(400, fails(projectId, "ADOPT_VISUAL_CANDIDATE", adoptCamera).getStatus());
+
+        var create = baseBatch("batch_roles", "need_main", "VIDEO",
+                "场景 <Picture 1> 人物 <Picture 2> 机位 <Picture 3> 风格 <Picture 4> 一般 <Picture 5>", "本机 H3", parameters);
+        create.add("references", arr("""
+                [{"candidateId":"cand_scene","role":"SCENE"},
+                 {"candidateId":"cand_front","role":"CHARACTER","characterId":"char1","view":"front"},
+                 {"candidateId":"cand_camera","role":"CAMERA"},
+                 {"candidateId":"cand_style","role":"STYLE"},
+                 {"candidateId":"cand_general","role":"GENERAL"}]
+                """));
+        command(projectId, "CREATE_VISUAL_BATCH", create);
+        var batch = findBatch(projectId, "batch_roles");
+        var refs = batch.getAsJsonArray("references");
+        assertEquals(5, refs.size());
+        String[] roles = {"SCENE", "CHARACTER", "CAMERA", "STYLE", "GENERAL"};
+        for (int i = 0; i < roles.length; i++) {
+            var ref = refs.get(i).getAsJsonObject();
+            assertEquals(roles[i], ref.get("role").getAsString());
+            if (i == 1) {
+                assertEquals("char1", ref.get("characterId").getAsString());
+                assertEquals("front", ref.get("view").getAsString());
+                assertEquals("燕道士", ref.getAsJsonObject("characterSnapshot").get("name").getAsString());
+            } else {
+                assertFalse(ref.has("characterId"));
+                assertFalse(ref.has("view"));
+                assertFalse(ref.has("characterSnapshot"));
+            }
+        }
+        assertEquals(sceneSha, refs.get(0).getAsJsonObject().get("sha256").getAsString());
+        assertEquals(frontSha, refs.get(1).getAsJsonObject().get("sha256").getAsString());
+        assertEquals(cameraSha, refs.get(2).getAsJsonObject().get("sha256").getAsString());
+        assertEquals(styleSha, refs.get(3).getAsJsonObject().get("sha256").getAsString());
+        assertEquals(generalSha, refs.get(4).getAsJsonObject().get("sha256").getAsString());
+
+        // 提交前复核：篡改持久化 payload 为重复机位，必须在任何上传/提交前失败。
+        String tamperedId = "comfy_" + UUID.randomUUID();
+        var tamperedRequest = new JsonObject();
+        tamperedRequest.addProperty("id", tamperedId);
+        tamperedRequest.addProperty("projectId", projectId);
+        tamperedRequest.addProperty("nodeId", "N27");
+        tamperedRequest.addProperty("templateId", "local-h3-video-v1");
+        tamperedRequest.addProperty("batchId", "batch_roles");
+        tamperedRequest.addProperty("seed", 11);
+        assertEquals("QUEUED", comfyRuns.create(tamperedRequest).get("state").getAsString());
+        var tamperedPayload = JsonParser.parseString(comfyRunMapper.find(tamperedId).getPayload()).getAsJsonObject();
+        tamperedPayload.getAsJsonArray("references").get(0).getAsJsonObject().addProperty("role", "CAMERA");
+        jdbc.update("UPDATE comfy_run SET payload=? WHERE id=?", tamperedPayload.toString(), tamperedId);
+        comfyRuns.poll();
+        assertEquals("FAILED", comfyRunMapper.find(tamperedId).getState());
+        assertTrue(comfyRunMapper.find(tamperedId).getMessage().contains("机位参考"));
+        assertTrue(comfy.uploads.isEmpty());
+        assertTrue(comfy.submitted.isEmpty());
+
+        String runId = "comfy_" + UUID.randomUUID();
+        var request = new JsonObject();
+        request.addProperty("id", runId);
+        request.addProperty("projectId", projectId);
+        request.addProperty("nodeId", "N27");
+        request.addProperty("templateId", "local-h3-video-v1");
+        request.addProperty("batchId", "batch_roles");
+        request.addProperty("seed", 42);
+        assertEquals("QUEUED", comfyRuns.create(request).get("state").getAsString());
+        var replay = comfyRuns.create(request);
+        assertEquals(runId, replay.get("id").getAsString());
+        assertEquals("QUEUED", replay.get("state").getAsString());
+        assertEquals(comfyRunMapper.find(runId).getPromptId(), replay.get("promptId").getAsString());
+        assertEquals(1, comfyRunMapper.byProject(projectId).stream().filter(row -> runId.equals(row.getId())).count());
+        comfyRuns.poll();
+        assertEquals("RUNNING", comfyRunMapper.find(runId).getState(), comfyRunMapper.find(runId).getMessage());
+        assertEquals(5, comfy.uploads.size());
+        assertArrayEquals(sceneBytes, comfy.uploads.get("creator-ref-" + sceneSha + ".png"));
+        assertArrayEquals(frontBytes, comfy.uploads.get("creator-ref-" + frontSha + ".png"));
+        assertArrayEquals(cameraBytes, comfy.uploads.get("creator-ref-" + cameraSha + ".png"));
+        assertArrayEquals(styleBytes, comfy.uploads.get("creator-ref-" + styleSha + ".png"));
+        assertArrayEquals(generalBytes, comfy.uploads.get("creator-ref-" + generalSha + ".png"));
+        String promptId = comfyRunMapper.find(runId).getPromptId();
+        var graph = comfy.submitted.get(promptId);
+        assertNotNull(graph);
+        var node5 = graph.getAsJsonObject("5").getAsJsonObject("inputs");
+        String[] expectedSha = {sceneSha, frontSha, cameraSha, styleSha, generalSha};
+        for (int i = 0; i < expectedSha.length; i++) {
+            var loader = linkTarget(node5.get("ref_images.ref_image_" + i));
+            assertEquals("LoadImage", className(graph, loader));
+            assertEquals("creator-ref-" + expectedSha[i] + ".png", loaderInput(graph, loader, "image"));
+        }
+        assertFalse(node5.has("ref_images.ref_image_5"));
+        assertUniqueNodeIds(graph);
+        var payload = JsonParser.parseString(comfyRunMapper.find(runId).getPayload()).getAsJsonObject();
+        var payloadRefs = payload.getAsJsonArray("references");
+        assertEquals(5, payloadRefs.size());
+        for (int i = 0; i < roles.length; i++) {
+            var ref = payloadRefs.get(i).getAsJsonObject();
+            assertEquals(roles[i], ref.get("role").getAsString());
+            assertEquals(i, ref.get("slot").getAsInt());
+            assertEquals("<Picture " + (i + 1) + ">", ref.getAsJsonObject("binding").get("tag").getAsString());
+            assertEquals("ref_images.ref_image_" + i, ref.getAsJsonObject("binding").get("inputName").getAsString());
+            if (i == 1) assertEquals("char1", ref.get("characterId").getAsString());
+            else assertFalse(ref.has("characterId"));
+        }
+
+        comfy.complete(promptId, "scene-camera.mp4", outputBytes);
+        comfyRuns.poll();
+        assertEquals("SUCCEEDED", comfyRuns.detail(runId).get("state").getAsString());
+        assertNotNull(candidate(projectId, "batch_roles"));
+
+        // 旧批次兼容：升级前持久化的旧角色批次（无扩展数组、无 SCENE/CAMERA）仍可提交与回收。
+        var legacyCreate = baseBatch("batch_old_roles", "need_main", "VIDEO",
+                "旧参考 <Picture 1> 与 <Picture 2>", "本机 H3", parameters);
+        legacyCreate.add("references", arr("""
+                [{"candidateId":"cand_front","role":"CHARACTER","characterId":"char1","view":"front"},
+                 {"candidateId":"cand_style","role":"STYLE"}]
+                """));
+        command(projectId, "CREATE_VISUAL_BATCH", legacyCreate);
+        var state = workspace.load();
+        for (var raw : project(state, projectId).getAsJsonObject("visualWorkbench").getAsJsonArray("batches")) {
+            var old = raw.getAsJsonObject();
+            if ("batch_old_roles".equals(old.get("id").getAsString())) {
+                old.remove("videoReferences");
+                old.remove("audioReferences");
+                old.remove("guides");
+            }
+        }
+        long version = state.get("version").getAsLong();
+        state.addProperty("version", version + 1);
+        assertEquals(1, workspaceMapper.updateWorkspace("local", state.toString(), version));
+        String legacyRunId = "comfy_" + UUID.randomUUID();
+        var legacyRequest = new JsonObject();
+        legacyRequest.addProperty("id", legacyRunId);
+        legacyRequest.addProperty("projectId", projectId);
+        legacyRequest.addProperty("nodeId", "N27");
+        legacyRequest.addProperty("templateId", "local-h3-video-v1");
+        legacyRequest.addProperty("batchId", "batch_old_roles");
+        legacyRequest.addProperty("seed", 7);
+        assertEquals("QUEUED", comfyRuns.create(legacyRequest).get("state").getAsString());
+        comfyRuns.poll();
+        assertEquals("RUNNING", comfyRunMapper.find(legacyRunId).getState(), comfyRunMapper.find(legacyRunId).getMessage());
+        var legacyGraph = comfy.submitted.get(comfyRunMapper.find(legacyRunId).getPromptId());
+        assertNotNull(legacyGraph);
+        var legacyNode5 = legacyGraph.getAsJsonObject("5").getAsJsonObject("inputs");
+        assertEquals("creator-ref-" + frontSha + ".png",
+                loaderInput(legacyGraph, linkTarget(legacyNode5.get("ref_images.ref_image_0")), "image"));
+        assertEquals("creator-ref-" + styleSha + ".png",
+                loaderInput(legacyGraph, linkTarget(legacyNode5.get("ref_images.ref_image_1")), "image"));
+        assertFalse(legacyNode5.has("ref_images.ref_image_2"));
+        assertEquals(0, countClass(legacyGraph, "MiniMaxH3AddGuide"));
+        assertEquals(7, comfy.uploadOrder.size());
+        comfy.complete(comfyRunMapper.find(legacyRunId).getPromptId(), "legacy-roles.mp4", outputBytes);
+        comfyRuns.poll();
+        assertEquals("SUCCEEDED", comfyRuns.detail(legacyRunId).get("state").getAsString());
+        assertNotNull(candidate(projectId, "batch_old_roles"));
+    }
+
+    @Test
+    void landscapeClipDeviceOverrideIsFrozenIntoMockComfySubmission() throws Exception {
+        String projectId = newProject("h3_landscape_device");
+        completeProduction(projectId, SPEAKER, LINE);
+        Files.writeString(TEST_COMFY_CONFIG, "{\"h3\":{\"landscapeClipDevice\":\"cpu\"}}", StandardCharsets.UTF_8);
+        try {
+            String runId = "comfy_" + UUID.randomUUID();
+            var request = new JsonObject();
+            request.addProperty("id", runId);
+            request.addProperty("projectId", projectId);
+            request.addProperty("nodeId", "N27");
+            request.addProperty("templateId", "local-h3-landscape-v1");
+            request.addProperty("prompt", "landscape forest");
+            request.addProperty("seed", 42);
+            assertEquals("QUEUED", comfyRuns.create(request).get("state").getAsString());
+            Files.writeString(TEST_COMFY_CONFIG, "{\"h3\":{\"landscapeClipDevice\":\"cuda\"}}", StandardCharsets.UTF_8);
+            comfyRuns.poll();
+            assertEquals("RUNNING", comfyRunMapper.find(runId).getState(), comfyRunMapper.find(runId).getMessage());
+            var graph = comfy.submitted.get(comfyRunMapper.find(runId).getPromptId());
+            assertNotNull(graph);
+            var clip = graph.getAsJsonObject("2").getAsJsonObject("inputs");
+            assertEquals("cpu", clip.get("device").getAsString());
+            assertEquals("qwen3vl_32b_minimax_h3_int8_convrot.safetensors", clip.get("clip_name").getAsString());
+            assertEquals(768, graph.getAsJsonObject("5").getAsJsonObject("inputs").get("width").getAsInt());
+        } finally {
+            Files.writeString(TEST_COMFY_CONFIG, "{}", StandardCharsets.UTF_8);
+        }
     }
 
     // ---------------------------------------------------------------- helpers

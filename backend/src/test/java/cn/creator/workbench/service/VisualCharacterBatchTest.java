@@ -184,6 +184,101 @@ class VisualCharacterBatchTest {
         assertEquals(5000,guides.get(1).getAsJsonObject().get("durationMs").getAsLong());
     }
 
+    @Test void sceneAndCameraRolesFreezeInOrderAndRejectInvalidCameraAndCharacterFields()throws Exception{
+        imageBatch("images");
+        for(String id:List.of("scene1","scene2","front1","style1","general1","camera1","camera2","extra1","extra2","extra3"))imageCandidate("images",id);
+        command("SAVE_VISUAL_CHARACTER",json("{\"id\":\"char1\",\"name\":\"燕道士\",\"description\":\"青衣\",\"views\":{\"front\":\"front1\"}}"));
+        var batch=localBatch("scene_camera");
+        batch.add("references",arr("""
+          [{"candidateId":"scene1","role":"SCENE"},
+           {"candidateId":"front1","role":"CHARACTER","characterId":"char1","view":"front","fileRef":"/api/v1/files/forged","sha256":"forged","characterSnapshot":{"id":"char1","name":"伪造","description":"伪造","revision":99}},
+           {"candidateId":"camera1","role":"CAMERA"},
+           {"candidateId":"style1","role":"STYLE"},
+           {"candidateId":"general1","role":"GENERAL"}]
+          """));
+        command("CREATE_VISUAL_BATCH",batch);
+        var references=latestBatch().getAsJsonArray("references");
+        assertEquals(5,references.size());
+        List<String> roles=List.of("SCENE","CHARACTER","CAMERA","STYLE","GENERAL");
+        for(int i=0;i<roles.size();i++){
+            var ref=references.get(i).getAsJsonObject();
+            assertEquals(roles.get(i),ref.get("role").getAsString());
+            var candidate=findCandidate(ref.get("candidateId").getAsString());
+            assertEquals(candidate.get("fileRef").getAsString(),ref.get("fileRef").getAsString());
+            assertEquals(candidate.get("sha256").getAsString(),ref.get("sha256").getAsString());
+            if("CHARACTER".equals(roles.get(i))){
+                assertEquals("char1",ref.get("characterId").getAsString());
+                assertEquals("front",ref.get("view").getAsString());
+                assertEquals("燕道士",ref.getAsJsonObject("characterSnapshot").get("name").getAsString());
+                assertEquals(0,ref.getAsJsonObject("characterSnapshot").get("revision").getAsInt());
+            }else{
+                assertFalse(ref.has("characterId"));
+                assertFalse(ref.has("view"));
+                assertFalse(ref.has("characterSnapshot"));
+            }
+        }
+
+        var sceneOnly=localBatch("scene_only");
+        sceneOnly.add("references",arr("[{\"candidateId\":\"scene1\",\"role\":\"SCENE\"},{\"candidateId\":\"camera1\",\"role\":\"CAMERA\"}]"));
+        command("CREATE_VISUAL_BATCH",sceneOnly);
+        assertEquals(2,latestBatch().getAsJsonArray("references").size());
+
+        var nine=localBatch("scene_camera_nine");
+        nine.add("references",arr("""
+          [{"candidateId":"scene1","role":"SCENE"},{"candidateId":"scene2","role":"SCENE"},
+           {"candidateId":"front1","role":"CHARACTER","characterId":"char1","view":"front"},
+           {"candidateId":"camera1","role":"CAMERA"},{"candidateId":"style1","role":"STYLE"},
+           {"candidateId":"general1","role":"GENERAL"},{"candidateId":"extra1","role":"GENERAL"},
+           {"candidateId":"extra2","role":"GENERAL"},{"candidateId":"extra3","role":"GENERAL"}]
+          """));
+        command("CREATE_VISUAL_BATCH",nine);
+        assertEquals(9,latestBatch().getAsJsonArray("references").size());
+
+        var ten=localBatch("scene_camera_ten");
+        ten.add("references",arr("""
+          [{"candidateId":"scene1","role":"SCENE"},{"candidateId":"scene2","role":"SCENE"},
+           {"candidateId":"front1","role":"CHARACTER","characterId":"char1","view":"front"},
+           {"candidateId":"camera1","role":"CAMERA"},{"candidateId":"style1","role":"STYLE"},
+           {"candidateId":"general1","role":"GENERAL"},{"candidateId":"extra1","role":"GENERAL"},
+           {"candidateId":"extra2","role":"GENERAL"},{"candidateId":"extra3","role":"GENERAL"},
+           {"candidateId":"camera2","role":"CAMERA"}]
+          """));
+        assertEquals(400,fails("CREATE_VISUAL_BATCH",ten).getStatus());
+
+        var duplicateCamera=localBatch("duplicate_camera").deepCopy();
+        duplicateCamera.add("references",arr("[{\"candidateId\":\"camera1\",\"role\":\"CAMERA\"},{\"candidateId\":\"camera2\",\"role\":\"CAMERA\"}]"));
+        assertEquals(400,fails("CREATE_VISUAL_BATCH",duplicateCamera).getStatus());
+        var sameCamera=localBatch("same_camera").deepCopy();
+        sameCamera.add("references",arr("[{\"candidateId\":\"camera1\",\"role\":\"CAMERA\"},{\"candidateId\":\"camera1\",\"role\":\"CAMERA\"}]"));
+        assertEquals(400,fails("CREATE_VISUAL_BATCH",sameCamera).getStatus());
+
+        var invalidCases=List.of(
+                "[{\"candidateId\":\"camera1\",\"role\":\"CAMERA\",\"characterId\":\"char1\",\"view\":\"front\"}]",
+                "[{\"candidateId\":\"scene1\",\"role\":\"SCENE\",\"characterId\":\"char1\",\"view\":\"front\"}]",
+                "[{\"candidateId\":\"scene1\",\"role\":\"SCENE\",\"characterSnapshot\":{\"id\":\"char1\",\"name\":\"燕道士\",\"description\":\"\",\"revision\":0}}]",
+                "[{\"candidateId\":\"camera1\",\"role\":\"CAMERA\",\"characterSnapshot\":{\"id\":\"char1\",\"name\":\"燕道士\",\"description\":\"\",\"revision\":0}}]",
+                "[{\"candidateId\":\"front1\",\"role\":\"CHARACTER\",\"characterSnapshot\":{\"id\":\"char1\",\"name\":\"燕道士\",\"description\":\"\",\"revision\":0}}]",
+                "[{\"candidateId\":\"scene1\",\"role\":\"BACKGROUND\"}]");
+        int index=0;
+        for(var raw:invalidCases){
+            var invalid=localBatch("invalid_role_"+(index++)).deepCopy();
+            invalid.add("references",arr(raw));
+            assertEquals(400,fails("CREATE_VISUAL_BATCH",invalid).getStatus(),raw);
+        }
+
+        var nonLocal=json("{\"id\":\"nonlocal_scene\",\"needId\":\"n\",\"mediaKind\":\"VIDEO\",\"prompt\":\"x\",\"externalModel\":\"fixture\",\"parameters\":{},\"budgetCents\":0}");
+        nonLocal.add("references",arr("[{\"candidateId\":\"scene1\",\"role\":\"SCENE\"}]"));
+        assertEquals(400,fails("CREATE_VISUAL_BATCH",nonLocal).getStatus());
+        var nonLocalCamera=json("{\"id\":\"nonlocal_camera\",\"needId\":\"n\",\"mediaKind\":\"VIDEO\",\"prompt\":\"x\",\"externalModel\":\"fixture\",\"parameters\":{},\"budgetCents\":0}");
+        nonLocalCamera.add("references",arr("[{\"candidateId\":\"camera1\",\"role\":\"CAMERA\"}]"));
+        assertEquals(400,fails("CREATE_VISUAL_BATCH",nonLocalCamera).getStatus());
+
+        var adoptScene=json("{\"id\":\"placement_scene\",\"candidateId\":\"front1\",\"purpose\":\"REFERENCE\",\"referenceRole\":\"SCENE\",\"reason\":\"不扩宽\"}");
+        assertEquals(400,fails("ADOPT_VISUAL_CANDIDATE",adoptScene).getStatus());
+        var adoptCamera=json("{\"id\":\"placement_camera\",\"candidateId\":\"front1\",\"purpose\":\"REFERENCE\",\"referenceRole\":\"CAMERA\",\"reason\":\"不扩宽\"}");
+        assertEquals(400,fails("ADOPT_VISUAL_CANDIDATE",adoptCamera).getStatus());
+    }
+
     JsonObject findCandidate(String id){for(var raw:workbench().getAsJsonArray("candidates"))if(id.equals(raw.getAsJsonObject().get("id").getAsString()))return raw.getAsJsonObject();throw new IllegalArgumentException(id);}
 
     @Test void limitsTypesOwnershipHashGuidesAndLegacyAudioRulesAreEnforced()throws Exception{

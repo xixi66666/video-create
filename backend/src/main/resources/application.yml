@@ -28,3 +28,6 @@ workbench:
   # 远程媒体 Worker 的协议网关地址，不是 ComfyUI 原生地址。默认关闭。
   media-executor-url: ${CREATOR_MEDIA_EXECUTOR_URL:}
   media-executor-enabled: ${CREATOR_MEDIA_EXECUTOR_ENABLED:false}
+
+  # 本机 ACE-Step 音乐媒体 Worker 地址；为空则禁用音乐生成。
+  music-worker-url: ${CREATOR_MUSIC_WORKER_URL:}

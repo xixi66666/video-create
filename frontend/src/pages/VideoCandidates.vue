@@ -21,7 +21,7 @@ import VisualEffectsPanel from '../components/VisualEffectsPanel.vue'
 import {comfyApi,type ComfyReadiness,type ComfyTemplate} from '../lib/comfy-api'
 import {usesMediaApi,visualApi,type MediaApiProfile,type VisualReadiness} from '../lib/visual-api'
 import {h3TemplateLimits,isH3Template} from '../lib/h3-template'
-import {audioDraftsFromBatch,audioReferencePayload,imageDraftsFromBatch,imageReferencePayload,mimoAudioAssets,projectImageCandidates,projectVideoCandidates,videoDraftsFromBatch,videoReferencePayload,type AudioReferenceDraft,type ImageReferenceDraft,type VideoReferenceDraft} from '../lib/local-reference'
+import {audioDraftsFromBatch,audioReferencePayload,imageDraftsFromBatch,imageReferencePayload,mimoAudioAssets,projectImageCandidates,projectVideoCandidates,validateH3ImageReferenceDrafts,videoDraftsFromBatch,videoReferencePayload,type AudioReferenceDraft,type ImageReferenceDraft,type VideoReferenceDraft} from '../lib/local-reference'
 import {formatSeconds,framesToSeconds,guideInputPayload,guidesFromBatch,pickTemplateFrameOption,templateMaxDurationMs,validateGuideDrafts,type GuideDraft} from '../lib/shot-guide'
 import {stripGeneratedPromptBlock} from '../lib/h3-prompt'
 
@@ -221,7 +221,8 @@ async function saveBatch(){
   store.toast('请选择大小符合要求的 PNG 或 JPEG 首帧','error');return
  }
  if(extendedLocal.value){
-  if(imageRefs.value.length>h3Limits.value.maxImageReferences){store.toast(`图片参考最多 ${h3Limits.value.maxImageReferences} 条`,'error');return}
+  const imageErrors=validateH3ImageReferenceDrafts(imageRefs.value,{maxImages:h3Limits.value.maxImageReferences,candidateIds:new Set(projectImages.value.map(candidate=>candidate.id))})
+  if(imageErrors.length){store.toast(imageErrors[0],'error');return}
   if(videoRefs.value.length>h3Limits.value.maxVideoReferences){store.toast(`视频参考最多 ${h3Limits.value.maxVideoReferences} 条`,'error');return}
   if(audioRefs.value.length>h3Limits.value.maxAudioReferences){store.toast(`音轨参考最多 ${h3Limits.value.maxAudioReferences} 条`,'error');return}
   if(audioRefs.value.length&&dialogueAssetId.value){store.toast('历史单台词音轨和音轨参考不能同时使用','error');return}

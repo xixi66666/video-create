@@ -5,6 +5,7 @@ import com.google.gson.*;
 import java.io.IOException;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.mockito.ArgumentCaptor;
@@ -17,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-@SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:comfyh3test;MODE=MySQL;DB_CLOSE_DELAY=-1","workbench.comfy.poll-ms=1000000","workbench.files-dir=target/comfy-h3-test-files"})
+@SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:comfyh3test;MODE=MySQL;DB_CLOSE_DELAY=-1","workbench.comfy.poll-ms=1000000","workbench.files-dir=target/comfy-h3-test-files","workbench.comfy.model-config=target/comfy-h3-test-model.local"})
 class ComfyH3ReferenceTest {
     @Autowired ComfyRunService service;
     @Autowired ComfyRunMapper mapper;
@@ -34,6 +35,7 @@ class ComfyH3ReferenceTest {
     String id;
 
     @BeforeEach void prepare() throws Exception {
+        Files.deleteIfExists(Path.of("target/comfy-h3-test-model.local"));
         jdbc.update("DELETE FROM comfy_run");
         id = "comfy_" + UUID.randomUUID();
         project = JsonParser.parseString("""
@@ -324,6 +326,120 @@ class ComfyH3ReferenceTest {
         assertEquals("FAILED", mapper.find(id).getState());
         verify(client, never()).uploadReference(anyString(), any());
         verify(client, never()).submit(any());
+    }
+
+    @Test void sceneAndCameraRolesBindInOrderAndRejectTamperedRolesOrDuplicateCamera() throws Exception {
+        var scene = mediaAsset("scene", "scene.png", "image/png", "scene", "人工上传");
+        var camera = mediaAsset("camera", "camera.png", "image/png", "camera", "人工上传");
+        var front = mediaAsset("front", "front.png", "image/png", "front", "人工上传");
+        var style = mediaAsset("style", "style.png", "image/png", "style", "人工上传");
+        var general = mediaAsset("general", "general.png", "image/png", "general", "人工上传");
+        candidate("cand_scene", "IMAGE", scene);
+        candidate("cand_camera", "IMAGE", camera);
+        candidate("cand_front", "IMAGE", front);
+        candidate("cand_style", "IMAGE", style);
+        candidate("cand_general", "IMAGE", general);
+        addCharacter("char1", "山君", "role", "front", "cand_front", 2);
+        var batch = addBatch("场景 <Picture 1> 人物 <Picture 2> 机位 <Picture 3> 风格 <Picture 4> 一般 <Picture 5>");
+        batch.add("references", JsonParser.parseString("""
+          [{"candidateId":"cand_scene","role":"SCENE","fileRef":"%s","sha256":"%s"},
+           {"candidateId":"cand_front","role":"CHARACTER","characterId":"char1","view":"front","characterSnapshot":{"id":"char1","name":"山君","description":"role","revision":2},"fileRef":"%s","sha256":"%s"},
+           {"candidateId":"cand_camera","role":"CAMERA","fileRef":"%s","sha256":"%s"},
+           {"candidateId":"cand_style","role":"STYLE","fileRef":"%s","sha256":"%s"},
+           {"candidateId":"cand_general","role":"GENERAL","fileRef":"%s","sha256":"%s"}]
+          """.formatted(field(scene, "fileRef"), field(scene, "sha256"), field(front, "fileRef"), field(front, "sha256"),
+                field(camera, "fileRef"), field(camera, "sha256"), field(style, "fileRef"), field(style, "sha256"),
+                field(general, "fileRef"), field(general, "sha256"))).getAsJsonArray());
+        var original = batch.getAsJsonArray("references").deepCopy();
+
+        batch.getAsJsonArray("references").get(0).getAsJsonObject().addProperty("role", "BACKGROUND");
+        assertEquals(400, assertThrows(BusinessException.class, () -> service.create(request())).getStatus());
+        batch.add("references", original.deepCopy());
+        batch.getAsJsonArray("references").get(0).getAsJsonObject().addProperty("role", "CAMERA");
+        assertEquals(400, assertThrows(BusinessException.class, () -> service.create(request())).getStatus());
+        batch.add("references", original.deepCopy());
+        batch.getAsJsonArray("references").get(0).getAsJsonObject().addProperty("characterId", "char1");
+        batch.getAsJsonArray("references").get(0).getAsJsonObject().addProperty("view", "front");
+        assertEquals(400, assertThrows(BusinessException.class, () -> service.create(request())).getStatus());
+        batch.add("references", original.deepCopy());
+        batch.getAsJsonArray("references").get(2).getAsJsonObject().add("characterSnapshot", JsonParser.parseString("{\"id\":\"char1\",\"name\":\"山君\",\"description\":\"role\",\"revision\":2}"));
+        assertEquals(400, assertThrows(BusinessException.class, () -> service.create(request())).getStatus());
+        batch.add("references", original.deepCopy());
+
+        id = "comfy_" + UUID.randomUUID();
+        assertEquals("QUEUED", service.create(request()).get("state").getAsString());
+        var replayed = service.create(request());
+        assertEquals(id, replayed.get("id").getAsString());
+        assertEquals("QUEUED", replayed.get("state").getAsString());
+        assertEquals(mapper.find(id).getPromptId(), replayed.get("promptId").getAsString());
+        assertEquals(1, mapper.byProject("project_test").size());
+
+        var payload = JsonParser.parseString(mapper.find(id).getPayload()).getAsJsonObject();
+        var refs = payload.getAsJsonArray("references");
+        assertEquals(5, refs.size());
+        String[] roles = {"SCENE", "CHARACTER", "CAMERA", "STYLE", "GENERAL"};
+        for (int i = 0; i < roles.length; i++) {
+            var ref = refs.get(i).getAsJsonObject();
+            assertEquals(roles[i], ref.get("role").getAsString());
+            assertEquals(i, ref.get("slot").getAsInt());
+            assertEquals("<Picture " + (i + 1) + ">", ref.getAsJsonObject("binding").get("tag").getAsString());
+            assertEquals("ref_images.ref_image_" + i, ref.getAsJsonObject("binding").get("inputName").getAsString());
+            if (i == 1) {
+                assertEquals("char1", ref.get("characterId").getAsString());
+                assertEquals("front", ref.get("view").getAsString());
+                assertEquals("山君", ref.getAsJsonObject("characterSnapshot").get("name").getAsString());
+            } else {
+                assertFalse(ref.has("characterId"));
+                assertFalse(ref.has("view"));
+                assertFalse(ref.has("characterSnapshot"));
+            }
+        }
+        assertDoesNotThrow(() -> H3ReferenceBuilder.revalidate(state, project, payload.deepCopy(), media, mimoTracks));
+
+        var badRole = payload.deepCopy();
+        badRole.getAsJsonArray("references").get(0).getAsJsonObject().addProperty("role", "BACKGROUND");
+        assertEquals(409, assertThrows(BusinessException.class,
+                () -> H3ReferenceBuilder.revalidate(state, project, badRole, media, mimoTracks)).getStatus());
+        var duplicateCamera = payload.deepCopy();
+        duplicateCamera.getAsJsonArray("references").get(0).getAsJsonObject().addProperty("role", "CAMERA");
+        assertEquals(409, assertThrows(BusinessException.class,
+                () -> H3ReferenceBuilder.revalidate(state, project, duplicateCamera, media, mimoTracks)).getStatus());
+        var sceneWithCharacter = payload.deepCopy();
+        sceneWithCharacter.getAsJsonArray("references").get(0).getAsJsonObject().addProperty("characterId", "char1");
+        sceneWithCharacter.getAsJsonArray("references").get(0).getAsJsonObject().addProperty("view", "front");
+        assertEquals(409, assertThrows(BusinessException.class,
+                () -> H3ReferenceBuilder.revalidate(state, project, sceneWithCharacter, media, mimoTracks)).getStatus());
+        var cameraWithSnapshot = payload.deepCopy();
+        cameraWithSnapshot.getAsJsonArray("references").get(2).getAsJsonObject().add("characterSnapshot",
+                JsonParser.parseString("{\"id\":\"char1\",\"name\":\"山君\",\"description\":\"role\",\"revision\":2}"));
+        assertEquals(409, assertThrows(BusinessException.class,
+                () -> H3ReferenceBuilder.revalidate(state, project, cameraWithSnapshot, media, mimoTracks)).getStatus());
+        var sceneWithoutView = payload.deepCopy();
+        sceneWithoutView.getAsJsonArray("references").get(0).getAsJsonObject().addProperty("characterId", "char1");
+        assertEquals(409, assertThrows(BusinessException.class,
+                () -> H3ReferenceBuilder.revalidate(state, project, sceneWithoutView, media, mimoTracks)).getStatus());
+        var missingRole = payload.deepCopy();
+        missingRole.getAsJsonArray("references").get(0).getAsJsonObject().remove("role");
+        assertEquals(409, assertThrows(BusinessException.class,
+                () -> H3ReferenceBuilder.revalidate(state, project, missingRole, media, mimoTracks)).getStatus());
+
+        accepted();
+        service.poll();
+        assertEquals("RUNNING", mapper.find(id).getState());
+        var replayedAfterSubmit = service.create(request());
+        assertEquals("RUNNING", replayedAfterSubmit.get("state").getAsString());
+        var graph = submittedGraph();
+        var inputs = graph.getAsJsonObject("5").getAsJsonObject("inputs");
+        String[] expectedSha = {field(scene, "sha256"), field(front, "sha256"), field(camera, "sha256"), field(style, "sha256"), field(general, "sha256")};
+        for (int i = 0; i < expectedSha.length; i++) {
+            String loader = linkTarget(inputs.get("ref_images.ref_image_" + i));
+            assertEquals("LoadImage", className(graph, loader));
+            assertEquals("creator-ref-" + expectedSha[i] + ".png", loaderInput(graph, loader, "image"));
+        }
+        assertFalse(inputs.has("ref_images.ref_image_5"));
+        assertUniqueNodeIds(graph);
+        verify(client, times(5)).uploadReference(anyString(), any());
+        verify(client, times(1)).submit(any());
     }
 
     @Test void legacyBatchWithoutExtensionsStillSubmits() throws Exception {
